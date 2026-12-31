@@ -37,6 +37,10 @@
         <button data-display="1" aria-pressed="false" title="Surface (2)"><i data-i="surface"></i>Surface</button>
         <button data-display="2" aria-pressed="false" title="Mesh (3)"><i data-i="mesh"></i>Mesh</button>
       </div>
+      <div class="compareControls glass" role="group" aria-label="Compare physics">
+        <button id="compareView" type="button" aria-pressed="false" aria-keyshortcuts="C" title="Compare the original animation and simulated result side by side (C)" aria-label="Compare side by side"><i data-i="split"></i><span>Compare</span></button>
+        <button id="holdOriginal" type="button" aria-pressed="false" aria-keyshortcuts="O" title="Hold to view the original animation (O)" aria-label="Hold to view original"><i data-i="eye"></i><span>Hold original</span></button>
+      </div>
       <div class="tools glass">
         <button class="blenderOnly" id="floorGrid" aria-pressed="true" title="Show floor grid" aria-label="Show floor grid"><i data-i="grid"></i></button>
         <button id="boneOverlay" aria-pressed="false" title="Show skeleton" aria-label="Show skeleton"><i data-i="bone"></i></button>
@@ -51,6 +55,11 @@
       <button data-axis="y" title="Back or front view" aria-label="Back or front view">Y</button>
       <button data-axis="z" title="Top or bottom view" aria-label="Top or bottom view">Z</button>
     </div>
+    <div id="compareLabels" hidden>
+      <span id="originalBadge">Without physics</span>
+      <span id="physicsBadge">With physics</span>
+    </div>
+    <div id="splitHandle" role="separator" title="Drag to resize · Double-click to center" aria-orientation="vertical" aria-label="Comparison divider" tabindex="0" aria-valuemin="30" aria-valuemax="70" aria-valuenow="50" hidden><span aria-hidden="true">‹ ›</span></div>
     <div id="weightKey"><span>Pinned</span><i></i><span id="weightName"></span></div>
     <div id="brushCursor" hidden></div>
     <div class="rigBottom">
@@ -276,6 +285,12 @@
   <p id="bakeModeHint"></p>
   <div class="row bakeLoopRow"><label class="toggle wide"><span>Seamless loop</span><input id="bakeLoop" type="checkbox" role="switch" aria-describedby="bakeLoopHint"><span class="track"></span></label></div>
   <p id="bakeLoopHint"></p>
+  <div id="bakeTarget" role="status"></div>
+  <details id="bakeChecks" hidden>
+    <summary id="bakeTotals"></summary>
+    <table aria-label="Blend shapes by mesh"><thead><tr><th>Mesh</th><th>Existing</th><th id="shapeHeader">Max added</th><th>RMS</th></tr></thead><tbody id="bakeMeshes"></tbody></table>
+    <p id="bakeFootnote"></p>
+  </details>
   <div class="bakeStats">
     <div id="bakeInfo"></div>
     <progress id="bakeProgress" max="1" value="0" hidden aria-label="Export progress"></progress>
@@ -338,12 +353,27 @@
   <button id="pickGlb" class="dropArea"><i data-i="upload"></i><strong>Choose a GLB file</strong><span>or drop it here</span></button>
   <div id="importMessage" role="status" aria-live="polite" hidden></div>
   <div id="replaceWarning" hidden>Opening another character replaces all regions. Save your setup first if you want to keep it.</div>
-  <button class="secondary" id="sampleRig"><i data-i="person"></i>Try Mica, a rigged example</button>
+  <div id="sampleChoices" role="group" aria-labelledby="sampleLabel">
+    <div id="sampleLabel">Try a sample</div>
+    <button type="button" class="secondary" id="sampleRig" title="Open Mica with the belly selected. Try Nudge, Wave or Hop.">
+      <i data-i="robot"></i><span><strong>Mica</strong><small>Robot · Wave &amp; Hop</small></span>
+    </button>
+    <p id="sampleLinkTip" hidden>Opening Mica here switches to GLB downloads. To send a bake to Blender, open Mica from the SoftLab sidebar.</p>
+  </div>
   <button type="button" class="layoutSwitch" data-switch-view><i data-i="layout"></i><span>Classic view</span></button>
 </dialog>
 <dialog id="rigHelp" aria-labelledby="rigHelpTitle">
   <div class="row"><h2 id="rigHelpTitle">Character guide</h2><button id="closeRigHelp" class="plain" aria-label="Close character guide"><i data-i="close"></i></button></div>
+  <details id="support">
+    <summary>Support report</summary>
+    <p>Review the details before sharing them. SoftLab only copies this text to your clipboard.</p>
+    <textarea id="supportText" aria-label="Support report" rows="7" readonly spellcheck="false"></textarea>
+    <div class="row"><button type="button" class="secondary" id="copyReport">Copy report</button><span id="copyResult" role="status"></span></div>
+  </details>
   <p>Use <strong>Classic view</strong> in the top bar to switch layouts. Choose <strong>Blender view</strong> to switch back. In Blender view, choose a brush in the left toolbar, click X, Y or Z to align the view, and click the same axis again to flip sides. Press F to frame the character.</p>
+  <h3>Compare in one minute</h3>
+  <p>Choose <strong>Mica</strong>, select <strong>Hop</strong> and press <strong>C</strong> for Compare. Watch the belly as Mica lands. Use Space to pause, then press the period key to step. The left side always shows the source animation. Pull or paint on the right. The two views share a camera and clock.</p>
+  <p>Drag the divider to resize or double-click to center it. Hold <strong>O</strong> for a full-width look at the original. Release to return. Use <strong>C</strong> again to close Compare. Comparison changes only the viewport. To try a bake, start Mica from the SoftLab sidebar, choose <strong>Bake for Blender</strong> and use <strong>Import as New Copy</strong> in Blender.</p>
   <h3>Set up regions</h3>
   <p>Select one of up to 16 regions and use Paint, or choose a mesh or bone. Use Add region for each area that needs its own settings. Click a name to switch regions, the pencil to rename one, or its switch to mute it. A muted region keeps its weights.</p>
   <p><strong>Falloff</strong> controls how much of the brush radius fades. At 0% the edge is hard. At 100% the fade starts at the centre. The dashed circle shows where the fade begins. Try 80% for a soft transition. Paint, Erase and Smooth share this setting for each region. It affects new strokes only.</p>

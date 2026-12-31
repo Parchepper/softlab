@@ -34,4 +34,6 @@ Choose **Bake GLB → Bake for Blender**. For a character sent from the scene, c
 
 [Installation and baking guide](./downloads/README.md) · [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)
 
-The ZIP includes the 1.18.0 source and documentation. The [source folder](./softlab/) in this repository is still at 1.17.0.
+## Source and documentation
+
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [user guide](./softlab/README.md) or [rebuild and test SoftLab 1.18.0](./softlab/source/README.md#rebuild).

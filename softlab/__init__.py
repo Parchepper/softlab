@@ -21,6 +21,7 @@ from .session import Session
 
 _session = None
 _browser_failed = False
+_ROOT = Path(__file__).resolve().parent
 
 
 def _layout_file():
@@ -160,6 +161,12 @@ class SOFTLAB_OT_send_selected(bpy.types.Operator):
                 path = snapshot(context, rig, motion, folder, binding)
                 _flush_regions()
                 binding.regions = RegionSync(binding, folder.parent)
+                previous = playback.choices(rig)
+                binding.target = dict(
+                    rig=rig.name,
+                    clips=[dict(kind=o.kind, label=o.label, slot=o.slot, replacing=o.key in previous)
+                           for _, o in binding.clips],
+                    tests=[k[0][5:] for k in previous if k[0].startswith('TEST:')])
                 return path
 
             session = Session(binding=binding, snapshot=export, layout_file=_layout_file())
@@ -225,6 +232,34 @@ class SOFTLAB_OT_open(bpy.types.Operator, ImportHelper):
             return {'CANCELLED'}
         _start(next_session)
         self.report({'INFO'}, 'Starting SoftLab. Open the SoftLab sidebar to import your bake.')
+        return {'FINISHED'}
+
+
+class SOFTLAB_OT_open_sample(bpy.types.Operator):
+    """Open Mica with the belly selected. Try Nudge, Wave or Hop"""
+    bl_idname = 'softlab.open_sample'
+    bl_label = 'Open SoftLab Sample'
+    sample: EnumProperty(
+        name='Sample', options={'SKIP_SAVE'},
+        items=[('MICA', 'Mica', 'Robot with a selected belly, Wave and Hop')])
+
+    def invoke(self, context, event):
+        if _session:
+            return context.window_manager.invoke_confirm(
+                self, event, title='Switch to a sample character?',
+                message='Save your setup and keep any bakes you need. This closes the current session.',
+                confirm_text='Open Sample')
+        return self.execute(context)
+
+    def execute(self, context):
+        try:
+            path = _ROOT / 'app' / 'Mica.glb'
+            sample = Session(path, layout_file=_layout_file())
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.report({'ERROR'}, 'Could not open sample. ' + str(exc))
+            return {'CANCELLED'}
+        _start(sample)
+        self.report({'INFO'}, 'Opening Mica in SoftLab.')
         return {'FINISHED'}
 
 
@@ -467,6 +502,21 @@ def _action_panel(layout, rig):
         box.operator('softlab.activate_bake', text='Follow Active Action', icon='FILE_REFRESH').bake_id = 'AUTO'
 
 
+def _apply_target(context, binding, result):
+    """Preview the live identity. apply_bake separately validates topology before writing."""
+    if uid(context.scene) != binding.scene_id:
+        raise ValueError('Scene changed. Resend the character or import a copy.')
+    rig = next((o for o in context.scene.objects if uid(o) == binding.rig_id), None)
+    if not rig or not rig.data or uid(rig.data) != binding.armature_id:
+        raise ValueError('Original rig changed. Resend the character or import a copy.')
+    origin = binding.origin(result)
+    source = playback.source_for(origin)
+    label = source.name if source else origin.label
+    if source and origin.slot:
+        label += f' · Slot {origin.slot}'
+    return rig.name, label, origin.key in playback.choices(rig)
+
+
 class SOFTLAB_OT_apply(bpy.types.Operator):
     """Save the physics on the original rig. Reapplying replaces only this clip’s bake"""
     bl_idname = 'softlab.apply_bake'
@@ -478,6 +528,20 @@ class SOFTLAB_OT_apply(bpy.types.Operator):
     def poll(cls, context):
         s = _session
         return bool(context.mode == 'OBJECT' and s and s.result and s.binding and s.binding.nodes)
+
+    def invoke(self, context, event):
+        s = _session
+        self.result_id = self.result_id or s.result['id']
+        try:
+            rig, label, replaces = _apply_target(context, s.binding, s.results[self.result_id])
+        except (ValueError, KeyError):
+            self.report({'ERROR'}, 'Destination changed. Review the SoftLab panel or import a copy.')
+            return {'CANCELLED'}
+        if replaces:
+            return context.window_manager.invoke_confirm(
+                self, event, title='Replace the existing SoftLab bake?',
+                message=f'{rig} · {label}. Other clips will be kept.', confirm_text='Replace Bake')
+        return self.execute(context)
 
     def execute(self, context):
         s = _session
@@ -590,6 +654,9 @@ class SOFTLAB_PT_main(bpy.types.Panel):
         row.scale_y = 1.4
         row.operator('softlab.send_selected', icon='EXPORT')
         layout.operator('softlab.open_glb', icon='FILE_FOLDER')
+        samples = layout.column(align=True)
+        samples.label(text='Try a sample')
+        samples.operator('softlab.open_sample', text='Mica', icon='MESH_CUBE')
         if s is None:
             col = layout.column(align=True)
             col.label(text='Paint and test in your browser.')
@@ -646,15 +713,27 @@ class SOFTLAB_PT_main(bpy.types.Panel):
                 box.label(text=result['clip'], icon='ACTION')
             box.label(text=f"{result['duration']:.2f} s   /   {result['fps']} fps   /   {result['size']/1e6:.1f} MB")
             if s.binding and s.binding.nodes:
-                box.label(text=s.binding.rig_name, icon='ARMATURE_DATA')
+                valid = True
+                try:
+                    name, label, replaces = _apply_target(context, s.binding, result)
+                    box.label(text=name, icon='ARMATURE_DATA')
+                    for line in textwrap.wrap(label, 32):
+                        box.label(text=line)
+                    if replaces:
+                        box.label(text='Replaces this clip’s bake.', icon='ERROR')
+                except ValueError as exc:
+                    valid = False
+                    for line in textwrap.wrap(str(exc), 32):
+                        box.label(text=line)
                 row = box.row()
+                row.enabled = valid
                 row.scale_y = 1.45
                 op = row.operator('softlab.apply_bake', icon='SHAPEKEY_DATA')
                 op.result_id = result['id']
                 if result['id'] in s.applied_ids:
                     box.label(text='Applied to original', icon='CHECKMARK')
-                else:
-                    box.label(text='Updates only this clip.')
+                elif valid and not replaces:
+                    box.label(text='Creates a new bake for this clip.')
                 box.separator()
             elif s.from_scene:
                 box.label(text='Vertex mapping unavailable.', icon='INFO')
@@ -684,7 +763,8 @@ def _file_menu(self, context):
     self.layout.operator('softlab.open_glb', text='SoftLab · Open in Browser (.glb)', icon='MOD_SOFT')
 
 
-_classes = (SOFTLAB_OT_send_selected, SOFTLAB_OT_clear_regions, SOFTLAB_OT_open, SOFTLAB_OT_save_source,
+_classes = (SOFTLAB_OT_send_selected, SOFTLAB_OT_clear_regions, SOFTLAB_OT_open, SOFTLAB_OT_open_sample,
+            SOFTLAB_OT_save_source,
             SOFTLAB_OT_reopen, SOFTLAB_OT_copy, SOFTLAB_OT_end,
             SOFTLAB_OT_mute, SOFTLAB_OT_result, SOFTLAB_OT_activate, SOFTLAB_OT_link_earlier,
             SOFTLAB_OT_apply, SOFTLAB_OT_import,

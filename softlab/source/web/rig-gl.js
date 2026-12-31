@@ -265,21 +265,35 @@ export class RigGL {
       canvas.width = width;
       canvas.height = height;
     }
-    gl.viewport(0, 0, width, height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniform3fv(u.center, view.camera);
+    gl.uniform3fv(u.rightAxis, view.right);
+    gl.uniform3fv(u.upAxis, view.up);
+    gl.uniform3fv(u.eyeAxis, view.eye);
+    // Two non-overlapping viewports share one context, texture set and index
+    // buffers. Only the position and normal stream depends on the side.
+    for (const pane of view.panes) {
+      const x = Math.round(pane.x * width / view.w);
+      gl.viewport(x, 0, Math.round((pane.x + pane.width) * width / view.w) - x, height);
+      gl.uniform2f(u.scale, 2 * view.scale / pane.width, 2 * view.scale / view.h);
+      this.drawPane(view, preview, pane.original);
+    }
+  }
+  drawPane(view, preview, original) {
+    const gl = this.gl, r = this.r, u = this.u;
     const compact = preview && r.compact;
     gl.bindVertexArray(compact ? this.compactVAO : this.vao);
-    const geometryChanged = this.shapeVersion !== r.shapeVersion || this.preview !== preview;
-    if (geometryChanged) r.e.ch_normals(preview);
+    const geometryChanged = this.original !== original || this.shapeVersion !== r.shapeVersion || this.preview !== preview;
+    if (geometryChanged) r.e.ch_normals(preview, +original);
     if (compact) {
       if (geometryChanged || this.previewMask !== r.maskVersion) {
-        r.e.ch_stream();
+        r.e.ch_stream(+original);
         this.upload(this.stream, compact.stream);
         this.previewMask = r.maskVersion;
       }
     } else {
       if (geometryChanged) {
-        this.upload(this.position, r.world);
+        this.upload(this.position, original ? r.pose : r.world);
         this.upload(this.normal, r.normals);
       }
       if (this.maskVersion !== r.maskVersion) {
@@ -300,11 +314,7 @@ export class RigGL {
     }
     this.preview = preview;
     this.shapeVersion = r.shapeVersion;
-    gl.uniform3fv(u.center, view.camera);
-    gl.uniform3fv(u.rightAxis, view.right);
-    gl.uniform3fv(u.upAxis, view.up);
-    gl.uniform3fv(u.eyeAxis, view.eye);
-    gl.uniform2f(u.scale, (2 * view.scale) / view.w, (2 * view.scale) / view.h);
+    this.original = original;
     if (view.mode === 2) {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1);

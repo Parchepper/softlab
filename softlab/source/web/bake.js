@@ -13,7 +13,10 @@ const check = (ok, msg) => {
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 export function isPeriodic(clip) {
-  if (!clip?.duration) return false;
+  return !!clip?.duration && loopIssue(clip) === null;
+}
+
+export function loopIssue(clip) {
   for (const track of clip.tracks) {
     const cubic = track.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline;
     const width = track.getValueSize() / (cubic ? 3 : 1),
@@ -30,9 +33,9 @@ export function isPeriodic(clip) {
         ? -1
         : 1;
     for (let i = 0; i < width; i++)
-      if (Math.abs(values[first + i] - flip * values[last + i]) > 0.0001) return false;
+      if (Math.abs(values[first + i] - flip * values[last + i]) > 0.0001) return track.name || 'pose';
   }
-  return true;
+  return null;
 }
 
 // Resolve the export dialog's motion, which may differ from the preview.
@@ -71,11 +74,14 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }) {
   }
   check(affected.size && !affected.has(undefined), 'Could not map a selected part to a GLB node.');
   let expanded = 0;
-  const previous = new Map();
+  const previous = new Map(), nodes = new Map();
   for (const part of r.parts)
     if (affected.has(part.nodeIndex)) {
       expanded += part.v;
       previous.set(part.nodeIndex, part.mesh.morphTargetInfluences?.length || 0);
+      const id = part.nodeIndex;
+      if (!nodes.has(id)) nodes.set(id, { id, name: part.name || 'Mesh ' + id, vertices: 0, old: previous.get(id) });
+      nodes.get(id).vertices += part.v;
     }
   const old = [...previous.values()].reduce((a, b) => a + b, 0);
   const fullIntervals = Math.min(ticks, Math.max(1, Math.round(duration * fps)));
@@ -131,6 +137,8 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }) {
   return {
     idx,
     sourceName,
+    outputName: unique(sourceName + '_Baked', new Set(r.clips.map(c => c.name))),
+    meshStats: [...nodes.values()].map(node => ({ ...node, added: shapes })),
     blendTrack,
     closed,
     kick,
@@ -470,6 +478,11 @@ export async function bakeGLB(r, options = {}) {
     if (plan.sway) swayTrack(r, doc, animation, writer, times, input);
     for (const [id, g] of groups) channel(animation, id, 'weights', input, writer.floats(g.values));
     doc.animations.unshift(animation);
+    for (const mesh of plan.meshStats) {
+      const g = groups.get(mesh.id);
+      mesh.added = g.width - g.old;
+      mesh.error = g.fit?.error;
+    }
     const blob = writer.finish();
     onProgress(1, 'Ready');
     return { blob, clipName: animation.name, plan };

@@ -747,13 +747,17 @@ EMSCRIPTEN_KEEPALIVE int ch_compact(int size) {
     compactCount = size;
     return size;
 }
-EMSCRIPTEN_KEEPALIVE void ch_stream() {
+// Comparison reads the animated pose from the very same tick as world.
+// Never swap solver buffers or reset the simulation for a display pass.
+EMSCRIPTEN_KEEPALIVE void ch_stream(int original) {
+    const V *positions = original ? pose : world;
     for (int k = 0; k < compactCount; ++k) {
         int i = compactIds[k];
-        stream[k] = {world[i], normal[i], mask[i]};
+        stream[k] = {positions[i], normal[i], mask[i]};
     }
 }
-EMSCRIPTEN_KEEPALIVE void ch_normals(int preview) {
+EMSCRIPTEN_KEEPALIVE void ch_normals(int preview, int original) {
+    const V *positions = original ? pose : world;
     drawIndex = preview ? previewIndex : indexBuffer;
     const bool compact = preview && compactCount;
     if (compact) {
@@ -768,7 +772,7 @@ EMSCRIPTEN_KEEPALIVE void ch_normals(int preview) {
             const int faces = preview ? previewRange[2 * j + 1] : m.faces;
             for (int f = first; f < first + faces; ++f) {
                 int a = drawIndex[3 * f], b = drawIndex[3 * f + 1], c = drawIndex[3 * f + 2];
-                V n = cross(world[b] - world[a], world[c] - world[a]);
+                V n = cross(positions[b] - positions[a], positions[c] - positions[a]);
                 normal[a] += n;
                 normal[b] += n;
                 normal[c] += n;
@@ -784,7 +788,7 @@ EMSCRIPTEN_KEEPALIVE void ch_normals(int preview) {
         }
 }
 EMSCRIPTEN_KEEPALIVE void ch_render(int w, int h, float scale, float yaw, float pitch, float cx, float cy, float cz,
-                      int mode, int preview) {
+                      int mode, int preview, int original) {
     if (w <= 0 || h <= 0 || w > maxPixels / h)
         return;
     width = w;
@@ -800,18 +804,20 @@ EMSCRIPTEN_KEEPALIVE void ch_render(int w, int h, float scale, float yaw, float 
     // Negative mode is a visibility-only pass requested by the pointer.
     if (mode < 0) {
         preview = 0;
+        original = 0;
         drawIndex = indexBuffer;
     } else {
         std::fill_n(pixels, w * h, 0u);
-        ch_normals(preview);
+        ch_normals(preview, original);
     }
     std::fill_n(depth, w * h, -1.e15f);
     std::fill_n(faceIds, w * h, -1);
     const bool compact = preview && compactCount;
     const int n = compact ? compactCount : nv;
+    const V *positions = original ? pose : world;
     for (int k = 0; k < n; ++k) {
         int i = compact ? compactIds[k] : k;
-        V p = world[i] - center;
+        V p = positions[i] - center;
         projected[i] = {width * .5f + dot(p, right) * zoom, height * .5f - dot(p, up) * zoom, dot(p, eye)};
     }
     for (int j = 0; j < np; ++j)

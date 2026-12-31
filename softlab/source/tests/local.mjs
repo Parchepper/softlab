@@ -17,6 +17,8 @@ const info = await client.info(),
   bytes = await client.source();
 assert.equal(info.size, bytes.byteLength);
 assert.equal(info.name, 'Mica.glb');
+assert.equal(info.sample, 'mica');
+assert.deepEqual(Buffer.from(bytes), read(new URL('../../app/Mica.glb', import.meta.url)));
 assert.equal(info.layout, 'blender');
 await assert.rejects(localClient('wrong-session', transport).saveView('classic'), /Open the editor/);
 await assert.rejects(client.saveView('invalid'), /Unknown layout/);

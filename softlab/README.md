@@ -1,4 +1,4 @@
-# SoftLab 1.17 for Blender
+# SoftLab 1.18.0 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -7,6 +7,24 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 1. Keep the ZIP intact. In Blender 5.3, open **Edit → Preferences → Get Extensions**.
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
+
+## Try a sample
+
+In **3D Viewport → N → SoftLab**, click **Mica** to open the robot with its belly selected. Choose **Hop**, **Wave** or **Nudge**. To bring the result into the scene, use **Bake GLB → Blender → Bake for Blender**. Choose **Import as New Copy** in the sidebar. Samples have no original scene object to update.
+
+Opening a new file or sample from the browser switches to local GLB downloads. Save any edits with **Save setup** first. To reopen a saved setup, choose the same character and use **Load setup**.
+
+## Compare an animation in one minute
+
+Open Mica, choose **Hop**, then click **Compare** or press **C**. Watch the belly as Mica lands. Pause with **Space**, step with **.** and try **Nudge**. The left pane shows the skinned animation without secondary motion. The right pane shows the simulated result. For a subtle effect, zoom in or use **Frame** on a painted patch. Change **Preset blend** during playback on characters with linked presets.
+
+Drag the divider, use its arrow keys or double-click to centre it. Drag the reference to orbit both cameras together. Shift-drag to pan. Paint, erase, smooth or pull a region in the right pane. Select Surface to hide the weights. **C** closes the split. Hold **O** or the eye button for a full-width reference. Release to return. SoftLab keeps a single simulation running, so a view change keeps the playhead, weights and undo history. Only simulated motion is baked. Drawing both views costs extra rendering time. If playback slows down, try Fast preview or use the hold button.
+
+In **Bake GLB**, review the filename or the Blender rig and clip. Expand **Estimate** for the existing and maximum new shape counts on each affected mesh. Expanded memory estimates cover new positions and normals only. **Exported** shows actual shape counts, GLB size and the estimated RMS error for compressed meshes. Try **Compressed** at 30 fps for longer clips. Match the first and last poses and preset blend values for a seamless loop.
+
+Launch the editor from Blender to return a bake. The sidebar checks the destination again and asks before replacing a clip’s bake. **Import as New Copy** keeps the original untouched. Use **Save setup** to keep paint and settings for the next session.
+
+For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
 
 ## Switch editor layouts
 
@@ -58,13 +76,13 @@ The 11 original options under **Body parts** are **Cheeks**, **Shoulders**, **Up
 
 **My presets** lets you apply, rename and delete saved entries. Editing a preset later leaves previously applied values and existing bakes unchanged. When a scene character is connected, applying a preset syncs the values to that region. Save your .blend to keep those changes and rebake clips when you want to update their motion.
 
-The add-on stores custom presets in your local Blender profile, shared by both scene and file workflows. The standalone HTML uses browser storage when available. Use **My presets → Export all** to back up custom presets before changing profiles or browser files. Use **My presets → Import** to merge that JSON file elsewhere. Matching names with different settings get a numbered copy. Identical entries are skipped. The preset file contains only names and physics settings. Use **Save setup** separately to back up painted regions for a specific GLB.
+The add-on stores custom presets in your local Blender profile, shared by both scene and file workflows. Use **My presets → Export all** to back up custom presets before changing Blender profiles. Use **My presets → Import** to merge that JSON file elsewhere. Matching names with different settings get a numbered copy. Identical entries are skipped. The preset file contains only names and physics settings. Use **Save setup** separately to back up painted regions for a specific GLB.
 
 ### Blend physics during playback
 
 1. In **Regions**, choose **Create exaggerated regions** for a fresh character or use your existing linked regions.
 2. Start the animation. Drag **Preset blend** below the **Regular** and **Exaggerated** buttons. At **0%** each region uses its regular settings. At **100%** it uses its exaggerated settings. **50%** puts each of the five physics values halfway between that body part’s two presets. Use the arrow keys for 1% adjustments. The buttons jump to either end.
-3. Compare the result with **All physics** off. Choose **Undo switch** to restore the settings from before the last drag, including custom adjustments. Use **Revert** for the selected region alone.
+3. Press **C** to compare both versions during playback. Choose **Undo switch** to restore the settings from before the last drag, including custom adjustments. Use **Revert** for the selected region alone.
 
 The blend changes the five physics sliders on all linked regions. It preserves brush settings, stroke history, painted weights and playback position. Muted regions get the new settings and stay muted. **Mixed** means the linked regions do not share one blend value. Adjusting the blend replaces any custom physics values on linked regions. Hover over the linked count to see which regions are excluded.
 
@@ -220,4 +238,4 @@ Use one binary buffer with embedded textures, triangle meshes and at most four b
 
 The editor source and C++ solver are in `source/`. To rebuild from source, use a separate development copy. Follow `source/README.md` to install build dependencies and run `npm run build` followed by `npm test` inside that folder. Copy the contents of `source/dist/` into `app/`. From `source/`, run `python tests/local.py` to verify selection, transfer, baking and cleanup with the included Mica sample. From the folder containing the manifest, run `blender --command extension build`. With the extension enabled in the default user repository, test both workflows in a clean background Blender process using `blender -b --python-exit-code 1 --python source/tests/scene.py`. With development dependencies installed in the source folder, run `blender -b --python-exit-code 1 --python source/tests/apply.py` to test region sync, stale tabs, multiple materials, hidden meshes, shape key preservation, repeat baking and muting. Run `blender -b --python-exit-code 1 --python source/tests/actions.py` to test multiple clips, same-frame switching, replacement, persistence, and export. The development dependencies are unnecessary for installation.
 
-The Blender extension code is distributed under GPL-3.0-or-later. See `LICENSE.txt`. Bundled dependencies, fonts and their notices are listed in `app/THIRD_PARTY.txt`.
+The Blender extension code is distributed under GPL-3.0-or-later. See [LICENSE.txt](LICENSE.txt). Bundled dependencies, fonts and their notices are listed in `app/THIRD_PARTY.txt`.

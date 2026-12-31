@@ -123,10 +123,13 @@ export async function openFromBlender(editor) {
       name: file.name,
       size: file.size,
       arrayBuffer: () => link.source(),
-    });
+    }, file.sample);
     if (!loaded || editor.rig !== loaded) return;
     document.title = file.name + ' · SoftLab for Blender';
     link.canApply = file.canApply === true;
+    link.target = file.target;
+    link.detached = !!file.detached;
+    link.staged = file.staged || [];
     loaded.blenderLink = link;
     showLocalState(loaded);
     if (saved) bindRegionSync(editor, link, saved, file);
@@ -139,6 +142,8 @@ export async function openFromBlender(editor) {
       if (document.hidden) return;
       try {
         const update = await link.info();
+        link.detached = !!update.detached;
+        link.staged = update.staged || [];
         link.sync?.check(update);
         link.online = true;
       } catch {

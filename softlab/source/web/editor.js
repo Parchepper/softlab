@@ -1,3 +1,5 @@
+import { bindComparison } from './compare.js';
+import { bindReport } from './diagnostics.js';
 import { bindTimeline } from './blend-timeline.js';
 import { trackFor } from './blend-keys.js';
 import { pairFor } from './preset-pairs.js';
@@ -21,11 +23,9 @@ function showSlider(id) {
   r.closest('label').querySelector('output').textContent =
     id === 'brushSize' ? value + ' px' : displayPhysics(id, value);
 }
-const decode = (b64) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)).buffer;
-const getBytes = async (name, base64) => {
-  if (base64) return decode(base64);
+const getBytes = async (name) => {
   const response = await fetch(name);
-  if (!response.ok) throw new Error('Missing ' + name + ' in this deployment.');
+  if (!response.ok) throw new Error('Missing ' + name + ' in the add-on. Reinstall SoftLab from the ZIP.');
   return response.arrayBuffer();
 };
 function addOption(parent, text, value) {
@@ -48,6 +48,8 @@ export class CharacterEditor {
   constructor() {
     this.busy = false;
     this.view = new RigView(this);
+    this.comparison = bindComparison(this);
+    bindReport(this);
     this.bind();
     this.layout = bindLayout(this);
     this.bonePaint = bindBonePaint(this);
@@ -72,9 +74,12 @@ export class CharacterEditor {
     $('importTitle').textContent = loading ? 'Opening character' : 'Import a character';
     $('dismissImport').hidden = !this.rig;
     $('replaceWarning').hidden = loading || !this.regions?.hasWork;
+    $('sampleLinkTip').hidden = loading || !this.rig?.blenderLink;
     if (!$('importBox').open) $('importBox').showModal();
   }
-  async load(file) {
+  async load(file, sample = file ? null : 'mica') {
+    const mica = sample === 'mica';
+    const filename = file?.name || 'Mica.glb';
     if (this.busy) return;
     this.open(true);
     this.busy = true;
@@ -85,24 +90,33 @@ export class CharacterEditor {
       if (file?.size > 180 * 1024 * 1024) throw new Error('Please use a file under 180 MB.');
       this.status('Reading meshes and skin weights…');
       const [data, mod] = await Promise.all([
-        file ? file.arrayBuffer() : getBytes('Mica.glb', window.exampleGLB),
-        this.module || getBytes('character.wasm', window.rigWasm).then((b) => WebAssembly.compile(b)),
+        file ? file.arrayBuffer() : getBytes(filename),
+        this.module || getBytes('character.wasm').then((b) => WebAssembly.compile(b)),
       ]);
       this.module = mod;
-      const r = await Rig.load(data, file?.name || 'Mica.glb', mod);
+      const r = await Rig.load(data, filename, mod);
       if (token !== this.token || !$('importBox').open) {
         r.dispose();
         return;
       }
+      let regions;
+      try {
+        regions = new Regions(r);
+      } catch (error) {
+        r.dispose();
+        throw error;
+      }
       this.rig?.blenderLink?.sync?.dispose();
       this.rig?.dispose();
       this.rig = r;
+      this.timing = null;
+      this.lastError = null;
       showLocalState(r);
       document.title = r.fileName + ' · SoftLab';
       $('fps').removeAttribute('title');
       for (const id of ['characterApp', 'status', 'fps', 'guide', 'importGlb', 'saveSetup', 'bakeGlb', 'switchView'])
         $(id).hidden = false;
-      this.regions = new Regions(r);
+      this.regions = regions;
       this.tool = 'paint';
       this.view.attach(r);
       this.time = 0;
@@ -133,7 +147,7 @@ export class CharacterEditor {
       addOption(motion, 'Test sway', 'sway');
       for (const [i, clip] of r.clips.entries())
         addOption(motion, clip.name || 'Animation ' + (i + 1), 'clip-' + i);
-      if (!file) {
+      if (mica) {
         list.value = 'mesh:2';
         r.partWeights('mesh:2', 'replace');
         this.bonePaint.example();
@@ -147,7 +161,7 @@ export class CharacterEditor {
       $('rigPanel').scrollTop = 0;
       $('importBox').close();
       $('rigNotice').hidden = true;
-      if (!file) this.notify('Mica’s belly is selected. Try Nudge.');
+      if (mica) this.notify('Mica’s belly is selected. Choose Hop and press C to compare.');
       else if (!r.bones.length)
         this.notify('No skin found. Paint the static surface and preview it with Test sway.');
       else if (r.skipped || r.missingTexture)
@@ -156,6 +170,7 @@ export class CharacterEditor {
       return r;
     } catch (err) {
       if (this.token === token && $('importBox').open) {
+        this.lastError = 'LOAD';
         this.open();
         this.status('Could not open the character. ' + err.message, true);
       }
@@ -224,6 +239,10 @@ export class CharacterEditor {
     const mirrored = this.rig.symmetry && (tool === 'paint' || tool === 'erase' || tool === 'smooth');
     $('rigHint').textContent =
       (mirrored ? 'X Symmetry  ·  ' : '') + action[tool] + (tool === 'orbit' ? '' : '  ·  Drag background to orbit') + '  ·  Shift + drag to pan';
+    if (this.comparison.active) $('rigHint').textContent = tool === 'orbit'
+      ? 'Orbit either view  ·  Shift + drag to pan  ·  C to close comparison'
+      : (mirrored ? 'X Symmetry  ·  ' : '') + action[tool] + ' on the right  ·  Orbit on the left  ·  C to exit';
+    if (this.comparison.holding) $('rigHint').textContent = 'Original animation  ·  Release to return';
   }
   regionTab(physics) {
     this.tuning = physics;
@@ -499,6 +518,8 @@ export class CharacterEditor {
       }
       if (this.playing && now - this.fpsSince > 800) {
         const fps = (this.frames * 1000) / (now - this.fpsSince);
+        if (this.frames) this.timing = { fps, sim: this.simMs / this.frames, draw: this.viewMs / this.frames,
+          panes: this.comparison.active ? 2 : 1 };
         $('fps').textContent = Math.round(fps) + ' FPS';
         if (this.frames)
           $('fps').title =
@@ -517,6 +538,7 @@ export class CharacterEditor {
     } catch (err) {
       this.view.dirty = false;
       this.setPlaying(false);
+      this.lastError = 'PREVIEW';
       this.notify('Preview stopped. ' + err.message);
       console.error(err);
     }
@@ -624,7 +646,7 @@ export class CharacterEditor {
     };
     click('importGlb', () => this.open());
     click('pickGlb', () => $('glbFile').click());
-    click('sampleRig', () => this.load(null));
+    click('sampleRig', () => this.load(null, 'mica'));
     click('dismissImport', () => {
       if (this.rig) $('importBox').close();
     });
@@ -649,7 +671,10 @@ export class CharacterEditor {
     for (const el of document.querySelectorAll('[data-tool]'))
       el.onclick = () => this.selectTool(el.dataset.tool);
     for (const el of document.querySelectorAll('[data-display]'))
-      el.onclick = () => this.display(+el.dataset.display);
+      el.onclick = () => {
+        this.comparison.chooseMode();
+        this.display(+el.dataset.display);
+      };
     click('boneOverlay', () => {
       this.view.bones = !this.view.bones;
       $('boneOverlay').setAttribute('aria-pressed', this.view.bones);
@@ -743,7 +768,15 @@ export class CharacterEditor {
         }
         return;
       }
-      if (e.target.matches('select') || (key === ' ' && e.target.matches('button,input'))) return;
+      const motionShortcut = e.target === $('rigMotion') && (key === 'c' || key === 'o');
+      if ((e.target.matches('select') && !motionShortcut) || (key === ' ' && e.target.matches('button,input'))) return;
+      if (['c','o','escape'].includes(key)) {
+        e.preventDefault();
+        if (motionShortcut) $('rigScene').focus({ preventScroll: true });
+        this.comparison.key(e);
+        return;
+      }
+      if (['1','2','3'].includes(key)) this.comparison.chooseMode();
       const fn = {
         b: () => this.selectTool('paint'),
         e: () => this.selectTool('erase'),

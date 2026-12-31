@@ -74,7 +74,8 @@ class Session:
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 cwd=self.work, **options)
             config = json.dumps(dict(source=str(self.source), key=self.key, layout_file=layout_file,
-                                     can_apply=bool(binding and binding.nodes)), ensure_ascii=True)
+                                     can_apply=bool(binding and binding.nodes),
+                                     target=getattr(binding, 'target', None)), ensure_ascii=True)
             self.process.stdin.write(config.encode('ascii') + b'\n')
             self.process.stdin.flush()
         except Exception:

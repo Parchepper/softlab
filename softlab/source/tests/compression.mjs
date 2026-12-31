@@ -55,7 +55,12 @@ await assert.rejects(
   { name: 'AbortError' },
 );
 assert.deepEqual(r.strength, before);
+const started = performance.now();
 const { blob, plan, clipName } = await bakeGLB(r, opts);
+assert.equal(plan.meshStats.reduce((s, mesh) => s + mesh.added, 0), plan.totalShapes);
+for (const mesh of plan.meshStats) assert(mesh.added <= preview.shapes && Number.isFinite(mesh.error));
+console.log('LongHop ·', plan.samples, 'samples,', plan.totalShapes, 'added shapes,', blob.size,
+  'bytes,', Math.round(performance.now()-started), 'ms');
 assert.equal(clipName, 'LongHop_Baked');
 assert(plan.shapes <= 48 && plan.shapes > 0);
 assert(plan.totalShapes <= 96);

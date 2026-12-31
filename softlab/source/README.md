@@ -1,26 +1,30 @@
-# SoftLab editor · Engine 1.17
+# SoftLab editor · Engine 1.18.0
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
-This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`. To run this source independently, first follow the rebuild instructions to generate `dist/` and `SoftLab.html`. The standalone build omits the connection to Blender unless opened by the local helper.
+This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
+
+## Compare an animation in one minute
+
+Open Mica, choose **Hop**, then click **Compare** or press **C**. Watch the belly as Mica lands. Pause with **Space**, step with **.** and try **Nudge**. The left pane shows the skinned animation without secondary motion. The right pane shows the simulated result. For a subtle effect, zoom in or use **Frame** on a painted patch. Change **Preset blend** during playback on characters with linked presets.
+
+Drag the divider, use its arrow keys or double-click to centre it. Drag the reference to orbit both cameras together. Shift-drag to pan. Paint, erase, smooth or pull a region in the right pane. Select Surface to hide the weights. **C** closes the split. Hold **O** or the eye button for a full-width reference. Release to return. SoftLab keeps a single simulation running, so a view change keeps the playhead, weights and undo history. Only simulated motion is baked. Drawing both views costs extra rendering time. If playback slows down, try Fast preview or use the hold button.
+
+In **Bake GLB**, review the filename or the Blender rig and clip. Expand **Estimate** for the existing and maximum new shape counts on each affected mesh. Expanded memory estimates cover new positions and normals only. **Exported** shows actual shape counts, GLB size and the estimated RMS error for compressed meshes. Try **Compressed** at 30 fps for longer clips. Match the first and last poses and preset blend values for a seamless loop.
+
+Launch the editor from Blender to return a bake. The sidebar checks the destination again and asks before replacing a clip’s bake. **Import as New Copy** keeps the original untouched. Use **Save setup** to keep paint and settings for the next session.
+
+For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
 
 ## Switch editor layouts
 
 The editor starts in **Blender view** with a left toolbar, a properties panel on the right and playback controls at the bottom. Click an axis in the viewport to align the camera. Click it again to flip sides. Use the grid button to toggle the floor.
 
-Select **Classic view** in the import window or the top bar for the previous interface. **Blender view** switches back. The two layouts share one editor and undo history. The standalone file remembers the last layout when the browser allows local storage. The extension saves it in SoftLab’s local preferences.
+Select **Classic view** in the import window or the top bar for the previous interface. **Blender view** switches back. The two layouts share one editor and undo history. The extension saves it in SoftLab’s local preferences.
 
-## Run it
+## Run the add-on
 
-Open `SoftLab.html` directly in a browser with WebAssembly and Canvas 2D enabled. This portable file embeds the compiled solver, scripts, styles, sample character and font. It does not need a network connection.
-
-To run the multi-file build, start a static web server from the extracted project folder.
-
-```sh
-python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
-```
-
-On Windows with the Python launcher, use `py -m http.server 8080 --bind 127.0.0.1 --directory dist`. Visit [localhost](http://127.0.0.1:8080/). Browsers commonly restrict local file fetches, so the multi-file version should be served over HTTP or HTTPS.
+Install the add-on ZIP in Blender. In the 3D Viewport, press **N**, open **SoftLab** and select **Mica**, **Send Selected Character** or **Open GLB in SoftLab**. Blender starts the local helper and opens its editor in your browser. For a development build, see [Rebuild](#rebuild).
 
 ## Performance on full characters
 
@@ -69,7 +73,7 @@ The fill uses the skin influences available in the imported GLB, up to four per 
 
 Open **Physics** and choose a body part from **Physics preset**. A built-in body preset can generate paint as described above. Each preset changes the five physics sliders for the active region and keeps its brush values, name, enable switch and other regions intact. **Revert** restores the previous values for that region in this session. Adjust a slider to fine-tune the response and click **Save preset** to save a reusable copy. Applying a preset copies its values. Later edits to a saved preset do not propagate to existing characters.
 
-The standalone file keeps named presets in browser storage when available. A browser may isolate downloaded HTML files by location. The add-on uses the Blender profile via the authenticated local helper. **My presets** offers rename, delete, **Export all** and **Import**. Use the JSON export to transfer up to 256 custom presets between profiles, computers and the two editors. If storage is unavailable and the editor shows **Session only**, export before closing that tab. Import validates all entries before merging, skips identical name and value pairs, and numbers conflicting names.
+The add-on uses the Blender profile via the authenticated local helper. **My presets** offers rename, delete, **Export all** and **Import**. Use the JSON export to transfer up to 256 custom presets between Blender profiles and computers. If storage is unavailable and the editor shows **Session only**, export before closing that tab. Import validates all entries before merging, skips identical name and value pairs, and numbers conflicting names.
 
 The portable format is `softlab-physics-presets-v1`. Each entry contains a name of up to 48 characters and settings for `rigStiffness`, `rigDamping`, `rigCohesion`, `rigGravity` and `rigTravel` in slider units. The character setup format is unchanged.
 
@@ -77,7 +81,7 @@ The portable format is `softlab-physics-presets-v1`. Each entry contains a name 
 
 1. In **Regions**, choose **Create exaggerated regions** for a fresh character or use your existing linked regions.
 2. Start the animation. Drag **Preset blend** below the **Regular** and **Exaggerated** buttons. At **0%** each region uses its regular settings. At **100%** it uses its exaggerated settings. **50%** puts each of the five physics values halfway between that body part’s two presets. Use the arrow keys for 1% adjustments. The buttons jump to either end.
-3. Compare the result with **All physics** off. Choose **Undo switch** to restore the settings from before the last drag, including custom adjustments. Use **Revert** for the selected region alone.
+3. Press **C** to compare both versions during playback. Choose **Undo switch** to restore the settings from before the last drag, including custom adjustments. Use **Revert** for the selected region alone.
 
 The blend changes the five physics sliders on all linked regions. It preserves brush settings, stroke history, painted weights and playback position. Muted regions get the new settings and stay muted. **Mixed** means the linked regions do not share one blend value. Adjusting the blend replaces any custom physics values on linked regions. Hover over the linked count to see which regions are excluded.
 
@@ -131,7 +135,7 @@ The editor finds left and right pairs once per character when symmetry is first 
 
 Press **S** for **Smooth**. Click to blend weights once or drag over a boundary to soften it locally. The purple brush uses the same radius and falloff as Paint and Erase. Each region remembers its own **Smooth strength**. Repeated strokes build up the effect. One undo reverses one stroke. Use **Smooth region** for a single pass over the entire active region.
 
-1. Choose **Import GLB** or drop a binary glTF 2.0 file on the page. For a guided starting point choose **Try Mica, a rigged example**. The included robot starts with its belly selected. Your own GLB starts with an empty selection and playback paused.
+1. Choose **Import GLB** or drop a binary glTF 2.0 file on the page. Under **Try a sample**, choose **Mica** for the robot with its belly selected. Your own GLB starts with an empty selection and playback paused.
 2. Choose a body preset in **Physics** and click **Refine** to edit the paint. You can also start in **Selection** and paint the visible surface or choose a mesh or bone under **Select by part**. **Select** replaces the active region. **Add** expands the same region. **Remove** subtracts influence. A mesh contributes full weight. A bone contributes its skin weights across all affected meshes. Alt-click a visible surface to find its mesh. Use **Solo mesh** to reach a layer under clothing.
 3. Choose **Physics** and adjust stiffness, damping, surface cohesion, gravity and max travel. Play an animation, drag the selected region or use **Nudge** to test it. A rig without animation can use **Test sway**.
 4. Click **Add region** for a fresh mask and its own settings. Up to 16 regions can run together. Click a region to edit it, the pencil to rename it or its switch to mute or restore its motion. Change regions during playback without rewinding. **All physics** switches the whole simulation on and off. **Reset** restores the five settings for the current region only.
@@ -230,4 +234,4 @@ Use `npm run web` for UI changes that reuse the compiled character module. The e
 
 Bone paint tests cover rig naming, remapped joint palettes, fractional and combined influences, bind-space estimates under animation, target isolation, manual selection, undo and setup restoration. The test suite checks the editor entry point and packaged assets, character import, animation, paint tools, multi-region settings, saved setups, full-detail picking and GLB baking. Symmetry tests cover centre crossings, mirrored falloff, separate pieces, undo, isolation, animation and older setups. Preset tests exercise the solver response, travel limits, region isolation, import and storage. The bake tests reconstruct the animation and compare every sample against a fresh run of the solver. The compression test includes an 82.5-second loop at 30 fps, cancellation, two affected meshes, both cache paths and an existing animated morph. The local test checks the Blender helper and the JavaScript client together.
 
-Third-party notices are in `dist/THIRD_PARTY.txt` and the portable HTML.
+Third-party notices are in `dist/THIRD_PARTY.txt` and `../app/THIRD_PARTY.txt`.

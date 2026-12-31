@@ -18,7 +18,6 @@ if (!process.argv.includes('--web-only')) {
       '-Wall',
       '-Wextra',
       '--no-entry',
-      '-sSTANDALONE_WASM=1',
       '-sFILESYSTEM=0',
       '-sALLOW_MEMORY_GROWTH=1',
       '-sMAXIMUM_MEMORY=536870912',
@@ -56,42 +55,10 @@ await build({
   legalComments: 'none',
   banner: { js: '/*! Licenses in THIRD_PARTY.txt */' },
 });
-const page = read('web/index.html', 'utf8').replace('<!-- CHARACTER_EDITOR -->', () =>
-  read('web/character.html', 'utf8'),
-);
+const page = read('web/index.html', 'utf8')
+  .replace('<!-- CHARACTER_EDITOR -->', () => read('web/character.html', 'utf8'));
 const css = ['style', 'character', 'blender'].map((name) => read('web/' + name + '.css', 'utf8')).join('\n');
 write('dist/index.html', page);
 write('dist/style.css', css);
 copy('web/Mica.glb', 'dist/Mica.glb');
 copy('web/fonts/inter.woff2', 'dist/inter.woff2');
-// A second, portable delivery uses exactly the same WASM and script bytes.
-const html = page
-  .replace(
-    '<link rel="stylesheet" href="style.css">',
-    () =>
-      '<style>' +
-      css.replace(
-        'url(inter.woff2)',
-        'url(data:font/woff2;base64,' + read('web/fonts/inter.woff2').toString('base64') + ')',
-      ) +
-      '</style>',
-  )
-  .replace(
-    '<script src="app.js" defer></script>',
-    () =>
-      '<script type="module">window.rigWasm="' +
-      binary.toString('base64') +
-      '";window.exampleGLB="' +
-      read('web/Mica.glb').toString('base64') +
-      '";\n' +
-      read('dist/app.js', 'utf8').replaceAll(/<\/script/gi, '<\\/script') +
-      '\n</script>',
-  )
-  .replace(
-    '</body>',
-    () =>
-      '<template id="third-party-licenses">' +
-      licenses.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
-      '</template></body>',
-  );
-write('SoftLab.html', html);

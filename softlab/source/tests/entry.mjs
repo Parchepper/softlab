@@ -16,6 +16,8 @@ assert.ok(style.includes('[data-layout="blender"] #rigTools'));
 for (const id of [
   'characterApp',
   'rigScene',
+  'compareView', 'holdOriginal', 'splitHandle', 'originalBadge', 'physicsBadge',
+  'bakeChecks', 'bakeTarget', 'bakeTotals', 'bakeMeshes', 'copyReport', 'supportText',
   'switchView',
   'axisNav',
   'floorGrid',
@@ -35,12 +37,12 @@ for (const id of [
   'bakeGlb',
   'bakeCompression',
   'bakeModeHint',
-  'importBox',
+  'importBox', 'sampleRig', 'sampleChoices', 'sampleLinkTip',
   'bakeToBlender',
   'importGlb',
 ])
   assert.ok(ids.includes(id), id);
-for (const file of ['editor', 'blend-timeline', 'blender', 'layout', 'sync', 'bake-dialog', 'rig-view', 'preset-ui', 'bone-paint-ui']) {
+for (const file of ['editor', 'compare', 'diagnostics', 'blend-timeline', 'blender', 'layout', 'sync', 'bake-dialog', 'rig-view', 'preset-ui', 'bone-paint-ui']) {
   const src = load('web/' + file + '.js');
   for (const m of src.matchAll(/(?:\$|click)\('([^']+)'/g))
     assert.ok(ids.includes(m[1]), file + ' needs ' + m[1]);
@@ -64,4 +66,8 @@ assert.deepEqual(
   readdirSync(new URL('../dist', import.meta.url)).filter((f) => f.endsWith('.wasm')),
   ['character.wasm'],
 );
+const assets = readdirSync(new URL('../dist', import.meta.url));
+assert.deepEqual(assets.filter(f => f.endsWith('.glb')), ['Mica.glb']);
+assert.deepEqual(assets.filter(f => f.endsWith('.html')), ['index.html']);
+assert.ok(page.includes('<script src="app.js" defer></script>'));
 console.log('PASS  Character Editor is the sole workspace and loads only the character solver');

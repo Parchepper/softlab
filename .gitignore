@@ -3,7 +3,7 @@ node_modules/
 __pycache__/
 *.py[cod]
 softlab/source/dist/
-softlab/source/SoftLab.html
+softlab/source/*.html
 softlab/softlab-*.zip
 *.blend[0-9]*
 .DS_Store

@@ -1,11 +1,14 @@
 // Original line icons on a 24-unit grid.
 const icons = {
+  robot: '<rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 3v4M10 3h4M2 11v5m20-5v5M9 12v1m6-1v1m-5 4h4"/>',
   diamond: '<path d="m12 3 9 9-9 9-9-9Z"/>',
   prevKey: '<path d="M4 5v14m16-14L9 12l11 7Z"/>',
   nextKey: '<path d="M20 5v14M4 5l11 7-11 7Z"/>',
   mirror: '<path d="M12 2v20M8.5 5v14H2zM15.5 5v14H22z"/>',
   library: '<path d="M3 4h4v16H3zM10 4h3v16h-3zM15 5l3-1 4 15-3 1z"/>',
   layout: '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M15 8v13"/>',
+  split: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 2v20M5 12h4m-2-2-2 2 2 2m12-2h-4m2-2 2 2-2 2"/>',
+  eye: '<path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/>',
   grid: '<path d="M2 5h20M2 12h20M2 19h20M5 2v20M12 2v20M19 2v20"/>',
   layers: '<path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>',
   upload: '<path d="M12 15V3m-5 5 5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',

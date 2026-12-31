@@ -399,10 +399,29 @@
   background: #183b38;
   border-color: #76fddb;
 }
-#sampleRig {
+#sampleChoices { margin-top: 18px; }
+#sampleLabel { font-size: .84rem; color: var(--dim); margin-bottom: 7px; }
+#sampleChoices #sampleRig {
+  display: flex;
   width: 100%;
-  margin-top: 16px;
-  min-height: 41px;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  white-space: normal;
+  text-align: left;
+  min-width: 0;
+  min-height: 62px;
+}
+#sampleChoices #sampleRig:hover { border-color: var(--accent); }
+#sampleRig i { color: var(--accent); width: 25px; height: 25px; }
+#sampleRig strong, #sampleRig small { display: block; }
+#sampleRig strong { font-size: .94rem; font-weight: 600; }
+#sampleRig small { color: var(--dim); font-size: .76rem; margin-top: 3px; }
+#importBox #sampleLinkTip { font-size: .8rem; color: var(--dim); margin: 10px 0 0; line-height: 1.4; }
+@media (max-width: 446px) {
+  #sampleChoices #sampleRig { flex-direction: column; justify-content: center; text-align: center; padding: 9px 3px; gap: 4px; }
+  #sampleRig small { font-size: .72rem; }
 }
 #importMessage,
 #replaceWarning {
@@ -1020,9 +1039,26 @@
   padding: 0 12px;
 }
 #bakeDialog {
-  width: 456px;
+  width: 496px;
   overflow-y: auto;
 }
+#bakeTarget, #bakeChecks, #support {
+  margin: 10px 0; border-radius: 5px; background: #10151b45;
+  color: #e1e6ed; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45;
+}
+#bakeTarget { border-left: 3px solid var(--accent); padding: 7px 10px; }
+#bakeTarget:empty { display: none; }
+#bakeChecks summary, #support summary { color: var(--accent); cursor: pointer; padding: 8px 10px; }
+#bakeChecks table { border-collapse: collapse; width: 100%; }
+#bakeChecks :is(th,td) { text-align: right; padding: 4px 8px; border-top: 1px solid #ffffff1c; }
+#bakeChecks :is(th,td):first-child { text-align: left; width: 42%; }
+#bakeChecks tbody { font-variant-numeric: tabular-nums; }
+#bakeChecks #bakeFootnote, #support p { padding: 6px 10px 9px; margin: 0; font-size: 12px; }
+#supportText { display: block; margin: 0 10px; width: calc(100% - 20px); background: #12171d;
+  color: #e1e6ed; padding: 8px; border: 1px solid #ffffff24; border-radius: 4px;
+  resize: vertical; font: 12px/1.5 monospace; }
+#support .row { padding: 9px 10px; gap: 10px; }
+#bakeDialog #bakeLoopHint { overflow-wrap: anywhere; }
 #bakeTitle {
   gap: 10px;
 }
@@ -1281,7 +1317,7 @@
 }
 
 /* While Blender supplies the chosen file, the editor only shows its progress. */
-#importBox.opening :is(#pickGlb, #importTip, #sampleRig) {
+#importBox.opening :is(#pickGlb, #importTip, #sampleChoices) {
   display: none;
 }
 #importBox.opening #importMessage {

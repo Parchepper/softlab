@@ -34,8 +34,9 @@ export class RigView extends Viewer {
     this.rig = rig;
     this.pointers.clear();
     this.drag = null;
-    this.image = null;
+    this.image = this.originalImage = null;
     this.pickKey = this.overlayKey = null;
+    this.owner.comparison.reset();
     this.autoFast = rig.f > 500000;
     this.initGraphics();
     this.home();
@@ -47,11 +48,13 @@ export class RigView extends Viewer {
     this.camera = [0, 0, 0];
     this.dirty = true;
   }
-  magnify(factor, x = this.w / 2, y = this.h / 2) {
+  magnify(factor, x, y = this.h / 2) {
     const before = this.zoom;
     this.zoom = clamp(before * factor, 0.3, 22);
-    if (this.scale)
-      this.pan((x - this.w / 2) * (1 - before / this.zoom), (y - this.h / 2) * (1 - before / this.zoom));
+    if (this.scale && x !== undefined) {
+      const center = x < this.splitX ? this.splitX / 2 : (this.w + this.splitX) / 2;
+      this.pan((x - center) * (1 - before / this.zoom), (y - this.h / 2) * (1 - before / this.zoom));
+    }
     this.dirty = true;
   }
   focus() {
@@ -69,7 +72,7 @@ export class RigView extends Viewer {
       }
     this.camera = lo.map((x, i) => (x + hi[i]) * 0.5);
     const span = Math.max(0.1, ...hi.map((x, i) => x - lo[i]));
-    this.zoom = clamp((Math.min(this.w, this.h) * 0.59) / (span * this.baseScale), 0.35, 16);
+    this.zoom = clamp((Math.min(this.fitWidth, this.h) * 0.59) / (span * this.baseScale), 0.35, 16);
     this.dirty = true;
   }
   pan(dx, dy) {
@@ -83,7 +86,10 @@ export class RigView extends Viewer {
       this.gpu.gl.deleteProgram(this.gpu.program);
       this.gpu = null;
     }
-    if (reason) console.warn('Software viewport:', reason);
+    if (reason) {
+      this.owner.lastError = 'GRAPHICS';
+      console.warn('Software viewport:', reason);
+    }
     this.glCanvas.hidden = true;
     this.layer.hidden = false;
     this.pickKey = null;
@@ -121,6 +127,9 @@ export class RigView extends Viewer {
     if (!r || !w || !h) return;
     this.w = w;
     this.h = h;
+    this.panes = this.owner.comparison.panes(w);
+    this.splitX = this.panes[this.panes.length - 1].x;
+    this.fitWidth = Math.min(this.splitX || w, w - this.splitX);
     const dpr = (this.dpr = Math.min(2, window.devicePixelRatio || 1));
     if (this.el.width !== Math.round(w * dpr) || this.el.height !== Math.round(h * dpr)) {
       this.el.width = Math.round(w * dpr);
@@ -136,21 +145,20 @@ export class RigView extends Viewer {
     const clearance = this.blender ? Math.min(164, Math.max(138, h * 0.20))
       : (w <= 540 ? 154 : Math.min(222, h * 0.354));
     this.baseScale = Math.min(
-      (w * 0.83) / Math.max(1.7, r.size[0]),
-      (h - clearance) / Math.max(1.7, r.size[1]),
+      (this.fitWidth * 0.83) / Math.max(1.7, r.size[0]),
+      Math.max(40, h - clearance - (this.splitX ? 36 : 0)) / Math.max(1.7, r.size[1]),
     );
     this.scale = this.baseScale * this.zoom;
-    const key = [w, h, dpr, this.yaw, this.pitch, this.scale, ...this.camera].join(',');
+    const key = [w, h, this.splitX, dpr, this.yaw, this.pitch, this.scale, ...this.camera].join(',');
     if (this.floorKey !== key) {
       this.floorKey = key;
       this.updateFloor();
-      this.shadow(0, 0, 1.4, 0.94, 0.7, this.fg);
     }
     const moving =
       this.owner.playing ||
       this.drag?.kind === 'orbit' ||
       this.drag?.kind === 'pan' ||
-      this.pointers.size > 1;
+      this.pointers.size > 1 || this.owner.comparison.resizing;
     const auto = this.quality === 'auto';
     const fast = moving && (this.quality === 'fast' || (auto && (!this.gpu || this.autoFast)));
     const preview = +(fast && r.previewFaces > 0);
@@ -164,7 +172,7 @@ export class RigView extends Viewer {
       moving ? 1 : Math.max(1.25, dpr),
       Math.sqrt((this.gpu ? 1550000 : cpuBudget) / screenPixels),
     );
-    this.rw = Math.max(1, Math.round(w * this.ratio));
+    this.rw = Math.max(1, Math.round((w - this.splitX) * this.ratio));
     this.rh = Math.max(1, Math.round(h * this.ratio));
     this.projectionKey = key + ',' + r.shapeVersion + ',' + this.ratio;
     if (this.gpu) {
@@ -182,29 +190,25 @@ export class RigView extends Viewer {
         return;
       }
     } else {
-      const rw = this.rw,
-        rh = this.rh;
-      if (!this.image || this.layer.width !== rw || this.layer.height !== rh) {
-        this.layer.width = rw;
+      const left = this.splitX ? Math.max(1, Math.round(this.splitX * this.ratio)) : 0;
+      const rw = this.rw, rh = this.rh;
+      if (this.layer.width !== left + rw || this.layer.height !== rh) {
+        this.layer.width = left + rw;
         this.layer.height = rh;
-        this.image = new ImageData(
-          new Uint8ClampedArray(r.e.memory.buffer, r.e.ch_ptr(12), rw * rh * 4),
-          rw,
-          rh,
-        );
       }
-      r.e.ch_render(
-        rw,
-        rh,
-        this.scale * this.ratio,
-        this.yaw,
-        this.pitch,
-        ...this.camera,
-        this.mode,
-        preview,
-      );
-      this.face.putImageData(this.image, 0, 0);
-      this.pickKey = preview ? null : this.projectionKey;
+      // Copy each completed pass before reusing the same WASM raster buffer.
+      // The last pass leaves the simulated model's picking data intact.
+      for (const pane of this.panes) {
+        const width = pane.original && left ? left : rw;
+        const name = pane.original ? 'originalImage' : 'image';
+        if (this[name]?.width !== width || this[name].height !== rh)
+          this[name] = new ImageData(
+            new Uint8ClampedArray(r.e.memory.buffer, r.e.ch_ptr(12), width * rh * 4), width, rh);
+        r.e.ch_render(width, rh, this.scale * this.ratio, this.yaw, this.pitch,
+          ...this.camera, this.mode, preview, +pane.original);
+        this.face.putImageData(this[name], pane.x ? left : 0, 0);
+      }
+      this.pickKey = preview || this.owner.comparison.holding ? null : this.projectionKey;
       this.pickRatio = this.ratio;
     }
     // Floor and annotations each occupy their own persistent layer. Only the
@@ -213,7 +217,7 @@ export class RigView extends Viewer {
       this.overlayKey = this.bones ? null : key;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
-      if (this.bones) this.skeleton();
+      if (this.bones) this.eachPane(g, () => this.skeleton());
       if (this.blender || w > 740) this.axes();
     }
     const faces =
@@ -224,11 +228,11 @@ export class RigView extends Viewer {
         : preview
           ? r.previewFaces
           : r.f;
-    const info = this.gpu ? faces : -faces;
+    const info = (this.gpu ? faces : -faces) * (this.splitX ? 2 : 1);
     if (this.info !== info) {
       this.info = info;
       $('rigRenderer').textContent =
-        (this.gpu ? 'WebGL 2' : 'Software') + ' · ' + faces.toLocaleString('en-US') + ' tris';
+        (this.gpu ? 'WebGL 2' : 'Software') + ' · ' + (this.splitX ? '2 × ' : '') + faces.toLocaleString('en-US') + ' tris';
       $('rigRenderer').title = this.gpu
         ? 'WebGL 2 renders the character. The C++ solver runs in WebAssembly.'
         : 'WebGL 2 is unavailable. Enable hardware acceleration in your browser for faster playback.';
@@ -286,8 +290,9 @@ export class RigView extends Viewer {
     g.restore();
   }
   hitFace(x, y) {
+    if (this.owner.comparison.holding || x < this.splitX) return -1;
     this.ensurePick();
-    return this.rig.e.ch_face(Math.floor(x * this.ratio), Math.floor(y * this.ratio));
+    return this.rig.e.ch_face(Math.floor((x - this.splitX) * this.ratio), Math.floor(y * this.ratio));
   }
   cursorAt(x, y) {
     this.cursorX = x;
@@ -295,13 +300,14 @@ export class RigView extends Viewer {
     const c = this.cursor;
     const radius = +$('brushSize').value;
     c.hidden = false;
+    if (this.splitX) c.style.setProperty('--cursor-cut', this.splitX - x + radius + 'px');
     c.style.width = c.style.height = 2 * radius + 'px';
     c.style.transform = 'translate(' + (x - radius) + 'px,' + (y - radius) + 'px)';
     let mirrored = false;
     if (this.rig.symmetry && !this.owner.tuning && this.owner.tool !== 'test') {
-      const hit = this.rig.e.ch_mirror_cursor(Math.floor(x * this.ratio), Math.floor(y * this.ratio));
+      const hit = this.rig.e.ch_mirror_cursor(Math.floor((x - this.splitX) * this.ratio), Math.floor(y * this.ratio));
       if (hit >= 0) {
-        const dx = ((hit & 65535) + .5) / this.ratio - x;
+        const dx = ((hit & 65535) + .5) / this.ratio - (x - this.splitX);
         const dy = ((hit >>> 16) + .5) / this.ratio - y;
         mirrored = Math.hypot(dx, dy) > 2;
         c.style.setProperty('--mirrorX', dx + 'px');
@@ -311,9 +317,10 @@ export class RigView extends Viewer {
     c.classList.toggle('mirrored', mirrored);
   }
   stroke(x, y) {
+    if (x < this.splitX || this.owner.comparison.holding) return;
     const { e } = this.rig;
     this.ensurePick();
-    const px = Math.floor(x * this.ratio),
+    const px = Math.floor((x - this.splitX) * this.ratio),
       py = Math.floor(y * this.ratio),
       radius = +$('brushSize').value * this.ratio,
       falloff = +$('brushFalloff').value / 100,
@@ -358,7 +365,7 @@ export class RigView extends Viewer {
     };
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
-      if (!this.rig) return;
+      if (!this.rig || this.owner.comparison.resizing || this.owner.comparison.holding) return;
       const [x, y] = local(e);
       if (!pts.size && this.dirty) this.draw();
       if (e.altKey && e.button === 0) {
@@ -399,7 +406,7 @@ export class RigView extends Viewer {
           return;
         }
         const ratio = this.ratio;
-        if (this.rig.e.ch_begin(x * ratio, y * ratio, Math.max(42, +$('brushSize').value) * ratio)) {
+        if (this.rig.e.ch_begin((x - this.splitX) * ratio, y * ratio, Math.max(42, +$('brushSize').value) * ratio)) {
           this.owner.setPlaying(true);
           this.cursorAt(x, y);
         } else if (this.owner.tuning) {
@@ -412,8 +419,10 @@ export class RigView extends Viewer {
     });
     el.addEventListener('pointermove', (e) => {
       if (!this.rig) return;
+      if (this.dirty && !pts.size && !this.owner.playing) this.draw();
       const [x, y] = local(e),
         old = pts.get(e.pointerId);
+      el.classList.toggle('reference', x < this.splitX);
       if (!old) {
         if (
           e.pointerType === 'mouse' &&
@@ -436,6 +445,10 @@ export class RigView extends Viewer {
         return;
       }
       if (!this.drag) return;
+      if (x < this.splitX && !['pan', 'orbit', 'test'].includes(this.drag.kind)) {
+        this.cursor.hidden = true;
+        return;
+      }
       const dx = x - old[0],
         dy = y - old[1];
       switch (this.drag.kind) {

@@ -176,8 +176,5 @@ const makeHeader = (doc) => {
 await assert.rejects(load(new Uint8Array(32)), /valid glTF/);
 await assert.rejects(load(makeHeader({ images: [{ uri: 'external.jpg' }] })), /External resources/);
 await assert.rejects(load(makeHeader({ extensionsRequired: ['KHR_draco_mesh_compression'] })), /Draco/);
-const html = source('SoftLab.html').toString('utf8');
-assert.deepEqual(Buffer.from(html.match(/window\.rigWasm="([^"]+)"/)[1], 'base64'), wasm);
-assert.deepEqual(Buffer.from(html.match(/window\.exampleGLB="([^"]+)"/)[1], 'base64'), sample);
 assert.deepEqual(sample, source('dist/Mica.glb'));
-console.log('PASS  Invalid GLBs and external resources rejected, identical offline WASM and demo');
+console.log('PASS  Invalid GLBs and external resources rejected, Mica copied intact');

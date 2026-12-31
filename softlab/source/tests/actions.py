@@ -55,7 +55,12 @@ def bake(replace):
 def apply(receipt):
     assert ops.choose_result(result_id=receipt) == {'FINISHED'}
     assert session.result['id'] == receipt
+    name, label, replaces = addon._apply_target(ctx, session.binding, session.result)
+    assert name == rig.name
+    expected = hop if session.result['clip'] == 'Hop_Baked' else wave
+    assert expected.name in label and replaces == (expected in entries(belly))
     assert ops.apply_bake(result_id=receipt) == {'FINISHED'}
+    assert addon._apply_target(ctx, session.binding, session.result)[2]
 
 
 def entries(obj):

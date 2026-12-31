@@ -73,6 +73,11 @@ for (let k = 0; k < ids.length; k++) {
   assert.equal(stream[7 * k + 6], r.mask[i]);
 }
 assert.ok(stream.byteLength < r.world.byteLength * 2);
+e.ch_normals(1, 1);
+e.ch_stream(1);
+for (let k = 0; k < ids.length; k++)
+  for (let j = 0; j < 3; j++) assert.equal(stream[7*k+j], r.pose[3*ids[k]+j]);
+assert.deepEqual(r.world, state);
 console.log('PASS  Preview indices, compact GPU attributes, mask and world preservation');
 render(-1, 0);
 // Both render paths use the same full-resolution pixel-to-triangle mapping.

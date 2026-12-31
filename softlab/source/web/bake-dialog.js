@@ -1,6 +1,49 @@
-import { bakeBlend, bakePlan, bakeGLB, isPeriodic } from './bake.js';
+import { bakeBlend, bakePlan, bakeGLB, loopIssue } from './bake.js';
 
 const $ = (id) => document.getElementById(id);
+export function outputFile(r, name) {
+  const suffix = r.clips.length > 1 ? '-' + name.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80) : '-Baked';
+  return r.fileName.replace(/\.glb$/i, '') + suffix + '.glb';
+}
+
+export function targetText(r, send, plan, name = plan.outputName) {
+  if (!send) return outputFile(r, name) + ' · Use Save setup separately to keep paint and settings editable.';
+  const link = r.blenderLink;
+  const staged = link.staged?.includes(plan.idx < 0 ? name : plan.idx)
+    ? ' Sending again replaces the pending result for this clip.' : '';
+  if (!link.canApply || link.detached) return (link.detached ? 'Scene changed. Resend the character or use ' : '') +
+    'Import as New Copy · ' + name + '.' + staged;
+  const clip = link.target?.clips[plan.idx];
+  if (clip?.kind === 'AMBIGUOUS') return 'Multiple slots match. Use Import as New Copy or resend with Timeline.' + staged;
+  const label = clip?.kind === 'ACTION' ? 'Action ' + clip.label + ' · Slot ' + clip.slot :
+    (clip?.label || plan.sourceName);
+  const existing = clip?.replacing || (plan.idx < 0 && link.target?.tests?.includes(plan.sourceName));
+  return [link.target?.rig, label].filter(Boolean).join(' · ') +
+    (existing ? ' · Existing bake at launch. Apply replaces it.' : ' · Confirm the target in Blender before applying.') + staged;
+}
+
+function showChecks(plan, size) {
+  const result = size !== undefined;
+  const meshes = plan.meshStats, body = $('bakeMeshes');
+  const mb = meshes.reduce((n, m) => n + m.vertices * m.added * 24, 0) / 1e6;
+  const total = meshes.reduce((n, m) => n + m.added, 0);
+  $('bakeChecks').hidden = false;
+  $('bakeTotals').textContent = (result ? 'Exported' : 'Estimate') + ' · ' + meshes.length +
+    (meshes.length === 1 ? ' mesh · ' : ' meshes · ') + (result ? '+' : 'up to +') + total +
+    (total === 1 ? ' shape · ' : ' shapes · ') +
+    (result ? (size / 1e6).toFixed(2) + ' MB GLB' : Math.ceil(mb) + ' MB expanded');
+  $('shapeHeader').textContent = result ? 'Added' : 'Max added';
+  body.replaceChildren();
+  for (const m of meshes) {
+    const row = body.insertRow();
+    const rms = m.error == null ? '—' : m.error < .0001 ? '<0.01%' : (m.error * 100).toFixed(2) + '%';
+    for (const text of [m.name, m.old, m.added, rms]) row.insertCell().textContent = text;
+  }
+  $('bakeFootnote').textContent = plan.fps + ' fps · ' + plan.samples + ' samples · ' +
+    Math.ceil(mb) + ' MB estimated for new shape positions and normals on import. ' +
+    (plan.compressed ? 'RMS estimates motion error after compression.' : 'Exact samples use no compression.');
+}
+
 export function bindBake(editor) {
   const dialog = $('bakeDialog'),
     motion = $('bakeMotion'),
@@ -73,7 +116,8 @@ export function bindBake(editor) {
     const r = editor.rig;
     const clip = r.clips[Number(motion.value.split('-')[1])];
     const { matchedEnds } = bakeBlend(r, motion.value);
-    const periodic = matchedEnds && (motion.value === 'sway' || (clip && isPeriodic(clip)));
+    const mismatch = clip && loopIssue(clip);
+    const periodic = matchedEnds && (motion.value === 'sway' || (clip?.duration && !mismatch));
     loop.disabled = !periodic;
     if (reset || !periodic) loop.checked = !!periodic;
     $('bakeLoopHint').textContent = periodic
@@ -81,14 +125,17 @@ export function bindBake(editor) {
       : !matchedEnds
         ? 'The blend ends at a different value. Match the start and end to allow looping.'
       : clip
-        ? 'The first and last poses differ. This clip will play once.'
+        ? 'The first and last poses differ. Match the end keys on ' + (mismatch || 'the pose') + ' to loop.'
         : 'This motion plays once from rest.';
     message.classList.remove('error');
     start.disabled = false;
-    info.textContent = hint.textContent = '';
+    info.textContent = hint.textContent = $('bakeTarget').textContent = '';
+    $('bakeChecks').hidden = true;
     try {
       if (!$('enableRig').checked) throw Error('Turn on All physics in the Regions panel before baking.');
       const plan = bakePlan(r, opts());
+      $('bakeTarget').textContent = targetText(r, send, plan);
+      showChecks(plan);
       const regions = editor.regions.items.filter((a) => a.enabled && a.count).length;
       const auto = compression.value === 'auto';
       hint.textContent = plan.compressed
@@ -190,11 +237,10 @@ export function bindBake(editor) {
           message.textContent = stage + ' · ' + Math.round(value * 100) + '%';
         },
       });
-      const stem = editor.rig.fileName.replace(/\.glb$/i, '');
-      const suffix = editor.rig.clips.length > 1
-        ? '-' + clipName.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80)
-        : '-Baked';
-      const filename = stem + suffix + '.glb';
+      const filename = outputFile(editor.rig, clipName);
+      showChecks(plan, blob.size);
+      $('bakeTarget').textContent = targetText(editor.rig, send, plan, clipName);
+      hint.textContent = 'Exact · ' + plan.shapes + ' new shapes per mesh.';
       if (plan.compressed) {
         const percent = plan.error * 100;
         info.textContent =
@@ -225,11 +271,14 @@ export function bindBake(editor) {
         try {
           await editor.rig.blenderLink.sync?.flush();
           await editor.rig.blenderLink.send(blob, Number(rate.value), plan.closed, plan.idx);
-          const choice = editor.rig.blenderLink.canApply
+          const link = editor.rig.blenderLink;
+          link.staged = [...new Set([...(link.staged || []), plan.idx < 0 ? clipName : plan.idx])];
+          const choice = link.canApply && !link.detached && link.target?.clips[plan.idx]?.kind !== 'AMBIGUOUS'
             ? 'Apply to Original or Import as New Copy'
             : 'Import as New Copy';
           message.textContent = '“' + clipName + '” is ready. In Blender, choose SoftLab → ' + choice + '.';
         } catch (err) {
+          editor.lastError = 'SEND';
           message.classList.add('error');
           message.textContent = err.message + ' Download the GLB here to keep this bake.';
         }
@@ -246,6 +295,7 @@ export function bindBake(editor) {
         cancel.textContent = 'Close';
       } else {
         progress.hidden = true;
+        editor.lastError = 'BAKE';
         error(err.message || 'The GLB could not be baked.');
         cancel.textContent = 'Close';
       }

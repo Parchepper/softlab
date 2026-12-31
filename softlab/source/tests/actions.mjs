@@ -10,12 +10,18 @@ const { origin, key, wasm, replace } = JSON.parse(readFileSync(0, 'utf8'));
 const client = localClient(key, (path, opts) =>
   fetch(origin + path, { ...opts, headers: { ...opts.headers, Origin: origin } }));
 const data = await client.source();
+const { target, canApply } = await client.info();
+assert(canApply && target.rig);
 const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 20, new DataView(data).getUint32(12, true))));
 const rig = await Rig.load(data, 'test.glb', new WebAssembly.Module(readFileSync(wasm)));
 const regions = new Regions(rig);
 for (const name of replace ? ['Hop'] : ['Hop', 'Wave']) {
   const index = rig.clips.findIndex((c) => c.name === name);
   assert.ok(index >= 0);
+  const dest = target.clips[index];
+  assert.equal(dest.kind, 'ACTION');
+  assert.equal(dest.label, name);
+  assert(Number.isInteger(dest.slot));
   rig.mask.fill(0);
   for (const part of rig.parts) {
     const mesh = doc.nodes[part.nodeIndex].name;
@@ -29,4 +35,5 @@ for (const name of replace ? ['Hop'] : ['Hop', 'Wave']) {
   assert.equal(plan.idx, index);
   const reply = await client.send(blob, 30, false, index);
   assert.equal(reply.clip, name + '_Baked');
+  assert((await client.info()).staged.includes(index));
 }

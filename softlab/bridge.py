@@ -126,6 +126,7 @@ class LocalServer(ThreadingHTTPServer):
         self.presets_file = self.layout_file.with_name('presets.json') if self.layout_file else None
         self.presets_lock = threading.Lock()
         self.can_apply = bool(config.get('can_apply'))
+        self.target = config.get('target') if self.can_apply else None
         self.regions = (work / 'regions.json').is_file()
         self.region_lock = threading.Lock()
         self.revision = 0
@@ -231,6 +232,13 @@ class Request(BaseHTTPRequestHandler):
                 return self.reply(409, {'error': 'Cannot read the preset library. Existing presets are protected.'})
         if self.path == '/session':
             status = dict(name=s.source.name, size=s.size, canApply=s.can_apply, regions=s.regions)
+            if s.target:
+                status['target'] = s.target
+            if s.receipts:
+                status['staged'] = [key[1] for key in s.receipts]
+            # A customer's own file may have the same name as an example.
+            if s.source == APP / 'Mica.glb':
+                status['sample'] = 'mica'
             if s.layout_file:
                 status['presets'] = True
                 status['layout'] = 'blender'

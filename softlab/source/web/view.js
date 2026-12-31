@@ -35,15 +35,33 @@ export class Viewer {
   }
   project(x, y, z) {
     const v = [x - this.camera[0], y - this.camera[1], z - this.camera[2]];
-    return [this.w / 2 + dot(v, this.right) * this.scale, this.h / 2 - dot(v, this.up) * this.scale];
+    return [(this.paneWidth ?? this.w) / 2 + dot(v, this.right) * this.scale, this.h / 2 - dot(v, this.up) * this.scale];
+  }
+  eachPane(g, draw) {
+    for (const { x, width } of this.panes) {
+      g.save();
+      g.translate(x, 0);
+      g.beginPath();
+      g.rect(0, 0, width, this.h);
+      g.clip();
+      this.paneWidth = width;
+      draw();
+      this.paneWidth = null;
+      g.restore();
+    }
   }
   updateFloor() {
     const g = this.fg,
       s = this.scale;
     this.floor.width = this.el.width;
     this.floor.height = this.el.height;
-    if (!this.grid) return;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.eachPane(g, () => {
+      if (this.grid) this.gridPane(g, s);
+      this.shadow(0, 0, 1.4, 0.94, 0.7, g);
+    });
+  }
+  gridPane(g, s) {
     if (this.blender) {
       this.blenderFloor(g);
       return;
@@ -68,19 +86,19 @@ export class Viewer {
     g.stroke();
     g.globalAlpha = 1;
     const mask = g.createRadialGradient(
-      this.w * 0.5,
+      this.paneWidth * 0.5,
       this.h * 0.56,
       0,
-      this.w * 0.5,
+      this.paneWidth * 0.5,
       this.h * 0.56,
-      Math.hypot(this.w, this.h) * 0.58,
+      Math.hypot(this.paneWidth, this.h) * 0.58,
     );
     mask.addColorStop(0, '#fff');
     mask.addColorStop(0.55, '#fffd');
     mask.addColorStop(1, '#fff0');
     g.globalCompositeOperation = 'destination-in';
     g.fillStyle = mask;
-    g.fillRect(0, 0, this.w, this.h);
+    g.fillRect(0, 0, this.paneWidth, this.h);
     g.globalCompositeOperation = 'source-over';
   }
   blenderFloor(g) {
