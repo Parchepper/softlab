@@ -1,12 +1,11 @@
 # SoftLab 1.17.0
 
-[Download the Blender add-on](./SoftLab-1.17.0.zip?raw=true) · [Download the standalone editor](./SoftLab-1.17.0.html?raw=true)
+[Download the Blender add-on](./SoftLab-1.17.0.zip?raw=true) 
 
 ## Install in Blender
 
 Keep the add-on ZIP intact. Open **Edit → Preferences → Get Extensions**, choose **Install from Disk** from the menu, and select the ZIP. In the 3D Viewport, press **N** and open the **SoftLab** tab. Send a rigged character from your scene or open a GLB.
 
-To try the editor on its own, download the HTML file, open it in a desktop browser and choose the Mica sample.
 
 ## Animate the blend
 
