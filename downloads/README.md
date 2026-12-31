@@ -1,6 +1,6 @@
-# SoftLab 1.19.0 beta for Blender
+# SoftLab 1.20.0 beta for Blender
 
-**[Download the Blender add-on (.zip)](./SoftLab-1.19.0.zip?raw=true)**
+**[Download the Blender add-on (.zip)](./SoftLab-1.20.0.zip?raw=true)**
 
 Tested in Blender 5.3. The ZIP includes the local editor, physics solver, Mica sample, source code and user guide.
 
@@ -9,6 +9,25 @@ Tested in Blender 5.3. The ZIP includes the local editor, physics solver, Mica s
 1. Save your Blender project and finish any active SoftLab session. Keep the downloaded ZIP intact.
 2. Open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab.
+
+## Save and reopen a project
+
+1. In the sidebar, choose **Mica**, **Open GLB in SoftLab** or **Send Selected Character**. Set up the physics and choose an animation.
+2. Choose **Save project** (**Ctrl+S** or **⌘S**). Check your browser downloads for the `.softlab` file. Each save downloads a new copy.
+3. In Blender, choose **Open SoftLab Project** in the sidebar or **File → Import → SoftLab · Open Project (.softlab)**. Select the saved file. Playback starts paused at the saved pose.
+4. Press **Play** to restart the simulation. Open **Bake GLB** to review the saved clip selection, sample rate, quality and loop options.
+
+The project contains the source GLB with its rig, textures and animations, plus the painted regions, brush and physics settings, preset links, blend keys, view and batch history. **Save completed GLBs separately** before switching sessions. Use **Save setup** to share a smaller JSON file without the model. **Load setup** requires the same GLB.
+
+A reopened project is independent of the scene that created it. Choose **Import as New Copy** to bring the bake into Blender. To apply physics to the original rig, use **Send Selected Character** on the rig in your saved .blend.
+
+### Recover recent edits
+
+Enable **Local recovery** near the setup buttons for this session. Wait for the saved time after editing. Blender keeps one local project backup. **Recover SoftLab Project** opens it from the sidebar. In the editor’s **Open** window you can also restore, download or discard the copy. If storage is unavailable, use **Download project backup**.
+
+### Add or revise actions
+
+Choose **Open → Update animations from GLB**. Keep the same character, existing action names and exporter settings. SoftLab checks the model, vertex order, skin and rig before showing a summary of the clip changes. Confirm to update the source. Check key timing on shortened clips, then save a new project. This workflow clears temporary bake results and switches to GLB downloads.
 
 ## Bake Wave and Hop together
 

@@ -321,6 +321,8 @@ export class Rig {
       scene: gltf.scene,
       clips: gltf.animations,
       source: buffer,
+      licensed: Object.entries(parser.json.asset.extras || {}).some(([key, text]) =>
+        /license$/i.test(key) && typeof text === 'string' && /commercial license/i.test(text)),
       sourceAccessor: (index) => parser.getDependency('accessor', index),
       missingTexture,
     });

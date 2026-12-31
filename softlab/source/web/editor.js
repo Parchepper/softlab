@@ -1,4 +1,7 @@
 import { bindComparison } from './compare.js';
+import { bindProjects } from './project-ui.js';
+import { unpackProject, restoreProject } from './project.js';
+import { previewRefresh, confirmRefresh } from './project-refresh.js';
 import { bindReport } from './diagnostics.js';
 import { bindTimeline } from './blend-timeline.js';
 import { trackFor } from './blend-keys.js';
@@ -55,6 +58,7 @@ export class CharacterEditor {
     this.bonePaint = bindBonePaint(this);
     this.timeline = bindTimeline(this);
     this.presets = bindPresets(this);
+    this.projects = bindProjects(this);
   }
   notify(message) {
     const node = $('rigNotice');
@@ -71,22 +75,35 @@ export class CharacterEditor {
   open(loading = false) {
     this.status('');
     $('importBox').classList.toggle('opening', loading);
-    $('importTitle').textContent = loading ? 'Opening character' : 'Import a character';
+    $('importTitle').textContent = loading ? 'Opening in SoftLab' : 'Open in SoftLab';
     $('dismissImport').hidden = !this.rig;
     $('replaceWarning').hidden = loading || !this.regions?.hasWork;
     $('sampleLinkTip').hidden = loading || !this.rig?.blenderLink;
+    $('refreshGlb').hidden = loading || !this.rig;
     if (!$('importBox').open) $('importBox').showModal();
   }
-  async load(file, sample = file ? null : 'mica') {
+  async load(file, sample = file ? null : 'mica', refresh = false) {
     const mica = sample === 'mica';
-    const filename = file?.name || 'Mica.glb';
+    let filename = file?.name || 'Mica.glb';
     if (this.busy) return;
     this.open(true);
     this.busy = true;
     $('pickGlb').disabled = $('sampleRig').disabled = true;
     const token = (this.token = Symbol());
     try {
-      if (file && !/\.glb$/i.test(file.name)) throw new Error('Choose a binary .glb character file.');
+      let project, projectFile;
+      if (refresh && (!this.rig || !/\.glb$/i.test(filename)))
+        throw Error('Choose the same character re-exported with new animations as a GLB.');
+      if (file && /\.softlab$/i.test(filename)) {
+        this.status('Checking project and embedded character…');
+        const decoded = await unpackProject(file);
+        if (token !== this.token || !$('importBox').open) return;
+        project = decoded.project;
+        projectFile = filename;
+        filename = project.setup.file;
+        file = { name: filename, size: decoded.source.byteLength, arrayBuffer: async () => decoded.source };
+      }
+      if (file && !/\.glb$/i.test(file.name)) throw new Error('Choose a .glb character or a .softlab project.');
       if (file?.size > 180 * 1024 * 1024) throw new Error('Please use a file under 180 MB.');
       this.status('Reading meshes and skin weights…');
       const [data, mod] = await Promise.all([
@@ -101,7 +118,23 @@ export class CharacterEditor {
       }
       let regions;
       try {
-        regions = new Regions(r);
+        if (refresh) {
+          const proposal = previewRefresh(this.rig, r, this.projects.snapshot());
+          if (proposal.same) {
+            r.dispose();
+            this.open();
+            this.status('This GLB is identical. All regions and bakes are already current.');
+            return;
+          }
+          if (!confirmRefresh(proposal, !!this.rig.blenderLink)) {
+            r.dispose();
+            this.open();
+            this.status('Animation update cancelled. Your current project is unchanged.');
+            return;
+          }
+          project = proposal.project;
+        }
+        regions = project ? restoreProject(r, project) : new Regions(r);
       } catch (error) {
         r.dispose();
         throw error;
@@ -115,7 +148,7 @@ export class CharacterEditor {
       showLocalState(r);
       document.title = r.fileName + ' · SoftLab';
       $('fps').removeAttribute('title');
-      for (const id of ['characterApp', 'status', 'fps', 'guide', 'importGlb', 'saveSetup', 'bakeGlb', 'switchView'])
+      for (const id of ['characterApp', 'status', 'fps', 'guide', 'importGlb', 'saveProject', 'bakeGlb', 'switchView'])
         $(id).hidden = false;
       this.regions = regions;
       this.tool = 'paint';
@@ -163,6 +196,7 @@ export class CharacterEditor {
       this.selectTool('paint');
       this.display(0);
       this.setPlaying(false);
+      this.projects.activate(r, project, projectFile);
       $('rigPanel').scrollTop = 0;
       $('importBox').close();
       $('rigNotice').hidden = true;
@@ -172,12 +206,14 @@ export class CharacterEditor {
       else if (r.skipped || r.missingTexture)
         this.notify('Some textures were unavailable. Using material colours for those parts.');
       else this.notify('Try a body preset in Physics or paint your own region.');
+      if (project) this.notify(refresh ? 'Animations updated. Save a new project to keep your changes.' :
+        'Project opened. Press Play to resume from the saved pose.');
       return r;
     } catch (err) {
       if (this.token === token && $('importBox').open) {
         this.lastError = 'LOAD';
         this.open();
-        this.status('Could not open the character. ' + err.message, true);
+        this.status('Could not open the file. ' + err.message, true);
       }
     } finally {
       this.busy = false;
@@ -572,8 +608,9 @@ export class CharacterEditor {
       if (this.rig !== r || !r || $('bakeDialog').open) return;
       this.view.finish();
       this.regions.load(data);
-      this.resetBakePrefs?.();
+      this.projectBake.restore(null);
       this.showSetup(data);
+      this.projects.edited();
       this.notify('Setup loaded. Press play to preview.');
     } catch (err) {
       this.notify(err.message);
@@ -707,7 +744,7 @@ export class CharacterEditor {
     };
     $('enableRig').onchange = () => {
       this.view.finish();
-      this.regions.onChange?.();
+      this.regions.notifyChange();
       this.rig.e.ch_reset();
       this.refreshCount();
       ++this.rig.shapeVersion;
@@ -759,7 +796,7 @@ export class CharacterEditor {
       }
       if (this.regions?.hasWork && !$('importBox').open) {
         this.open();
-        this.status('Drop the new GLB here again to replace all current regions.');
+        this.status('Drop the file here again to replace the current project.');
         return;
       }
       this.load(f);
@@ -768,6 +805,11 @@ export class CharacterEditor {
       if (!this.rig || document.querySelector('dialog[open]') || e.altKey || e.target === $('keySeconds')) return;
       const key = e.key.toLowerCase();
       if (e.ctrlKey || e.metaKey) {
+        if (key === 's' || key === 'o') {
+          e.preventDefault();
+          if (!e.repeat) $(key === 's' ? 'saveProject' : 'importGlb').click();
+          return;
+        }
         if (key === 'z' || key === 'y') {
           e.preventDefault();
           $(key === 'y' || e.shiftKey ? 'redoMask' : 'undoMask').click();

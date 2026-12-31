@@ -8,7 +8,7 @@ export function outputFile(r, name) {
 }
 
 export function targetText(r, send, plan, name = plan.outputName) {
-  if (!send) return outputFile(r, name) + ' · Use Save setup separately to keep paint and settings editable.';
+  if (!send) return outputFile(r, name) + ' · Use Save project to keep the character and paint editable.';
   const link = r.blenderLink;
   const staged = link.staged?.includes(plan.idx < 0 ? name : plan.idx)
     ? ' Sending again replaces the pending result for this clip.' : '';
@@ -64,6 +64,17 @@ export function bindBake(editor) {
   let send = false,
     posting = false;
   const batch = bindBatch(editor, () => send);
+  let remembered = null, previewMotion, openedRig;
+  editor.projectBake = {
+    read() {
+      return { single: dialog.open ? opts() : remembered, ...editor.batchPrefs.read() };
+    },
+    restore(state) {
+      remembered = state?.single || null;
+      previewMotion = editor.rig.motion;
+      editor.batchPrefs.restore(state);
+    },
+  };
   function setDestination(connected) {
     send = connected;
     toBlender.setAttribute('aria-pressed', String(send));
@@ -189,13 +200,19 @@ export function bindBake(editor) {
     motion.add(new Option('Test sway', 'sway'));
     motion.add(new Option('Settle from rest', 'rest'));
     motion.add(new Option('Nudge from rest', 'nudge'));
-    motion.value = r.motion === 'rest' && r.clips.length ? 'clip-0' : r.motion;
+    openedRig = r;
+    const useMotion = remembered && previewMotion === r.motion;
+    motion.value = useMotion ? remembered.motion : r.motion === 'rest' && r.clips.length ? 'clip-0' : r.motion;
     $('bakeFile').textContent = r.fileName;
-    rate.value = '30';
-    compression.value = 'auto';
+    rate.value = String(remembered?.fps || 30);
+    compression.value = remembered?.compression || 'auto';
     destination.hidden = !r.blenderLink;
     setDestination(!!r.blenderLink?.online);
     update(true);
+    if (useMotion && !loop.disabled) {
+      loop.checked = remembered.loop;
+      update();
+    }
     batch.open();
     dialog.showModal();
   };
@@ -213,9 +230,13 @@ export function bindBake(editor) {
     else dialog.close();
   };
   dialog.onclose = () => {
+    if (editor.rig !== openedRig) return;
+    remembered = opts();
+    previewMotion = editor.rig.motion;
     batch.close();
     clearDownload();
     editor.setPlaying(playing);
+    editor.projects?.edited();
   };
   start.onclick = async () => {
     if (controller || start.disabled) return;

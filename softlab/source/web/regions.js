@@ -180,6 +180,10 @@ export class Regions {
   get current() {
     return this.items[this.index];
   }
+  notifyChange() {
+    this.onChange?.();
+    this.projectChanged?.();
+  }
   get defaultLayer() {
     const a = this.current;
     return this.items.length === 1 && a.enabled && !a.promoTarget && !a.switchAs && a.name === 'Region 1' &&
@@ -235,7 +239,7 @@ export class Regions {
     this.current.name = checkName(name, this.items, this.current);
     if (this.animated) this.retune();
     this.lastBatch = null;
-    this.onChange?.();
+    this.notifyChange();
   }
   remove() {
     if (this.items.length === 1) throw Error('Keep at least one region.');
@@ -247,7 +251,7 @@ export class Regions {
     this.lastBatch = null;
     this.items[i].enabled = !!on;
     this.compile();
-    this.onChange?.();
+    this.notifyChange();
   }
   select(index) {
     if (!Number.isInteger(index) || !this.items[index]) throw Error('Unknown region.');
@@ -258,7 +262,7 @@ export class Regions {
     r.totalSelected = this.current.count;
     ++r.maskVersion;
     this.compile();
-    this.onChange?.();
+    this.notifyChange();
   }
   commitMask() {
     this.lastBatch = null;
@@ -268,7 +272,7 @@ export class Regions {
     // Session-only marker. Selecting a different region never counts as a stroke.
     this.current.paintRevision = (this.current.paintRevision || 0) + 1;
     this.compile();
-    this.onChange?.();
+    this.notifyChange();
   }
   setParameters(p, switchAs = this.current.switchAs ?? null) {
     const next = parameters(p),
@@ -280,7 +284,7 @@ export class Regions {
     this.lastBatch = null;
     this.rig.setSymmetry(next.brushSymmetry);
     this.current.parameters = next;
-    this.onChange?.();
+    this.notifyChange();
     if (
       this.current.enabled &&
       this.current.count &&
@@ -304,7 +308,7 @@ export class Regions {
     this.lastBatch = null;
     for (const { layer, values } of pending) layer.parameters = { ...layer.parameters, ...values };
     if (pending.some(({ layer }) => layer.enabled && layer.count)) this.retune();
-    this.onChange?.();
+    this.notifyChange();
   }
   response(layer) {
     return this.animated?.settings(layer) ?? layer.parameters;
@@ -369,7 +373,7 @@ export class Regions {
   save() {
     const r = this.rig;
     // A JSON backup can accompany Save Source GLB outside Blender.
-    const bindings = r.blenderLink?.target?.clips?.map(c => c.id || null);
+    const bindings = r.blenderLink?.target?.clips?.map(c => c?.id || null);
     return {
       format: regionsFormat,
       file: r.fileName,

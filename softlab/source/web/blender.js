@@ -1,7 +1,8 @@
 import { bindRegionSync } from './sync.js';
+import { browserRecovery } from './recovery.js';
 
 // A different port and capability per Blender session. No file paths travel
-// from the page to the helper. Only the GLB chosen by Blender gets a return link.
+// from the page to the helper. Only a source opened by Blender gets a return link.
 const $ = (id) => document.getElementById(id);
 
 function sessionKey() {
@@ -78,6 +79,19 @@ export function localClient(key, transport = fetch) {
     async source() {
       return (await request('/source.glb')).arrayBuffer();
     },
+    async project() {
+      return (await request('/project.softlab')).blob();
+    },
+    async recovery(action, stamp = '', blob) {
+      const headers = { 'X-SoftLab-Revision': stamp || 'empty' };
+      if (action === 'read') return (await request('/recovery.softlab', { headers })).blob();
+      if (action === 'info') return (await request('/recovery')).json();
+      const path = action === 'discard' ? '/recovery/discard' : '/recovery';
+      const response = await request(path, {
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/octet-stream' }, body: blob,
+      });
+      return response.json();
+    },
     async regions() {
       return (await request('/regions')).json();
     },
@@ -107,7 +121,10 @@ export function localClient(key, transport = fetch) {
 
 export async function openFromBlender(editor) {
   const key = sessionKey();
-  if (!key) return editor.open();
+  if (!key) {
+    editor.projects.recovery.connect(browserRecovery());
+    return editor.open();
+  }
   const link = localClient(key);
   editor.open(true);
   editor.status('Connecting to Blender…');
@@ -115,15 +132,18 @@ export async function openFromBlender(editor) {
     const file = await link.info();
     if (!$('importBox').open || editor.busy || editor.rig) return;
     editor.layout.connect(link, file.layout);
+    await editor.projects.recovery.connect(link.recovery);
     await editor.presets.connect(file.presets ? link : null);
     const saved = file.regions
       ? await link.regions().catch(() => ({ warning: 'Setup unavailable. Reopen to sync regions.' }))
       : null;
-    const loaded = await editor.load({
+    const source = file.project ? Object.assign(await link.project(), { name: file.name }) : {
       name: file.name,
       size: file.size,
       arrayBuffer: () => link.source(),
-    }, file.sample);
+    };
+    if (editor.rig || editor.busy || !$('importBox').open) return;
+    const loaded = await editor.load(source, file.sample);
     if (!loaded || editor.rig !== loaded) return;
     document.title = file.name + ' · SoftLab for Blender';
     link.canApply = file.canApply === true;
@@ -134,6 +154,7 @@ export async function openFromBlender(editor) {
     loaded.blenderLink = link;
     showLocalState(loaded);
     if (saved) bindRegionSync(editor, link, saved, file);
+    if (editor.projects.recovery.available) editor.notify('A local recovery copy is available in Open.');
     const ping = async () => {
       if (editor.rig?.blenderLink !== link) {
         clearInterval(timer);

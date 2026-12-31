@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "softlab"
-version = "1.19.0"
+version = "1.20.0"
 name = "SoftLab"
 tagline = "Paint and bake soft body motion on scene rigs and GLB files"
 maintainer = "SoftLab"
@@ -10,7 +10,7 @@ blender_version_min = "4.2.0"
 license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
-files = "Stage a rig or GLB and save the source or bake"
+files = "Open projects and GLBs, save bakes, presets and recovery copies"
 network = "Connect Blender to a browser on this computer via 127.0.0.1 only"
 
 [build]

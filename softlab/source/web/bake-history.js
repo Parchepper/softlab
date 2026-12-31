@@ -19,7 +19,7 @@ export function validateRecords(records = []) {
 export function remember(regions, record) {
   const [clean] = validateRecords([record]);
   regions.bakeRecords = regions.bakeRecords.filter(r => r.id !== clean.id).slice(-255).concat(clean);
-  regions.onChange?.();
+  regions.notifyChange();
 }
 
 // Two lightweight accumulators for edit detection. Transfers still use the

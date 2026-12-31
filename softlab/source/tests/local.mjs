@@ -7,6 +7,7 @@ import { Rig } from '../web/rig.js';
 import { Regions } from '../web/regions.js';
 import { PresetLibrary, bodyPresets } from '../web/presets.js';
 import { bakeGLB } from '../web/bake.js';
+import { snapshotProject, packProject, unpackProject } from '../web/project.js';
 
 const { origin, key } = JSON.parse(read(0, 'utf8'));
 const transport = (path, opts) =>
@@ -49,6 +50,27 @@ const wasm = new WebAssembly.Module(read(new URL('../../app/character.wasm', imp
 const rig = await Rig.load(bytes, info.name, wasm);
 new Regions(rig);
 rig.partWeights('mesh:2', 'replace');
+const state = snapshotProject(rig, {
+  enabled: true, rate: '1', tool: 'paint', mode: 0, time: 0, tuning: false, grid: true,
+  quality: 'auto', part: 'mesh:2', solo: false, bones: false, yaw: 0, pitch: 0, zoom: 1,
+  camera: [0,0,0], compare: false, split: 50,
+}, { batchTab: false, single: null, batch: { fps: 30, quality: 'auto', rows: [] } });
+const archive = await packProject(bytes, state);
+await assert.rejects(wrong.recovery('info'), /Open this editor/);
+await assert.rejects(wrong.recovery('save', '', new Blob()), /Open the editor/);
+assert.equal(await client.recovery('info'), null);
+const copy = await client.recovery('save', '', archive);
+assert(copy.at && copy.stamp);
+await assert.rejects(client.recovery('save', '', archive), /changed/);
+await assert.rejects(client.recovery('discard', 'wrong'), /changed/);
+await assert.rejects(client.recovery('save', copy.stamp, archive.slice(0, -50)));
+assert.deepEqual(await client.recovery('info'), copy);
+const restored = await unpackProject(await client.recovery('read', copy.stamp));
+assert.deepEqual(restored.project, state);
+assert.deepEqual(restored.source, bytes);
+assert.equal(await client.recovery('discard', copy.stamp), null);
+assert.equal(await client.recovery('info'), null);
+console.log('PASS  Local recovery authorisation, stale writes, incomplete replacement, restore and discard.');
 const baked = await bakeGLB(rig, { motion: 'clip-1', fps: 30, loop: true });
 const reply = await client.send(baked.blob, 30, baked.plan.closed);
 assert.equal(reply.clip, 'Hop_Baked');

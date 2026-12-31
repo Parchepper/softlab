@@ -1,4 +1,4 @@
-# SoftLab 1.19.0 for Blender
+# SoftLab 1.20.0 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -8,11 +8,38 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
+## Save and reopen a project in 1.20
+
+Choose **Save project** or press **Ctrl+S** (**⌘S** on Mac). The browser downloads a `.softlab` file. Check your downloads before closing the editor. Each save requests a new download. Renaming that file is fine.
+
+1. Open Mica and choose **Hop**. Change the paint, move the playhead and try **Compare**.
+2. In **Bake GLB → Batch**, select just Hop, choose **Compressed** for that row and close the dialog.
+3. Choose **Save project**. Reopen the downloaded file through **Open → Open project**, drop it into the editor, or use **Open SoftLab Project** in Blender’s sidebar. The original GLB can be offline.
+4. Press **Play** to restart simulation at the saved pose. Open **Bake GLB** to check the batch selection and quality.
+
+The file contains one copy of the source GLB, including its rig, embedded textures and source clips. It stores the region list, active selection, weights, mute switches, brush and physics settings, preset links, per-clip keys, camera, display, playback speed, comparison split, single and batch bake options and recent batch history. Only animations present in the source can travel with a project. Use **Motion → Actions** when sending several actions from Blender.
+
+**Keep your baked GLBs separately.** The project excludes finished exports, pending Blender results, solver state, undo history and the user’s preset library. Playback starts paused. A downloaded result may show **Needs review** until baked again. Export custom presets through **My presets** to move the entire library.
+
+**Blender scene safety.** Projects carry no link to a scene object. Use **Open SoftLab Project** in Blender to send bakes back for **Import as New Copy**. Opening a file directly in the editor uses GLB downloads. For **Apply to Original**, use **Send Selected Character** on that rig and save the .blend after **Regions synced**. Existing GLB and setup JSON workflows are still available. **Save setup** at the bottom of the panel leaves the model out. **Load setup** requires the same GLB.
+
+### Local recovery
+
+Turn on **Local recovery** near the setup buttons for this session. After edits, wait for the saved time. It keeps one full project locally, including the model. A new session starts with recovery off. Pausing leaves the last copy in place. In **Open**, choose **Restore**, **Download** or **Discard**. In Blender you can also choose **Recover SoftLab Project** from the sidebar. Recovered work opens separately from the scene.
+
+The add-on keeps the recovery copy in your Blender extension profile. Browser storage depends on the profile and file location. If storage is unavailable or full, choose **Download project backup**. Keep a separate downloaded project before moving computers or clearing local storage.
+
+### Updating animations
+
+Use **Open → Update animations from GLB** to check an export of the same character with new or revised actions. Retain existing action names. Review the list and confirm before replacing the source. Identical files leave the current session alone. SoftLab compares the model data, including primitive order, vertex buffers, indices, morphs, materials, textures, bones, skin weights and inverse bind matrices. Use the same exporter settings. An ambiguous action or an unsupported change may require opening the GLB separately.
+
+Blend keys keep their original times, so review shortened clips. An accepted update starts a separate project and clears in-memory results. Save finished exports before updating and choose **Save project** afterward.
+
 ## Try a sample
 
 In **3D Viewport → N → SoftLab**, click **Mica** to open the robot with its belly selected. Choose **Hop**, **Wave** or **Nudge**. To bring the result into the scene, use **Bake GLB → Blender → Bake for Blender**. Choose **Import as New Copy** in the sidebar. Samples have no original scene object to update.
 
-Opening a new file or sample from the browser switches to local GLB downloads. Save any edits with **Save setup** first. To reopen a saved setup, choose the same character and use **Load setup**.
+Opening a new file or sample from the browser switches to local GLB downloads. Save any edits with **Save project** first. To reopen a saved setup, choose the same character and use **Load setup**.
 
 ## Compare an animation in one minute
 
@@ -22,11 +49,11 @@ Drag the divider, use its arrow keys or double-click to centre it. Drag the refe
 
 In **Bake GLB**, review the filename or the Blender rig and clip. Expand **Estimate** for the existing and maximum new shape counts on each affected mesh. Expanded memory estimates cover new positions and normals only. **Exported** shows actual shape counts, GLB size and the estimated RMS error for compressed meshes. Try **Compressed** at 30 fps for longer clips. Match the first and last poses and preset blend values for a seamless loop.
 
-Launch the editor from Blender to return a bake. The sidebar checks the destination again and asks before replacing a clip’s bake. **Import as New Copy** keeps the original untouched. Use **Save setup** to keep paint and settings for the next session.
+Launch the editor from Blender to return a bake. The sidebar checks the destination again and asks before replacing a clip’s bake. **Import as New Copy** keeps the original untouched. Use **Save project** to reopen the character with its paint and settings.
 
 For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
 
-## Batch baking in 1.19 beta
+## Batch baking
 
 Try **Mica → Bake GLB → Batch**. Select **Wave** and **Hop**, leave **30 fps** and **Auto** selected, then click **Bake selected**. Each clip uses its own blend keys and a snapshot of the same painted regions. You can override quality and looping by row. A seamless loop needs matching poses and blend values at both ends. Use **Single clip** for test motions or a per-mesh estimate.
 
@@ -237,7 +264,7 @@ Use one binary buffer with embedded textures, triangle meshes and at most four b
 
 - SoftLab uses a helper bound to **127.0.0.1** on a temporary port. Blender lists network and file permissions for this purpose. The helper stages one returned GLB per clip in a temporary directory. Large characters with many clips need enough free disk space for these files. No model is uploaded to a website.
 - Keep Blender open during editing. Keep the session link private. Use one editor tab per session. Wait for the sync confirmation before closing the tab. For GLBs opened from disk, choose **Save setup** before refreshing.
-- To start a new session, send a character or open another GLB in Blender. Opening a replacement using the browser’s **Import GLB** control switches to the file download workflow. The connection only applies to the GLB Blender opened.
+- To start a new session, send a character or open another GLB in Blender. Opening a replacement using the browser’s **Open** control switches to the file download workflow. The connection only applies to the GLB Blender opened.
 - A new bake replaces the temporary result for that clip only. **End Session**, starting a new session, disabling the extension or closing Blender clears the temporary files. Download your GLB and save the setup first. Synced regions on the original rig, applied shape keys, imported objects and separately saved files remain. Save the Blender project to keep scene changes.
 - If the browser loses the connection, save a GLB from the bake dialog and use Blender’s regular glTF importer. If import is unavailable, enable the bundled glTF 2.0 importer in Blender. If preview is slow, choose **Fast**, keep WebGL 2 enabled and reduce the simulated area.
 - If **Send Selected Character** is disabled, switch to Object Mode and select the armature or its mesh. Check that the rig is in the current view layer and the mesh has vertex weights and a working Armature modifier. Exit NLA Tweak Mode before sending. For a rig that needs custom export settings, use the GLB file workflow.

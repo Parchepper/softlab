@@ -35,9 +35,9 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   [data-layout="classic"] #switchView i { display: none; }
 }
 @media (max-width: 810px) {
-  [data-layout="classic"] .editingRig #saveSetup span,
+  [data-layout="classic"] .editingRig #saveProject span,
   [data-layout="classic"] .editingRig #importGlb span { display: none; }
-  [data-layout="classic"] .editingRig header :is(#saveSetup,#importGlb) {
+  [data-layout="classic"] .editingRig header :is(#saveProject,#importGlb) {
     flex: none; width: 34px; padding: 0;
   }
   [data-layout="classic"] .editingRig #importGlb i { display: block; }
@@ -136,7 +136,7 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   border-color: #494949; font-size: 12px; text-align: left;
   min-width: 58px; padding: 0 8px 0 4px;
 }
-[data-layout="blender"] header :is(#saveSetup,#importGlb,#bakeGlb,#guide) {
+[data-layout="blender"] header :is(#saveProject,#importGlb,#bakeGlb,#guide) {
   min-height: 28px; height: 28px; padding: 0 10px; flex: none;
 }
 [data-layout="blender"] header #importGlb { border-color: #252525; background: #515151; }
@@ -536,7 +536,7 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   [data-layout="blender"] #rigStage .rigPlayback button { min-height: 30px; }
 }
 @media (max-width: 720px) {
-  [data-layout="blender"] header :is(#saveSetup,#importGlb,#bakeGlb) { width: auto; padding-inline: 8px; }
+  [data-layout="blender"] header :is(#saveProject,#importGlb,#bakeGlb) { width: auto; padding-inline: 8px; }
 }
 @media (max-width: 550px) {
   [data-layout="blender"] header { padding-inline: 7px; gap: 4px; }

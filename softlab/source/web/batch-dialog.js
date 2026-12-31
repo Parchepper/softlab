@@ -49,6 +49,25 @@ export function bindBatch(editor, sending) {
     for (const [value, label] of Object.entries(modes)) el.add(new Option(label, value));
   };
   fillModes(quality);
+  editor.batchPrefs = {
+    read() {
+      return {
+        batchTab: lastTab,
+        batch: {
+          fps: +rate.value, quality: quality.value,
+          rows: prefs.size ? editor.rig.clips.map((_, i) => ({ ...prefs.get(i) })) : [],
+        },
+      };
+    },
+    restore(data) {
+      editor.resetBakePrefs();
+      lastTab = !!data?.batchTab;
+      if (!data) return;
+      rate.value = String(data.batch.fps);
+      quality.value = data.batch.quality;
+      data.batch.rows.forEach((row, i) => prefs.set(i, { ...row }));
+    },
+  };
 
   function drawOutput(row) {
     const out = outputs.get(row.index);

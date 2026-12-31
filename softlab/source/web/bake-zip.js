@@ -13,18 +13,31 @@ export function canZip(files) {
 
 export async function zipBakes(files, signal, progress = () => {}) {
   if (!canZip(files)) throw Error('Use the individual Save GLB buttons for this batch.');
-  const seen = new Set(), data = [], directory = [];
-  let offset = 0, length = 0;
-  for (const [i, { job, blob }] of files.entries()) {
+  const seen = new Set();
+  for (const { job } of files) {
     if (!/^SoftLab-[a-zA-Z0-9_-]+\.glb$/.test(job.filename) || seen.has(job.filename))
       throw Error('These files need distinct GLB filenames.');
     seen.add(job.filename);
-    const name = new TextEncoder().encode(job.filename);
+  }
+  return zipStored(files.map(({ job, blob }) => [job.filename, blob]), signal, progress);
+}
+
+export function crcStep(crc, chunk) {
+  for (let j = 0; j < chunk.length; ++j) crc = (crc >>> 8) ^ table[(crc ^ chunk[j]) & 255];
+  return crc;
+}
+
+// Both formats use uncompressed, fixed-size, single-disk ZIP entries.
+export async function zipStored(files, signal, progress = () => {}) {
+  const data = [], directory = [];
+  let offset = 0, length = 0;
+  for (const [i, [filename, blob]] of files.entries()) {
+    const name = new TextEncoder().encode(filename);
     let crc = -1;
     for (let p = 0, step = 1024 * 1024; p < blob.size; p += step) {
       const chunk = new Uint8Array(await blob.slice(p, p + step).arrayBuffer());
       if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-      for (let j = 0; j < chunk.length; ++j) crc = (crc >>> 8) ^ table[(crc ^ chunk[j]) & 255];
+      crc = crcStep(crc, chunk);
       progress((i + Math.min(1, (p + step) / blob.size)) / files.length);
     }
     const header = new Uint8Array(30), h = new DataView(header.buffer);

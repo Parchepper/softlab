@@ -104,6 +104,14 @@ export function bindComparison(editor) {
     get active() { return enabled && !holding; },
     get holding() { return holding; },
     get resizing() { return resizing !== null; },
+    snapshot() { return { compare: enabled, split: Math.round(fraction * 100) }; },
+    restore(state) {
+      enabled = state.compare;
+      holding = false;
+      previous = null;
+      slide(state.split);
+      invalidate();
+    },
     panes(w) {
       if (enabled && !holding) {
         const ready = $('enableRig').checked && !!editor.regions.simulated;

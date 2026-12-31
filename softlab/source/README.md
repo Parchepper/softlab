@@ -1,4 +1,4 @@
-# SoftLab editor · Engine 1.19.0
+# SoftLab editor · Engine 1.20.0
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
@@ -12,11 +12,38 @@ Drag the divider, use its arrow keys or double-click to centre it. Drag the refe
 
 In **Bake GLB**, review the filename or the Blender rig and clip. Expand **Estimate** for the existing and maximum new shape counts on each affected mesh. Expanded memory estimates cover new positions and normals only. **Exported** shows actual shape counts, GLB size and the estimated RMS error for compressed meshes. Try **Compressed** at 30 fps for longer clips. Match the first and last poses and preset blend values for a seamless loop.
 
-Launch the editor from Blender to return a bake. The sidebar checks the destination again and asks before replacing a clip’s bake. **Import as New Copy** keeps the original untouched. Use **Save setup** to keep paint and settings for the next session.
+Launch the editor from Blender to return a bake. The sidebar checks the destination again and asks before replacing a clip’s bake. **Import as New Copy** keeps the original untouched. Use **Save project** to reopen the character with its paint and settings.
 
 For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
 
-## Batch baking in 1.19 beta
+## Save and reopen a project in 1.20
+
+Choose **Save project** or press **Ctrl+S** (**⌘S** on Mac). The browser downloads a `.softlab` file. Check your downloads before closing the editor. Each save requests a new download. Renaming that file is fine.
+
+1. Open Mica and choose **Hop**. Change the paint, move the playhead and try **Compare**.
+2. In **Bake GLB → Batch**, select just Hop, choose **Compressed** for that row and close the dialog.
+3. Choose **Save project**. Reopen the downloaded file through **Open → Open project**, drop it into the editor, or use **Open SoftLab Project** in Blender’s sidebar. The original GLB can be offline.
+4. Press **Play** to restart simulation at the saved pose. Open **Bake GLB** to check the batch selection and quality.
+
+The file contains one copy of the source GLB, including its rig, embedded textures and source clips. It stores the region list, active selection, weights, mute switches, brush and physics settings, preset links, per-clip keys, camera, display, playback speed, comparison split, single and batch bake options and recent batch history. Only animations present in the source can travel with a project. Use **Motion → Actions** when sending several actions from Blender.
+
+**Keep your baked GLBs separately.** The project excludes finished exports, pending Blender results, solver state, undo history and the user’s preset library. Playback starts paused. A downloaded result may show **Needs review** until baked again. Export custom presets through **My presets** to move the entire library.
+
+**Blender scene safety.** Projects carry no link to a scene object. Use **Open SoftLab Project** in Blender to send bakes back for **Import as New Copy**. Opening a file directly in the editor uses GLB downloads. For **Apply to Original**, use **Send Selected Character** on that rig and save the .blend after **Regions synced**. Existing GLB and setup JSON workflows are still available. **Save setup** at the bottom of the panel leaves the model out. **Load setup** requires the same GLB.
+
+### Local recovery
+
+Turn on **Local recovery** near the setup buttons for this session. After edits, wait for the saved time. It keeps one full project locally, including the model. A new session starts with recovery off. Pausing leaves the last copy in place. In **Open**, choose **Restore**, **Download** or **Discard**. In Blender you can also choose **Recover SoftLab Project** from the sidebar. Recovered work opens separately from the scene.
+
+The add-on keeps the recovery copy in your Blender extension profile. Browser storage depends on the profile and file location. If storage is unavailable or full, choose **Download project backup**. Keep a separate downloaded project before moving computers or clearing local storage.
+
+### Updating animations
+
+Use **Open → Update animations from GLB** to check an export of the same character with new or revised actions. Retain existing action names. Review the list and confirm before replacing the source. Identical files leave the current session alone. SoftLab compares the model data, including primitive order, vertex buffers, indices, morphs, materials, textures, bones, skin weights and inverse bind matrices. Use the same exporter settings. An ambiguous action or an unsupported change may require opening the GLB separately.
+
+Blend keys keep their original times, so review shortened clips. An accepted update starts a separate project and clears in-memory results. Save finished exports before updating and choose **Save project** afterward.
+
+## Batch baking
 
 Try **Mica → Bake GLB → Batch**. Select **Wave** and **Hop**, leave **30 fps** and **Auto** selected, then click **Bake selected**. Each clip uses its own blend keys and a snapshot of the same painted regions. You can override quality and looping by row. A seamless loop needs matching poses and blend values at both ends. Use **Single clip** for test motions or a per-mesh estimate.
 
@@ -145,7 +172,7 @@ The editor finds left and right pairs once per character when symmetry is first 
 
 Press **S** for **Smooth**. Click to blend weights once or drag over a boundary to soften it locally. The purple brush uses the same radius and falloff as Paint and Erase. Each region remembers its own **Smooth strength**. Repeated strokes build up the effect. One undo reverses one stroke. Use **Smooth region** for a single pass over the entire active region.
 
-1. Choose **Import GLB** or drop a binary glTF 2.0 file on the page. Under **Try a sample**, choose **Mica** for the robot with its belly selected. Your own GLB starts with an empty selection and playback paused.
+1. Choose **Open** or drop a binary glTF 2.0 file on the page. Under **Try a sample**, choose **Mica** for the robot with its belly selected. Your own GLB starts with an empty selection and playback paused.
 2. Choose a body preset in **Physics** and click **Refine** to edit the paint. You can also start in **Selection** and paint the visible surface or choose a mesh or bone under **Select by part**. **Select** replaces the active region. **Add** expands the same region. **Remove** subtracts influence. A mesh contributes full weight. A bone contributes its skin weights across all affected meshes. Alt-click a visible surface to find its mesh. Use **Solo mesh** to reach a layer under clothing.
 3. Choose **Physics** and adjust stiffness, damping, surface cohesion, gravity and max travel. Play an animation, drag the selected region or use **Nudge** to test it. A rig without animation can use **Test sway**.
 4. Click **Add region** for a fresh mask and its own settings. Up to 16 regions can run together. Click a region to edit it, the pencil to rename it or its switch to mute or restore its motion. Change regions during playback without rewinding. **All physics** switches the whole simulation on and off. **Reset** restores the five settings for the current region only.

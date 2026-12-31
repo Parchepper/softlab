@@ -1,25 +1,34 @@
 # SoftLab for Blender
 
-Paint soft-body motion onto a rigged character, preview it against the original animation, then bake several actions in one pass. SoftLab can start with the rig’s bone weights, so you can refine a body-part preset with a brush and reuse the painted regions across your character’s animations.
+Paint soft-body motion onto a rigged character, compare it with the original animation and bake several actions in one pass. Start with a body-part preset that uses the rig’s bone weights, then refine individual regions with the brush.
 
-**[Download SoftLab 1.19.0 beta for Blender (.zip)](./downloads/SoftLab-1.19.0.zip?raw=true)** · Tested with Blender 5.3 · Includes Mica, a rigged robot with two animations
+**[Download SoftLab 1.20.0 beta for Blender (.zip)](./downloads/SoftLab-1.20.0.zip?raw=true)** · Tested with Blender 5.3 · Includes Mica, a rigged robot with two animations
 
-## New in 1.19.0 beta
+## New in 1.20.0 beta
 
-**Batch baking** lets you select several animations, set a shared sample rate and override quality and looping for each clip. Each animation keeps its own preset blend curve.
+**Save your character and physics in one `.softlab` project.** Move the file to another computer or reopen it later without finding the original GLB. Your rig, embedded textures, source clips, painted regions, blend keys, view and bake settings travel together.
 
-- **Bake selected** checks each clip and runs the ready ones in order. Stop keeps completed results. Retry a failed clip without repeating the rest.
-- **Needs bake** selects new, changed and unverified clips. Editing a blend curve affects that clip. Repainting a shared region can affect the whole set.
-- **Apply Selected** adds the checked results to your original character in Blender. Review replacements before confirming. Switch actions to play their matching physics.
-- **GLB file** exports one numbered GLB per baked animation. Save files individually or download a ZIP for sets up to 128 MiB.
+- **Save project** (**Ctrl+S** or **⌘S**) downloads a fresh copy. Use **Open SoftLab Project** in Blender’s sidebar to reopen it and send bakes back to Blender.
+- **Local recovery** keeps one optional backup in your Blender profile. Turn it on for the session and wait for the saved time. Use **Recover SoftLab Project** in the sidebar to resume after an interruption.
+- **Open → Update animations from GLB** checks a new export against the current mesh and rig. Review the added or revised clips before carrying your paint and blend keys over.
 
-## Try a batch with Mica
+A project includes the model. To share settings without the character, use **Save setup**. Keep finished baked GLBs separately.
 
-1. Keep the ZIP intact. In Blender, open **Edit → Preferences → Get Extensions**, open the top-right menu and choose **Install from Disk**. Select the ZIP and enable **SoftLab**.
-2. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica** to launch the editor in a local browser tab.
-3. Choose **Hop** and press **C** to compare the original on the left with the simulation on the right. Watch Mica’s belly as the robot lands.
-4. Choose **Bake GLB → Batch**. Select **Wave** and **Hop**, keep **30 fps** and **Auto**, then choose **Blender** and **Bake selected**.
-5. In Blender, choose a result under **Returned clips** and click **Import as New Copy**. The sample has no original scene object to update.
+## Try it with Mica
+
+1. In Blender, open **Edit → Preferences → Get Extensions**. Use the top-right menu to choose **Install from Disk**, select the downloaded ZIP intact and enable **SoftLab**.
+2. In the 3D Viewport, press **N**, open **SoftLab** and choose **Mica**. The editor opens in a local browser tab.
+3. Choose **Hop** and press **C**. Watch Mica’s belly on landing as you compare the original animation on the left with the simulation on the right.
+4. Click **Save project** and check your browser downloads. In Blender, choose **Open SoftLab Project**, select the saved file and press **Play** in the editor.
+5. Choose **Bake GLB → Batch**, check **Wave** and **Hop**, then choose **Blender → Bake selected**. Select a result under **Returned clips** in Blender and click **Import as New Copy**.
+
+## Choose how to return a bake
+
+| Starting point | How to use the result |
+| --- | --- |
+| **Send Selected Character** from your current scene | Use **Apply to Original** for one action or **Apply Selected** for a batch. |
+| **Open SoftLab Project**, **Open GLB in SoftLab** or **Mica** in Blender | Use **Import as New Copy**. Reopened projects have no live link to an earlier rig. |
+| **Open** in the browser tab | Download the baked GLBs and import them into Blender or Godot. |
 
 ## Bake actions on your own character
 
@@ -27,7 +36,7 @@ Select an armature or skinned mesh. In the SoftLab sidebar, set **Motion** to **
 
 Paint your regions, adjust **Preset blend** during playback and use **Add key** to animate the blend for each clip. Bake your selection to Blender. In **Object Mode**, check the **New** and **Replace** labels under **Returned clips**, then choose **Apply Selected**. You can also use **Apply to Original** for a single result. Wait for **Regions synced** and save the .blend. Keep SoftLab enabled for automatic switching in the Action Editor.
 
-For a GLB on disk, choose **Open GLB in SoftLab**. Use **Import as New Copy** to bring a baked result into Blender.
+**Needs bake** selects new, changed and unverified clips. Retry a failed job without repeating completed bakes. For file exports, save each GLB individually or download a ZIP for sets up to 128 MiB.
 
 ## Compare an animation
 
@@ -45,6 +54,6 @@ Both views share one camera and playhead.
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 1.19.0](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 1.20.0](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

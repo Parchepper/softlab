@@ -1675,7 +1675,7 @@ kbd {
     --rigGap: 12px;
   }
 }
-#saveSetup {
+#saveProject {
   flex: none;
   min-height: 36px;
   padding: 0 12px;
@@ -1822,7 +1822,7 @@ kbd {
   .editingRig #guide {
     display: none;
   }
-  .editingRig #saveSetup {
+  .editingRig #saveProject {
     padding: 0 7px;
   }
   .editingRig #status {
@@ -1830,11 +1830,11 @@ kbd {
   }
 }
 @media (max-width: 720px) {
-  .editingRig #saveSetup span,
+  .editingRig #saveProject span,
   .editingRig #importGlb span {
     display: none;
   }
-  .editingRig #saveSetup,
+  .editingRig #saveProject,
   .editingRig #importGlb {
     width: 35px;
     height: 35px;
@@ -2166,6 +2166,50 @@ kbd {
 #keyOptions { margin-top: 4px; gap: 5px; }
 #keyHelp, #noKeyMotion { line-height: 1.35; margin-top: 4px; }
 
+/* Project files are complete. The small JSON tools stay with the region controls. */
+#pickProject {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 16px;
+  margin-bottom: 10px;
+}
+#pickProject span { margin-left: auto; opacity: .78; font-size: 12px; }
+#pickProject i { width: 18px; }
+#pickProject strong { font-size: 14px; }
+#importBox.opening #pickProject { display: none; }
+#rigPanel .rigFooter { gap: 5px; flex-wrap: wrap; }
+#rigPanel .rigFooter button { padding-inline: 7px; gap: 4px; }
+#rigPanel .rigFooter :is(#saveSetup,#loadSetup) { flex: 1 0 auto; }
+#rigPanel .rigFooter #regionGuide { min-width: 28px; }
+
+
+#refreshGlb { width: 100%; margin-top: 8px; min-height: 33px; font-size: 13px; }
+#recoveryPrefs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: auto;
+  padding: 8px var(--side, 12px);
+  font-size: 12px;
+}
+#recoveryPrefs label { display: flex; gap: 5px; align-items: center; cursor: pointer; }
+#recoveryPrefs input { width: 14px; height: 14px; accent-color: var(--accent); }
+#recoveryState { font-size: 11px; color: var(--dim); }
+#recoveryPrefs #backupNow { width: 100%; font-size: 12px; min-height: 28px; }
+#recoveryPrefs + .rigFooter { margin-top: 0; }
+#recoveryOffer { padding: 12px; margin-top: 12px; border-radius: 5px; background: #0002; font-size: 13px; }
+#recoveryOffer > div { display: flex; flex-wrap: wrap; gap: 6px; }
+#recoveryOffer button { flex: 1; padding-inline: 8px; min-height: 30px; font-size: 13px; }
+#recoveryOffer p { margin: 5px 0 10px; color: var(--dim); font-size: 12px; }
+#importBox.opening #recoveryOffer { display: none; }
+[data-layout="blender"] #recoveryPrefs { padding: 5px 10px; }
+[data-layout="blender"] #importBox #pickGlb { min-height: 104px; margin-top: 0; }
+
+
 /* Only the layout switch is shared. Classic uses the original theme files. */
 [data-layout="classic"] .blenderOnly,
 #importBox.opening .layoutSwitch {
@@ -2203,9 +2247,9 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   [data-layout="classic"] #switchView i { display: none; }
 }
 @media (max-width: 810px) {
-  [data-layout="classic"] .editingRig #saveSetup span,
+  [data-layout="classic"] .editingRig #saveProject span,
   [data-layout="classic"] .editingRig #importGlb span { display: none; }
-  [data-layout="classic"] .editingRig header :is(#saveSetup,#importGlb) {
+  [data-layout="classic"] .editingRig header :is(#saveProject,#importGlb) {
     flex: none; width: 34px; padding: 0;
   }
   [data-layout="classic"] .editingRig #importGlb i { display: block; }
@@ -2304,7 +2348,7 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   border-color: #494949; font-size: 12px; text-align: left;
   min-width: 58px; padding: 0 8px 0 4px;
 }
-[data-layout="blender"] header :is(#saveSetup,#importGlb,#bakeGlb,#guide) {
+[data-layout="blender"] header :is(#saveProject,#importGlb,#bakeGlb,#guide) {
   min-height: 28px; height: 28px; padding: 0 10px; flex: none;
 }
 [data-layout="blender"] header #importGlb { border-color: #252525; background: #515151; }
@@ -2704,7 +2748,7 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   [data-layout="blender"] #rigStage .rigPlayback button { min-height: 30px; }
 }
 @media (max-width: 720px) {
-  [data-layout="blender"] header :is(#saveSetup,#importGlb,#bakeGlb) { width: auto; padding-inline: 8px; }
+  [data-layout="blender"] header :is(#saveProject,#importGlb,#bakeGlb) { width: auto; padding-inline: 8px; }
 }
 @media (max-width: 550px) {
   [data-layout="blender"] header { padding-inline: 7px; gap: 4px; }

@@ -19,7 +19,7 @@ export function batchName(file, index, clip) {
 // preview frame, brush, active layer or the currently animated preset value.
 export function inspectClips(r, enabled) {
   const layers = r.regions.items.filter(l => l.enabled && l.count);
-  const shared = fingerprint(['softlab-1.19.0', bindingDigest(r), ...layers.flatMap(l =>
+  const shared = fingerprint(['softlab-1.20.0', bindingDigest(r), ...layers.flatMap(l =>
     [l.values, physicsSliders.map(k => l.parameters[k]), pairFor(l)?.id || ''])]);
   let geometry, error;
   try {
@@ -76,7 +76,7 @@ function freezeSettings(live) {
     parameters: Object.freeze({ ...layer.parameters }), undo: [], redo: [],
   }));
   return Object.assign(Object.create(Object.getPrototypeOf(live)), live, {
-    items, blendTracks: validateTracks(live.blendTracks), animated: null, onChange: null, lastBatch: null,
+    items, blendTracks: validateTracks(live.blendTracks), animated: null, onChange: null, projectChanged: null, lastBatch: null,
   });
 }
 

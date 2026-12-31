@@ -141,7 +141,7 @@ export function bindTimeline(editor) {
   function changed() {
     editor.regions.lastBatch = null;
     sync();
-    editor.regions.onChange?.();
+    editor.regions.notifyChange();
   }
   function put(percent) {
     const s = spec();

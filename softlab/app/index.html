@@ -23,8 +23,8 @@
     <div class="status" id="status" hidden><i></i><span id="state">Loading</span></div>
     <span id="fps" hidden>— FPS</span>
     <button class="plain" id="guide" hidden title="Quick guide (?)" aria-label="Quick guide"><i data-i="help"></i><span>Guide</span></button>
-    <button class="secondary" id="importGlb" hidden aria-label="Import GLB"><i data-i="upload"></i><span>Import GLB</span></button>
-    <button class="secondary" id="saveSetup" aria-label="Save setup" title="Save weights and physics settings" hidden><i data-i="download"></i><span>Save setup</span></button>
+    <button class="secondary" id="importGlb" hidden aria-label="Open project or GLB" title="Open a project or character (Ctrl/⌘ O)"><i data-i="upload"></i><span>Open</span></button>
+    <button class="secondary" id="saveProject" aria-label="Save project" title="Download a .softlab project including the character (Ctrl/⌘ S)" hidden><i data-i="download"></i><span>Save project</span></button>
     <button class="export" id="bakeGlb" aria-label="Bake GLB" title="Bake simulation and export GLB" hidden><i data-i="block"></i><span>Bake GLB</span></button>
   </header>
   <main id="characterApp" aria-label="Character Editor" hidden>
@@ -246,13 +246,23 @@
       <label class="slider"><span class="row"><span>Gravity</span><output for="rigGravity"></output></span><input type="range" aria-label="Gravity" id="rigGravity" min="0" max="2" step=".0005" value=".45"></label>
       <label class="slider"><span class="row"><span>Max travel</span><output for="rigTravel"></output></span><input type="range" aria-label="Max travel" id="rigTravel" min=".5" max="15" step=".005" value="5"></label>
     </section>
+    <div id="recoveryPrefs">
+      <label title="Keep one full project on this computer after edits. Turn this off to pause updates. Manage it in Open.">
+        <input id="autoRecover" type="checkbox" disabled> Local recovery
+      </label>
+      <span id="recoveryState" role="status">Off</span>
+      <button type="button" id="backupNow" class="secondary" hidden>Download project backup</button>
+    </div>
     <div class="rigFooter">
       <button class="secondary" id="loadSetup"><i data-i="upload"></i>Load setup</button>
-      <button class="plain" id="regionGuide"><i data-i="help"></i>Region guide</button>
+      <button class="secondary" id="saveSetup" title="Download a setup JSON without the character"><i data-i="download"></i>Save setup</button>
+      <button class="plain" id="regionGuide" title="Region guide" aria-label="Region guide"><i data-i="help"></i></button>
     </div>
   </aside>
 </main>
 <input type="file" id="glbFile" accept=".glb,model/gltf-binary" hidden>
+<input type="file" id="projectFile" accept=".softlab" hidden>
+<input type="file" id="animationFile" accept=".glb,model/gltf-binary" hidden>
 <input type="file" id="jsonFile" accept=".json,application/json" hidden>
 <dialog id="bakeDialog" aria-labelledby="bakeTitle">
   <h2 id="bakeTitle"><i data-i="block"></i>Bake animation</h2>
@@ -381,11 +391,22 @@
   </form>
 </dialog>
 <dialog id="importBox" aria-labelledby="importTitle">
-  <div class="row"><h2 id="importTitle">Import a character</h2><button class="plain" id="dismissImport" hidden aria-label="Close import"><i data-i="close"></i></button></div>
-  <p id="importTip">Choose a GLB with embedded meshes and textures. Your character stays on this computer.</p>
+  <div class="row"><h2 id="importTitle">Open in SoftLab</h2><button class="plain" id="dismissImport" hidden aria-label="Close import"><i data-i="close"></i></button></div>
+  <p id="importTip">Start with a self-contained GLB or reopen a saved project. Both stay on this computer.</p>
+  <button id="pickProject" class="secondary"><i data-i="upload"></i><strong>Open project</strong><span>.softlab</span></button>
   <button id="pickGlb" class="dropArea"><i data-i="upload"></i><strong>Choose a GLB file</strong><span>or drop it here</span></button>
+  <button id="refreshGlb" type="button" class="secondary" hidden title="Check a new export of the same character before carrying over your paint">Update animations from GLB…</button>
   <div id="importMessage" role="status" aria-live="polite" hidden></div>
-  <div id="replaceWarning" hidden>Opening another character replaces all regions. Save your setup first if you want to keep it.</div>
+  <div id="replaceWarning" hidden>Opening a file replaces this session. Save your project and download any finished bakes first.</div>
+  <div id="recoveryOffer" hidden>
+    <strong id="recoveryDate"></strong>
+    <p>Restore opens a separate project with no scene link.</p>
+    <div>
+      <button type="button" class="secondary" id="restoreRecovery">Restore</button>
+      <button type="button" class="secondary" id="downloadRecovery">Download</button>
+      <button type="button" class="plain" id="discardRecovery">Discard</button>
+    </div>
+  </div>
   <div id="sampleChoices" role="group" aria-labelledby="sampleLabel">
     <div id="sampleLabel">Try a sample</div>
     <button type="button" class="secondary" id="sampleRig" title="Open Mica with the belly selected. Try Nudge, Wave or Hop.">
@@ -436,8 +457,13 @@
   <p>WebGL 2 uses your graphics hardware when available. If the editor shows Software, check that hardware acceleration is enabled in your browser.</p>
   <h3>Save your work</h3>
   <p>After Send Selected Character, SoftLab syncs paint and region settings to the original Blender rig. Wait for “Regions synced”, then save your .blend in Blender. Send the character again to recover your setup, even with a different action. Use Sync now to retry. If a painted mesh is missing or its topology changed, the previous setup stays protected.</p>
-  <p>Save setup downloads every region’s name, weights, switch and settings as one JSON file. Older single-region setups open as Region 1. To resume, import the same GLB and choose Load setup. The original GLB is unchanged.</p>
-  <h3>Bake several animations · 1.19 beta</h3>
+  <h3>Take your project with you</h3>
+  <p><strong>Save project</strong> (Ctrl/⌘ S) downloads a .softlab file containing your character, animations, regions, keys, view, bake options and history. Use <strong>Open → Open project</strong> (Ctrl/⌘ O) or drop it into SoftLab. Playback resumes paused. Save finished GLBs separately. The archive contains the model, so check its license before sharing it.</p>
+  <p>To send a project bake back to Blender, choose <strong>Open SoftLab Project</strong> in the sidebar, then <strong>Import as New Copy</strong>. A project has no connection to the original rig.</p>
+  <p>To add actions, choose <strong>Open → Update animations from GLB</strong>. Keep the same character and preserve the existing action names. SoftLab checks the model and rig, then lists added and revised clips for confirmation. Blend keys stay at their original times.</p>
+  <p><strong>Local recovery</strong> keeps one full backup on this computer after edits. Check the saved time. Turn it off to pause. Use <strong>Open</strong> to restore, download or discard the copy. This is optional for each session. Keep a downloaded project for long-term storage.</p>
+  <p><strong>Save setup</strong> downloads just the settings, keys, weights and bake history as JSON. Import the same GLB and choose <strong>Load setup</strong> to reuse it. Older single-region setups open as Region 1.</p>
+  <h3>Bake several animations · 1.19</h3>
   <p>Choose <strong>Bake GLB → Batch</strong> on a character with animation clips. Try Mica’s Wave and Hop at 30 fps. Set a default quality, then change the loop or quality for any clip. Loop needs matching poses and preset blend values at both ends. Choose <strong>Bake selected</strong> to process the checked clips in order. Blocked clips show what to fix. Stop keeps completed results. Use Retry for a failed clip.</p>
   <p>Use <strong>Needs bake</strong> to select new, changed and unverified clips. Editing one blend curve affects that clip. Painting a shared region can affect every clip. Save setup keeps the settings and bake history. Keep the actual GLBs separately.</p>
   <p>With GLB file output, save individual results or download a ZIP of all available files up to 128 MiB. For large sets, save the available files, check the downloads, then choose <strong>Saved · Continue</strong> to release them and keep baking. Download your results before closing the page or changing characters.</p>
@@ -451,7 +477,7 @@
   <div class="keys"><span><kbd>B</kbd> Paint</span><span><kbd>E</kbd> Erase</span><span><kbd>S</kbd> Smooth</span><span><kbd>X</kbd> Symmetry</span><span><kbd>T</kbd> Test</span><span><kbd>N</kbd> Nudge</span><span><kbd>F</kbd> Frame model</span><span><kbd>R</kbd> Restart</span><span><kbd>Ctrl Z</kbd> Undo</span><span><kbd>Ctrl Y</kbd> Redo</span></div>
   <p class="note">Drag empty space or right-drag to orbit. Pan with Shift and drag or with two fingers. Pinch or scroll to zoom. The surface solver adds secondary motion and has no body collision detection.</p>
 </dialog>
-<div id="dropOverlay" hidden><strong>Drop a GLB to open it</strong></div>
+<div id="dropOverlay" hidden><strong>Drop a GLB or .softlab project to open it</strong></div>
 
   <noscript>Enable JavaScript and WebAssembly to use the SoftLab Character Editor.</noscript>
 </body>

@@ -45,6 +45,15 @@ def _redraw():
                     area.tag_redraw()
 
 
+def _recovery_file():
+    layout = _layout_file()
+    if layout:
+        path = Path(layout).with_name('recovery.softlab')
+        if path.is_file() and not path.is_symlink():
+            return path
+    return None
+
+
 @bpy.app.handlers.persistent
 def _forget_binding(_unused):
     # Session UIDs are meaningful only in the .blend that sent the source.
@@ -235,6 +244,56 @@ class SOFTLAB_OT_open(bpy.types.Operator, ImportHelper):
         _start(next_session)
         self.report({'INFO'}, 'Starting SoftLab. Open the SoftLab sidebar to import your bake.')
         return {'FINISHED'}
+
+
+class SOFTLAB_OT_open_project(bpy.types.Operator, ImportHelper):
+    """Reopen an editable SoftLab project with its embedded character and animations"""
+    bl_idname = 'softlab.open_project'
+    bl_label = 'Open SoftLab Project'
+    filename_ext = '.softlab'
+    filter_glob: StringProperty(default='*.softlab;*.SOFTLAB', options={'HIDDEN'})
+
+    def draw(self, context):
+        self.layout.label(text='Opens in your browser', icon='URL')
+        self.layout.label(text='Bakes can be imported as new copies.')
+        if _session:
+            self.layout.label(text='Replaces the current session.', icon='INFO')
+            self.layout.label(text='Save edits and bakes first.')
+
+    def execute(self, context):
+        try:
+            session = Session(bpy.path.abspath(self.filepath), project=True, layout_file=_layout_file())
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        _start(session)
+        self.report({'INFO'}, 'Opening project in SoftLab. Use Import as New Copy for bakes.')
+        return {'FINISHED'}
+
+
+class SOFTLAB_OT_recover_project(bpy.types.Operator):
+    """Reopen the last local recovery copy as a separate project"""
+    bl_idname = 'softlab.recover_project'
+    bl_label = 'Recover SoftLab Project'
+
+    @classmethod
+    def poll(cls, context):
+        return _recovery_file() is not None
+
+    def invoke(self, context, event):
+        if _session:
+            return context.window_manager.invoke_confirm(
+                self, event, title='Open recovery and replace the current session?',
+                message='Save your project and download any finished bakes first.',
+                confirm_text='Recover Project')
+        return self.execute(context)
+
+    def execute(self, context):
+        path = _recovery_file()
+        if not path:
+            self.report({'ERROR'}, 'No recovery copy is available.')
+            return {'CANCELLED'}
+        return bpy.ops.softlab.open_project('EXEC_DEFAULT', filepath=str(path))
 
 
 class SOFTLAB_OT_open_sample(bpy.types.Operator):
@@ -758,6 +817,9 @@ class SOFTLAB_PT_main(bpy.types.Panel):
         row.scale_y = 1.4
         row.operator('softlab.send_selected', icon='EXPORT')
         layout.operator('softlab.open_glb', icon='FILE_FOLDER')
+        layout.operator('softlab.open_project', icon='FILE_FOLDER')
+        if _recovery_file():
+            layout.operator('softlab.recover_project', icon='RECOVER_LAST')
         samples = layout.column(align=True)
         samples.label(text='Try a sample')
         samples.operator('softlab.open_sample', text='Mica', icon='MESH_CUBE')
@@ -880,9 +942,11 @@ class SOFTLAB_PT_main(bpy.types.Panel):
 
 def _file_menu(self, context):
     self.layout.operator('softlab.open_glb', text='SoftLab · Open in Browser (.glb)', icon='MOD_SOFT')
+    self.layout.operator('softlab.open_project', text='SoftLab · Open Project (.softlab)', icon='MOD_SOFT')
 
 
-_classes = (SOFTLAB_OT_send_selected, SOFTLAB_OT_clear_regions, SOFTLAB_OT_open, SOFTLAB_OT_open_sample,
+_classes = (SOFTLAB_OT_send_selected, SOFTLAB_OT_clear_regions, SOFTLAB_OT_open, SOFTLAB_OT_open_project,
+            SOFTLAB_OT_recover_project, SOFTLAB_OT_open_sample,
             SOFTLAB_OT_save_source,
             SOFTLAB_OT_reopen, SOFTLAB_OT_copy, SOFTLAB_OT_end,
             SOFTLAB_OT_mute, SOFTLAB_OT_result, SOFTLAB_OT_activate, SOFTLAB_OT_link_earlier,

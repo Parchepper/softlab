@@ -10,7 +10,7 @@ export function motionSpec(rig, motion = rig.motion) {
     const clip = rig.clips[index];
     if (!clip) return null;
     duration = clip.duration;
-    id = rig.blenderLink?.target?.clips?.[index]?.id || 'source:' + rig.id + ':' + index;
+    id = rig.blenderLink?.target?.clips?.[index]?.id || rig.projectIds?.[index] || 'source:' + rig.id + ':' + index;
   }
   if (!(duration >= 1 / 120 && duration <= 3600)) return null;
   return { id, duration, ticks: Math.round(duration * 120) };

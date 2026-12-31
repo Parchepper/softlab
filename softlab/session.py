@@ -41,7 +41,7 @@ def interpreter():
 
 
 class Session:
-    def __init__(self, filename=None, *, snapshot=None, binding=None, layout_file=None):
+    def __init__(self, filename=None, *, snapshot=None, binding=None, layout_file=None, project=False):
         self.from_scene = snapshot is not None
         self.binding = binding
         self.applied = ''
@@ -64,7 +64,23 @@ class Session:
                 folder = self.work / 'character'
                 folder.mkdir()
                 filename = snapshot(folder)
-            self.source = check_glb(filename)
+            if project:
+                if self.from_scene or binding:
+                    raise ValueError('A project opens without a link to a scene rig.')
+                if __package__:
+                    from .bridge import check_project
+                else:
+                    from bridge import check_project
+                path = Path(filename).expanduser().resolve(strict=True)
+                if path.suffix.lower() != '.softlab':
+                    raise ValueError('Choose a .softlab project.')
+                self.source = check_project(path)
+                if layout_file and path == Path(layout_file).with_name('recovery.softlab').resolve():
+                    # Discarding or replacing the backup must not break Reopen.
+                    self.source = self.work / 'Recovered.softlab'
+                    shutil.copyfile(path, self.source)
+            else:
+                self.source = check_glb(filename)
             self.started = time.monotonic()
             script = Path(__file__).resolve().with_name('bridge.py')
             options = {}

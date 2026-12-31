@@ -41,9 +41,12 @@ for (const id of [
   'importBox', 'sampleRig', 'sampleChoices', 'sampleLinkTip',
   'bakeToBlender',
   'importGlb',
+  'saveProject', 'pickProject', 'projectFile', 'loadSetup', 'saveSetup',
+  'autoRecover', 'recoveryOffer', 'restoreRecovery', 'downloadRecovery', 'discardRecovery',
+  'refreshGlb', 'animationFile',
 ])
   assert.ok(ids.includes(id), id);
-for (const file of ['editor', 'compare', 'diagnostics', 'blend-timeline', 'blender', 'layout', 'sync', 'bake-dialog', 'batch-dialog', 'rig-view', 'preset-ui', 'bone-paint-ui']) {
+for (const file of ['editor', 'project-ui', 'recovery', 'compare', 'diagnostics', 'blend-timeline', 'blender', 'layout', 'sync', 'bake-dialog', 'batch-dialog', 'rig-view', 'preset-ui', 'bone-paint-ui']) {
   const src = load('web/' + file + '.js');
   for (const m of src.matchAll(/(?:\$|click)\('([^']+)'/g))
     assert.ok(ids.includes(m[1]), file + ' needs ' + m[1]);

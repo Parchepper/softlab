@@ -12,6 +12,7 @@ import struct
 import sys
 import threading
 import tempfile
+import zlib
 
 APP = Path(__file__).resolve().parent / 'app'
 STATIC = {
@@ -25,6 +26,71 @@ STATIC = {
 }
 MIB = 1024 * 1024
 MAX_RESULT = 400 * MIB
+MAX_PROJECT = 276 * MIB + 1024
+
+
+def check_project(path):
+    """Check the two-entry archive in place, without extracting files."""
+    if not path.is_file() or not 220 <= path.stat().st_size <= MAX_PROJECT:
+        raise ValueError('Choose a complete SoftLab project within the size limit.')
+    error = 'Damaged or invalid SoftLab project. Choose a complete .softlab file.'
+    with path.open('rb') as stream:
+        directory = []
+        for name, limit in ((b'project.json', 96 * MIB), (b'source.glb', 180 * MIB)):
+            offset = stream.tell()
+            header = stream.read(30)
+            if len(header) != 30 or header[:4] != b'PK\x03\x04' or header[6:10] != bytes(4):
+                raise ValueError(error)
+            crc, size, raw, n, extra = struct.unpack_from('<IIIHH', header, 14)
+            if not (0 < size == raw <= limit and n == len(name) and extra == 0 and stream.read(n) == name):
+                raise ValueError(error)
+            directory.append((header, offset, name))
+            if name == b'project.json':
+                data = stream.read(size)
+                if len(data) != size or zlib.crc32(data) != crc:
+                    raise ValueError(error)
+                try:
+                    doc = json.loads(data.decode('utf-8'))
+                    if not isinstance(doc, dict) or doc.get('format') != 'softlab-project':
+                        raise ValueError(error)
+                    if type(doc.get('version')) is not int or doc['version'] != 1:
+                        raise ValueError('Unsupported SoftLab project version.')
+                    setup = doc['setup']
+                    if (setup['format'] != 'myolab-regions-v2' or not isinstance(doc['clips'], list)
+                            or not isinstance(doc['view'], dict) or not isinstance(doc['bake'], dict)
+                            or not isinstance(setup['regions'], list) or not 1 <= len(setup['regions']) <= 16
+                            or not 0 <= setup['active'] < len(setup['regions'])
+                            or not 1 <= setup['vertices'] <= 1000000
+                            or not re.fullmatch(r'[^/\\:\x00-\x1f]+\.glb', setup['file'], re.I)):
+                        raise ValueError(error)
+                except (KeyError, TypeError, UnicodeError, json.JSONDecodeError, RecursionError):
+                    raise ValueError(error) from None
+            else:
+                h = stream.read(20)
+                if (len(h) != 20 or h[:12] != struct.pack('<4sII', b'glTF', 2, size) or h[16:] != b'JSON'
+                        or not 0 < int.from_bytes(h[12:16], 'little') <= size - 20
+                        or not isinstance(setup.get('id'), str) or not setup['id'].startswith(str(size) + '-')):
+                    raise ValueError(error)
+                actual, left = zlib.crc32(h), size - len(h)
+                while left:
+                    block = stream.read(min(left, MIB))
+                    if not block:
+                        raise ValueError(error)
+                    actual = zlib.crc32(block, actual)
+                    left -= len(block)
+                if actual != crc:
+                    raise ValueError(error)
+        start = stream.tell()
+        for header, offset, name in directory:
+            c = stream.read(46)
+            if (c[:4] != b'PK\x01\x02' or c[6:32] != header[4:] or c[32:] != bytes(10) + struct.pack('<I', offset)
+                    or stream.read(len(name)) != name):
+                raise ValueError(error)
+        end = struct.pack('<4sHHHHIIH', b'PK\x05\x06', 0, 0, 2, 2, stream.tell() - start, start, 0)
+        if stream.read(23) != end:
+            raise ValueError(error)
+    return path
+
 MAX_REGIONS = 84 * MIB  # 16 full Float32 masks, base64 encoded, plus metadata
 
 
@@ -125,6 +191,8 @@ class LocalServer(ThreadingHTTPServer):
         self.layout_lock = threading.Lock()
         self.presets_file = self.layout_file.with_name('presets.json') if self.layout_file else None
         self.presets_lock = threading.Lock()
+        self.recovery = self.layout_file.with_name('recovery.softlab') if self.layout_file else None
+        self.recovery_lock = threading.Lock()
         self.can_apply = bool(config.get('can_apply'))
         self.target = config.get('target') if self.can_apply else None
         self.regions = (work / 'regions.json').is_file()
@@ -220,11 +288,72 @@ class Request(BaseHTTPRequestHandler):
             return auth.isascii() and secrets.compare_digest(auth, s.key)
         return True
 
+    def recovery_info(self):
+        try:
+            st = self.server.recovery.lstat()
+        except FileNotFoundError:
+            return None
+        if self.server.recovery.is_symlink() or not self.server.recovery.is_file():
+            raise ValueError('Invalid recovery location.')
+        return dict(stamp=f'{st.st_mtime_ns}-{st.st_size}', at=st.st_mtime_ns // 1000000)
+
+    def handle_recovery(self, writing=False):
+        """Only the fixed backup slot can be accessed, never arbitrary paths."""
+        s = self.server
+        if not s.recovery:
+            return self.reply(503, {'error': 'Local recovery unavailable. Download a project backup.'})
+        pending = None
+        try:
+            if not writing and self.path == '/recovery':
+                return self.reply(200, self.recovery_info())
+            if writing:
+                if 'Transfer-Encoding' in self.headers or self.headers.get_content_type() != 'application/octet-stream':
+                    return self.reply(415, {'error': 'Expected a project file.'})
+                length = int(self.headers.get('Content-Length', '0'))
+                if self.path == '/recovery':
+                    if not 220 <= length <= MAX_PROJECT:
+                        raise ValueError
+                    with tempfile.NamedTemporaryFile(dir=s.recovery.parent, delete=False) as out:
+                        pending = Path(out.name)
+                        while length:
+                            block = self.rfile.read(min(MIB, length))
+                            if not block:
+                                raise ValueError
+                            out.write(block)
+                            length -= len(block)
+                    check_project(pending)
+                elif length:
+                    raise ValueError
+            with s.recovery_lock:
+                info = self.recovery_info()
+                if self.headers.get('X-SoftLab-Revision') != (info['stamp'] if info else 'empty'):
+                    return self.reply(409, {'error': 'The recovery copy changed. Reopen to check the latest copy.'})
+                if writing:
+                    if pending:
+                        os.replace(pending, s.recovery)
+                        pending = None
+                    else:
+                        s.recovery.unlink(missing_ok=True)
+                    return self.reply(200, self.recovery_info())
+                if not info:
+                    return self.reply(404, {'error': 'No local recovery copy.'})
+                with s.recovery.open('rb') as stream:
+                    self.headers_for(200, 'application/octet-stream', os.fstat(stream.fileno()).st_size)
+                    shutil.copyfileobj(stream, self.wfile, length=MIB)
+        except (ValueError, OSError):
+            return self.reply(409, {'error': 'Recovery unavailable. Download a project backup.'})
+        finally:
+            if pending:
+                pending.unlink(missing_ok=True)
+
     def do_GET(self):
         s = self.server
-        private = self.path in ('/session', '/source.glb', '/regions', '/presets')
+        private = self.path in ('/session', '/source.glb', '/project.softlab', '/regions', '/presets',
+                                '/recovery', '/recovery.softlab')
         if not self.allowed(private):
             return self.reply(403, {'error': 'Open this editor from Blender.'})
+        if self.path in ('/recovery', '/recovery.softlab'):
+            return self.handle_recovery()
         if self.path == '/presets' and s.presets_file:
             try:
                 return self.reply(200, read_presets(s.presets_file))
@@ -232,6 +361,8 @@ class Request(BaseHTTPRequestHandler):
                 return self.reply(409, {'error': 'Cannot read the preset library. Existing presets are protected.'})
         if self.path == '/session':
             status = dict(name=s.source.name, size=s.size, canApply=s.can_apply, regions=s.regions)
+            if s.source.suffix.lower() == '.softlab':
+                status['project'] = True
             if s.target:
                 status['target'] = s.target
             if s.receipts:
@@ -263,7 +394,9 @@ class Request(BaseHTTPRequestHandler):
             self.headers_for(200, 'application/json', len(data))
             self.wfile.write(data)
             return
-        if self.path == '/source.glb':
+        if self.path == '/project.softlab' and s.source.suffix.lower() == '.softlab':
+            path, kind = s.source, 'application/octet-stream'
+        elif self.path == '/source.glb' and s.source.suffix.lower() == '.glb':
             path, kind = s.source, 'model/gltf-binary'
         elif self.path in STATIC:
             filename, kind = STATIC[self.path]
@@ -277,7 +410,7 @@ class Request(BaseHTTPRequestHandler):
         with stream:
             st = os.fstat(stream.fileno())
             if private and (st.st_size != s.size or st.st_mtime_ns != s.modified):
-                return self.reply(409, {'error': 'The GLB changed. Choose it again in Blender.'})
+                return self.reply(409, {'error': 'The source file changed. Choose it again in Blender.'})
             self.headers_for(200, kind, st.st_size)
             try:
                 shutil.copyfileobj(stream, self.wfile, length=512*1024)
@@ -355,10 +488,12 @@ class Request(BaseHTTPRequestHandler):
     def do_POST(self):
         s = self.server
         if (self.path != '/bake' and not (self.path == '/regions' and s.regions)
-                and not (self.path in ('/view', '/presets') and s.layout_file)):
+                and not (self.path in ('/view', '/presets', '/recovery', '/recovery/discard') and s.layout_file)):
             return self.reply(404, {})
         if not self.allowed(True) or self.headers.get('Origin') != s.origin:
             return self.reply(403, {'error': 'Open the editor from Blender.'})
+        if self.path in ('/recovery', '/recovery/discard'):
+            return self.handle_recovery(writing=True)
         if self.path == '/presets':
             return self.put_presets()
         if self.path == '/view':
