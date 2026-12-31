@@ -1,0 +1,12 @@
+# Local build and development files
+node_modules/
+__pycache__/
+*.py[cod]
+softlab/source/dist/
+softlab/source/SoftLab.html
+softlab/softlab-*.zip
+*.blend[0-9]*
+.DS_Store
+Thumbs.db
+.env
+.env.*

@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Rig } from '../web/rig.js';
+import { Regions } from '../web/regions.js';
+import { blendSettings, driveBlend, pairFor } from '../web/preset-pairs.js';
+import { motionSpec, trackFor, validateTracks, valueAt, withKey } from '../web/blend-keys.js';
+import { bakeGLB, bakePlan } from '../web/bake.js';
+
+const track = { id: 'clip:0:Hop', enabled: true, interpolation: 'linear', keys: [[10, 0], [110, 100]] };
+assert.deepEqual([0, 10, 60, 110, 125].map(i => valueAt(track, i)), [0, 0, 50, 100, 100]);
+assert.equal(valueAt({ ...track, interpolation: 'smooth' }, 35), 15.625);
+assert.equal(valueAt({ ...track, interpolation: 'hold' }, 109), 0);
+assert.equal(valueAt({ ...track, interpolation: 'hold' }, 110), 100);
+const edited = withKey(withKey(track, 30, 55), 30, 78);
+assert.deepEqual(edited.keys, [[10, 0], [30, 78], [110, 100]]);
+assert.equal(track.keys.length, 2);
+assert.deepEqual(validateTracks(), []);
+assert.throws(() => validateTracks([track, track]));
+for (const keys of [[], [[-1, 70]], [[0, 30], [0, 11]], [[15, 2], [10, 70]], [[1, 101]], [[.5, 77]]])
+  assert.throws(() => validateTracks([{ ...track, keys }]));
+const fake = { clips: ['Walk', 'Hop', 'Hop'].map(name => ({ name, duration: 2 })), regions: { blendTracks: [track] } };
+assert.equal(trackFor(fake, 'clip-1'), track);
+assert.equal(motionSpec(fake, 'clip-2').id, 'clip:1:Hop');
+fake.clips.reverse();
+assert.equal(trackFor(fake, 'clip-0'), track);
+assert.equal(trackFor(fake, 'clip-2'), undefined);
+console.log('PASS  Blend interpolation, holds, duplicate key update, validation and clip identity');
+
+const read = path => Uint8Array.from(readFileSync(new URL('../' + path, import.meta.url))).buffer;
+const wasm = new WebAssembly.Module(read('dist/character.wasm'));
+const load = bytes => Rig.load(bytes, 'Mica.glb', wasm);
+const original = read('web/Mica.glb');
+const rig = await load(original), layers = new Regions(rig);
+rig.partWeights('mesh:2', 'replace');
+layers.setParameters(layers.current.parameters, 'abdomen');
+const base = layers.save();
+const opts = { motion: 'clip-1', fps: 30, loop: true };
+const hop = { ...track, keys: [[0, 0], [100, 100], [198, 2]] };
+const wave = { ...track, id: 'clip:0:Wave', keys: [[0, 73]] };
+const setup = { ...base, blendTracks: [hop, wave] };
+layers.load(setup);
+const plan = bakePlan(rig, opts);
+assert.equal(plan.ticks, 198);
+assert(!plan.closed);
+assert.deepEqual(plan.blendTrack, hop);
+assert.throws(() => layers.load({ ...setup, blendTracks: [{ ...hop, interpolation: 'junk' }] }));
+assert.deepEqual(layers.save(), setup);
+assert.deepEqual(layers.linkedDocument(1, true).setup.blendTracks, setup.blendTracks);
+const loop = withKey(hop, 198, 0);
+layers.blendTracks = [loop];
+assert(bakePlan(rig, opts).closed);
+layers.blendTracks = [{ ...hop, enabled: false }];
+assert.equal(bakePlan(rig, opts).blendTrack, null);
+layers.load(setup);
+rig.changeMotion('clip-0');
+let writes = 0;
+layers.onChange = () => ++writes;
+driveBlend(layers, 73);
+const cancel = new AbortController();
+await assert.rejects(bakeGLB(rig, { ...opts, signal: cancel.signal, onProgress: () => cancel.abort() }),
+  { name: 'AbortError' });
+assert.equal(layers.animated.percent, 73);
+assert.equal(rig.motion, 'clip-0');
+assert.equal(writes, 0);
+console.log('PASS  Setup round-trip, stale keys rejected, loop eligibility and cancellation restore');
+
+const reference = await load(original);
+const manual = new Regions(reference);
+manual.load(base);
+const layer = manual.current, pair = pairFor(layer);
+// Independent reference. Explicitly change the regular static sliders each
+// tick on a second rig and compare every vertex at every output sample.
+for (const compression of ['exact', 'compressed']) {
+  const { blob, plan: p } = await bakeGLB(rig, { ...opts, compression });
+  assert.equal(writes, 0);
+  assert.equal(rig.motion, 'clip-0');
+  assert.equal(layers.animated.percent, 73);
+  assert.deepEqual(layers.save(), setup);
+  const baked = await load(await blob.arrayBuffer());
+  baked.changeMotion('clip-0');
+  reference.changeMotion(opts.motion);
+  let samples = 0, squared = 0, signal = 0, worst = 0;
+  for (let tick = 0; tick <= p.ticks; ++tick) {
+    const percent = tick <= 100 ? tick : 200 - tick;
+    manual.setPhysics([{ layer, settings: blendSettings(pair, percent) }]);
+    const time = tick === p.ticks ? p.duration * (1 - 1e-10) :
+      p.compressed ? tick / 120 : tick * p.duration / p.ticks;
+    if (tick) {
+      reference.poseAt(time);
+      reference.e.ch_advance(1);
+    }
+    const sampleTick = p.compressed ? Math.min(samples * 4, p.ticks) : Math.round(samples * p.ticks / p.intervals);
+    if (tick !== sampleTick) continue;
+    baked.poseAt(time);
+    for (let i = 0; i < reference.world.length; i++) {
+      const delta = Math.abs(baked.pose[i] - reference.world[i]);
+      squared += delta * delta;
+      signal += (reference.world[i] - reference.pose[i]) ** 2;
+      worst = Math.max(delta, worst);
+    }
+    samples++;
+  }
+  assert.equal(samples, p.samples);
+  assert(signal > .0001);
+  const relative = Math.sqrt(squared / signal);
+  assert(p.compressed ? relative < .025 : worst < .00001, 'Round-trip error ' + relative + ', max ' + worst);
+  console.log('PASS ', compression, samples, 'keyed samples. Relative error', relative.toPrecision(3));
+  baked.dispose();
+}
+layers.load(base);
+assert.equal(layers.animated, null);
+assert.equal(layers.save().blendTracks, undefined);
+console.log('PASS  Static setups still restore without tracks');

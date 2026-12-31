@@ -1,0 +1,493 @@
+import { RigGL } from './rig-gl.js';
+import { Viewer } from './view.js';
+import { Vector3 } from 'three';
+const $ = (id) => document.getElementById(id);
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+export class RigView extends Viewer {
+  constructor(editor) {
+    super($('rigScene'));
+    this.owner = editor;
+    this.mode = 0;
+    this.bones = false;
+    this.grid = true;
+    this.cursor = $('brushCursor');
+    this.quality = 'auto';
+    this.gpu = null;
+    this.glCanvas = document.createElement('canvas');
+    for (const canvas of [this.floor, this.layer, this.glCanvas]) {
+      canvas.className = 'rigLayer';
+      canvas.setAttribute('aria-hidden', 'true');
+      this.el.before(canvas);
+    }
+    this.glCanvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.gpu = null;
+      this.useSoftware();
+    });
+    this.glCanvas.addEventListener('webglcontextrestored', () => {
+      if (this.rig) this.initGraphics();
+    });
+    this.listen();
+  }
+  attach(rig) {
+    this.rig = rig;
+    this.pointers.clear();
+    this.drag = null;
+    this.image = null;
+    this.pickKey = this.overlayKey = null;
+    this.autoFast = rig.f > 500000;
+    this.initGraphics();
+    this.home();
+  }
+  home() {
+    this.yaw = 0;
+    this.pitch = 0.062;
+    this.zoom = 1;
+    this.camera = [0, 0, 0];
+    this.dirty = true;
+  }
+  magnify(factor, x = this.w / 2, y = this.h / 2) {
+    const before = this.zoom;
+    this.zoom = clamp(before * factor, 0.3, 22);
+    if (this.scale)
+      this.pan((x - this.w / 2) * (1 - before / this.zoom), (y - this.h / 2) * (1 - before / this.zoom));
+    this.dirty = true;
+  }
+  focus() {
+    const r = this.rig;
+    if (!r.totalSelected) return;
+    const lo = [Infinity, Infinity, Infinity],
+      hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < r.n; ++i)
+      if (r.mask[i] > 0.001) {
+        for (let j = 0; j < 3; j++) {
+          const v = r.world[i * 3 + j];
+          lo[j] = Math.min(lo[j], v);
+          hi[j] = Math.max(hi[j], v);
+        }
+      }
+    this.camera = lo.map((x, i) => (x + hi[i]) * 0.5);
+    const span = Math.max(0.1, ...hi.map((x, i) => x - lo[i]));
+    this.zoom = clamp((Math.min(this.w, this.h) * 0.59) / (span * this.baseScale), 0.35, 16);
+    this.dirty = true;
+  }
+  pan(dx, dy) {
+    if (!this.scale) return;
+    this.camera = this.camera.map((v, i) => v - (dx * this.right[i] - dy * this.up[i]) / this.scale);
+    this.dirty = true;
+  }
+  useSoftware(reason) {
+    if (this.gpu) {
+      this.gpu.release();
+      this.gpu.gl.deleteProgram(this.gpu.program);
+      this.gpu = null;
+    }
+    if (reason) console.warn('Software viewport:', reason);
+    this.glCanvas.hidden = true;
+    this.layer.hidden = false;
+    this.pickKey = null;
+    this.dirty = true;
+  }
+  initGraphics() {
+    try {
+      if (!this.gpu) {
+        const gl = this.glCanvas.getContext('webgl2', {
+          alpha: true,
+          depth: true,
+          antialias: false,
+          powerPreference: 'high-performance',
+          failIfMajorPerformanceCaveat: true,
+        });
+        if (!gl || gl.isContextLost()) {
+          this.useSoftware();
+          return;
+        }
+        this.gpu = new RigGL(gl);
+      }
+      this.gpu.attach(this.rig);
+      this.glCanvas.hidden = false;
+      this.layer.hidden = true;
+      this.dirty = true;
+    } catch (e) {
+      this.useSoftware(e);
+    }
+  }
+  draw() {
+    const r = this.rig,
+      g = this.g,
+      w = this.el.clientWidth,
+      h = this.el.clientHeight;
+    if (!r || !w || !h) return;
+    this.w = w;
+    this.h = h;
+    const dpr = (this.dpr = Math.min(2, window.devicePixelRatio || 1));
+    if (this.el.width !== Math.round(w * dpr) || this.el.height !== Math.round(h * dpr)) {
+      this.el.width = Math.round(w * dpr);
+      this.el.height = Math.round(h * dpr);
+    }
+    const cy = Math.cos(this.yaw),
+      sy = Math.sin(this.yaw),
+      sp = Math.sin(this.pitch),
+      cp = Math.cos(this.pitch);
+    this.right = [cy, 0, -sy];
+    this.up = [-sy * sp, cp, -cy * sp];
+    this.eye = [sy * cp, sp, cy * cp];
+    const clearance = this.blender ? Math.min(164, Math.max(138, h * 0.20))
+      : (w <= 540 ? 154 : Math.min(222, h * 0.354));
+    this.baseScale = Math.min(
+      (w * 0.83) / Math.max(1.7, r.size[0]),
+      (h - clearance) / Math.max(1.7, r.size[1]),
+    );
+    this.scale = this.baseScale * this.zoom;
+    const key = [w, h, dpr, this.yaw, this.pitch, this.scale, ...this.camera].join(',');
+    if (this.floorKey !== key) {
+      this.floorKey = key;
+      this.updateFloor();
+      this.shadow(0, 0, 1.4, 0.94, 0.7, this.fg);
+    }
+    const moving =
+      this.owner.playing ||
+      this.drag?.kind === 'orbit' ||
+      this.drag?.kind === 'pan' ||
+      this.pointers.size > 1;
+    const auto = this.quality === 'auto';
+    const fast = moving && (this.quality === 'fast' || (auto && (!this.gpu || this.autoFast)));
+    const preview = +(fast && r.previewFaces > 0);
+    const screenPixels = w * h;
+    // Mouse input always uses a full-topology visibility pass. In GPU mode
+    // keep this buffer lazy and independent of the display resolution.
+    const cpuBudget = fast ? 280800 : moving ? 780000 : 1550000;
+    this.ratio = Math.min(
+      1920 / w,
+      1200 / h,
+      moving ? 1 : Math.max(1.25, dpr),
+      Math.sqrt((this.gpu ? 1550000 : cpuBudget) / screenPixels),
+    );
+    this.rw = Math.max(1, Math.round(w * this.ratio));
+    this.rh = Math.max(1, Math.round(h * this.ratio));
+    this.projectionKey = key + ',' + r.shapeVersion + ',' + this.ratio;
+    if (this.gpu) {
+      const ratio = Math.min(dpr, Math.sqrt((fast ? 920000 : 3200000) / screenPixels), 4096 / w, 4096 / h);
+      try {
+        this.gpu.draw(
+          this,
+          Math.max(1, Math.round(w * ratio)),
+          Math.max(1, Math.round(h * ratio)),
+          preview,
+        );
+      } catch (e) {
+        this.useSoftware(e);
+        this.draw();
+        return;
+      }
+    } else {
+      const rw = this.rw,
+        rh = this.rh;
+      if (!this.image || this.layer.width !== rw || this.layer.height !== rh) {
+        this.layer.width = rw;
+        this.layer.height = rh;
+        this.image = new ImageData(
+          new Uint8ClampedArray(r.e.memory.buffer, r.e.ch_ptr(12), rw * rh * 4),
+          rw,
+          rh,
+        );
+      }
+      r.e.ch_render(
+        rw,
+        rh,
+        this.scale * this.ratio,
+        this.yaw,
+        this.pitch,
+        ...this.camera,
+        this.mode,
+        preview,
+      );
+      this.face.putImageData(this.image, 0, 0);
+      this.pickKey = preview ? null : this.projectionKey;
+      this.pickRatio = this.ratio;
+    }
+    // Floor and annotations each occupy their own persistent layer. Only the
+    // deformed surface needs to be refreshed on a normal playback frame.
+    if (this.bones || this.overlayKey !== key) {
+      this.overlayKey = this.bones ? null : key;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      if (this.bones) this.skeleton();
+      if (this.blender || w > 740) this.axes();
+    }
+    const faces =
+      r.soloIndex >= 0
+        ? preview
+          ? r.previewRanges[2 * r.soloIndex + 1]
+          : r.parts[r.soloIndex].faces
+        : preview
+          ? r.previewFaces
+          : r.f;
+    const info = this.gpu ? faces : -faces;
+    if (this.info !== info) {
+      this.info = info;
+      $('rigRenderer').textContent =
+        (this.gpu ? 'WebGL 2' : 'Software') + ' · ' + faces.toLocaleString('en-US') + ' tris';
+      $('rigRenderer').title = this.gpu
+        ? 'WebGL 2 renders the character. The C++ solver runs in WebAssembly.'
+        : 'WebGL 2 is unavailable. Enable hardware acceleration in your browser for faster playback.';
+    }
+    this.dirty = false;
+  }
+  ensurePick() {
+    if (this.pickKey === this.projectionKey) return;
+    this.rig.e.ch_render(
+      this.rw,
+      this.rh,
+      this.scale * this.ratio,
+      this.yaw,
+      this.pitch,
+      ...this.camera,
+      -1,
+      0,
+    );
+    this.pickKey = this.projectionKey;
+    this.pickRatio = this.ratio;
+  }
+  skeleton() {
+    const g = this.g,
+      r = this.rig,
+      v = new Vector3();
+    const pts = r.bones.map((b, i) => {
+      r.boneAt(i, v);
+      return this.project(v.x, v.y, v.z);
+    });
+    const selected = $('rigPart').value;
+    g.save();
+    g.lineCap = 'round';
+    for (let i = 0; i < pts.length; i++) {
+      const p = r.parents[i];
+      if (p < 0) continue;
+      g.beginPath();
+      g.moveTo(...pts[p]);
+      g.lineTo(...pts[i]);
+      g.strokeStyle = '#0b141fc9';
+      g.lineWidth = 5;
+      g.stroke();
+      g.strokeStyle = selected === 'bone:' + i ? '#ffbd71' : '#c0e5ff';
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    for (let i = 0; i < pts.length; i++) {
+      g.beginPath();
+      g.arc(...pts[i], selected === 'bone:' + i ? 6 : 3.1, 0, 2 * Math.PI);
+      g.fillStyle = selected === 'bone:' + i ? '#ffbd71' : '#86c8ef';
+      g.fill();
+      g.lineWidth = 1.5;
+      g.strokeStyle = '#171e28';
+      g.stroke();
+    }
+    g.restore();
+  }
+  hitFace(x, y) {
+    this.ensurePick();
+    return this.rig.e.ch_face(Math.floor(x * this.ratio), Math.floor(y * this.ratio));
+  }
+  cursorAt(x, y) {
+    this.cursorX = x;
+    this.cursorY = y;
+    const c = this.cursor;
+    const radius = +$('brushSize').value;
+    c.hidden = false;
+    c.style.width = c.style.height = 2 * radius + 'px';
+    c.style.transform = 'translate(' + (x - radius) + 'px,' + (y - radius) + 'px)';
+    let mirrored = false;
+    if (this.rig.symmetry && !this.owner.tuning && this.owner.tool !== 'test') {
+      const hit = this.rig.e.ch_mirror_cursor(Math.floor(x * this.ratio), Math.floor(y * this.ratio));
+      if (hit >= 0) {
+        const dx = ((hit & 65535) + .5) / this.ratio - x;
+        const dy = ((hit >>> 16) + .5) / this.ratio - y;
+        mirrored = Math.hypot(dx, dy) > 2;
+        c.style.setProperty('--mirrorX', dx + 'px');
+        c.style.setProperty('--mirrorY', dy + 'px');
+      }
+    }
+    c.classList.toggle('mirrored', mirrored);
+  }
+  stroke(x, y) {
+    const { e } = this.rig;
+    this.ensurePick();
+    const px = Math.floor(x * this.ratio),
+      py = Math.floor(y * this.ratio),
+      radius = +$('brushSize').value * this.ratio,
+      falloff = +$('brushFalloff').value / 100,
+      erase = this.drag.kind === 'erase';
+    const count = this.drag.kind === 'smooth'
+      ? e.ch_smooth_brush(px, py, radius, +$('smoothStrength').value / 100, falloff)
+      : e.ch_paint(px, py, radius, erase ? 1 : +$('brushWeight').value / 100, +erase, falloff);
+    if (this.rig.symmetry && e.ch_mirror_hits()) this.drag.matched = true;
+    if (count) {
+      ++this.rig.maskVersion;
+      this.dirty = true;
+      this.drag.changed = true;
+    }
+  }
+  finish() {
+    if (!this.drag) return;
+    if (this.drag.changed) {
+      this.owner.commit(this.drag.before);
+      this.rig.updateWeights();
+      this.owner.refreshCount();
+      if (this.rig.symmetry && !this.drag.matched) {
+        this.owner.notify(this.rig.soloIndex < 0
+          ? 'No opposite match here. Only the brushed side changed.'
+          : 'No opposite match in this mesh. Turn off Solo mesh to include separate parts.');
+      }
+    }
+    this.rig.e.ch_end();
+    this.drag = null;
+    this.cursor.hidden = true;
+    this.dirty = true;
+  }
+  listen() {
+    const el = this.el,
+      pts = this.pointers;
+    const local = (e) => {
+      const b = el.getBoundingClientRect();
+      return [e.clientX - b.left, e.clientY - b.top];
+    };
+    const two = () => {
+      const [a, b] = pts.values();
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]))];
+    };
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('pointerdown', (e) => {
+      if (!this.rig) return;
+      const [x, y] = local(e);
+      if (!pts.size && this.dirty) this.draw();
+      if (e.altKey && e.button === 0) {
+        const hit = this.hitFace(x, y);
+        const index = this.rig.parts.findIndex((p) => hit >= p.first && hit < p.first + p.faces);
+        if (index !== -1) {
+          $('rigPart').value = 'mesh:' + index;
+          this.owner.solo();
+          this.owner.notify(this.rig.parts[index].label + ' · Use Select, Add or Remove.');
+        }
+        return;
+      }
+      el.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, [x, y]);
+      if (pts.size > 1) {
+        this.finish();
+        this.pinch = two();
+        return;
+      }
+      // Tuning never paints. Drag the selected patch to test it directly.
+      let kind = $('rigStage').dataset.tool;
+      if (e.shiftKey || e.button === 1) kind = 'pan';
+      else if (e.button === 2 || this.hitFace(x, y) < 0) kind = 'orbit';
+      const drag = (this.drag = { x, y, kind });
+      if (kind === 'paint' || kind === 'erase' || kind === 'smooth') {
+        this.owner.setPlaying(false);
+        drag.before = this.rig.mask.slice();
+        if (kind === 'smooth') {
+          drag.spacing = Math.max(2, +$('brushSize').value * 0.25);
+          drag.untilDab = drag.spacing;
+        }
+        if (this.mode === 1) this.owner.display(0);
+        this.stroke(x, y);
+        this.cursorAt(x, y);
+      } else if (kind === 'test') {
+        if (!this.owner.canTest()) {
+          this.drag = null;
+          return;
+        }
+        const ratio = this.ratio;
+        if (this.rig.e.ch_begin(x * ratio, y * ratio, Math.max(42, +$('brushSize').value) * ratio)) {
+          this.owner.setPlaying(true);
+          this.cursorAt(x, y);
+        } else if (this.owner.tuning) {
+          drag.kind = 'orbit';
+        } else {
+          this.owner.notify('Grab the selected region to pull it.');
+          this.drag = null;
+        }
+      }
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!this.rig) return;
+      const [x, y] = local(e),
+        old = pts.get(e.pointerId);
+      if (!old) {
+        if (
+          e.pointerType === 'mouse' &&
+          !this.owner.tuning &&
+          this.owner.tool !== 'test' &&
+          !this.owner.playing &&
+          this.hitFace(x, y) >= 0 &&
+          !e.shiftKey
+        )
+          this.cursorAt(x, y);
+        else this.cursor.hidden = true;
+        return;
+      }
+      pts.set(e.pointerId, [x, y]);
+      if (pts.size > 1) {
+        const p = two();
+        this.pan(p[0] - this.pinch[0], p[1] - this.pinch[1]);
+        this.magnify(p[2] / this.pinch[2], p[0], p[1]);
+        this.pinch = p;
+        return;
+      }
+      if (!this.drag) return;
+      const dx = x - old[0],
+        dy = y - old[1];
+      switch (this.drag.kind) {
+        case 'pan':
+          this.pan(dx, dy);
+          break;
+        case 'orbit':
+          this.turn(-dx * 0.007, dy * 0.007);
+          break;
+        case 'test':
+          this.rig.e.ch_pull((x - this.drag.x) * this.pickRatio, (y - this.drag.y) * this.pickRatio);
+          this.cursorAt(x, y);
+          break;
+        case 'smooth': {
+          // Smoothing builds up. Space dabs by distance travelled, carrying
+          // partial steps between events so stationary pointers do no work.
+          const length = Math.hypot(dx, dy);
+          let d = this.drag.untilDab;
+          for (; d <= length; d += this.drag.spacing)
+            this.stroke(old[0] + (dx * d) / length, old[1] + (dy * d) / length);
+          this.drag.untilDab = d - length;
+          this.cursorAt(x, y);
+          break;
+        }
+        default: {
+          const samples = Math.min(
+            24,
+            Math.max(1, Math.ceil(Math.hypot(dx, dy) / Math.max(3, +$('brushSize').value * 0.38))),
+          );
+          for (let i = 1; i <= samples; i++)
+            this.stroke(old[0] + (dx * i) / samples, old[1] + (dy * i) / samples);
+          this.cursorAt(x, y);
+        }
+      }
+    });
+    const up = (e) => {
+      pts.delete(e.pointerId);
+      this.finish();
+    };
+    for (const ev of ['pointerup', 'lostpointercapture', 'pointercancel']) el.addEventListener(ev, up);
+    el.addEventListener('pointerleave', () => (this.cursor.hidden = true));
+    window.addEventListener('blur', () => {
+      pts.clear();
+      this.finish();
+    });
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.magnify(Math.exp(-clamp(e.deltaY, -180, 180) * 0.00165), ...local(e));
+      },
+      { passive: false },
+    );
+  }
+}

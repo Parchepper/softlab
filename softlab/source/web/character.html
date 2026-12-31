@@ -1,0 +1,358 @@
+<main id="characterApp" aria-label="Character Editor" hidden>
+  <section id="rigStage" aria-label="3D character editor">
+    <canvas id="rigScene" tabindex="0" aria-label="Paint, erase or smooth weights on the model. Drag empty space to orbit. Use Shift and drag to pan."></canvas>
+    <div class="viewbar">
+      <span class="viewportLabel blenderOnly"><i data-i="mesh"></i>3D Viewport</span>
+      <div class="segments glass" role="group" aria-label="Character view">
+        <button data-display="0" aria-pressed="true" title="Weight mask (1)"><i data-i="heat"></i>Weights</button>
+        <button data-display="1" aria-pressed="false" title="Surface (2)"><i data-i="surface"></i>Surface</button>
+        <button data-display="2" aria-pressed="false" title="Mesh (3)"><i data-i="mesh"></i>Mesh</button>
+      </div>
+      <div class="tools glass">
+        <button class="blenderOnly" id="floorGrid" aria-pressed="true" title="Show floor grid" aria-label="Show floor grid"><i data-i="grid"></i></button>
+        <button id="boneOverlay" aria-pressed="false" title="Show skeleton" aria-label="Show skeleton"><i data-i="bone"></i></button>
+        <span class="divider"></span>
+        <button id="rigOut" title="Zoom out" aria-label="Zoom out"><i data-i="minus"></i></button>
+        <button id="rigIn" title="Zoom in" aria-label="Zoom in"><i data-i="plus"></i></button>
+        <button id="rigFit" title="Frame whole model (F)" aria-label="Frame whole model"><i data-i="focus"></i></button>
+      </div>
+    </div>
+    <div id="axisNav" class="blenderOnly" role="group" aria-label="Align viewport to a Blender axis">
+      <button data-axis="x" title="Right or left view" aria-label="Right or left view">X</button>
+      <button data-axis="y" title="Back or front view" aria-label="Back or front view">Y</button>
+      <button data-axis="z" title="Top or bottom view" aria-label="Top or bottom view">Z</button>
+    </div>
+    <div id="weightKey"><span>Pinned</span><i></i><span id="weightName"></span></div>
+    <div id="brushCursor" hidden></div>
+    <div class="rigBottom">
+      <div id="rigNotice" role="status" hidden></div>
+      <div id="rigHint">Paint on the model · Drag background to orbit · Shift + drag to pan</div>
+      <div class="transport glass rigPlayback">
+        <button id="rigPlay" title="Play or pause (Space)" aria-label="Play"><i data-i="play"></i></button>
+        <button id="rigStep" title="Advance one step" aria-label="Advance one step"><i data-i="step"></i></button>
+        <button id="rigRestart" title="Restart motion (R)" aria-label="Restart motion"><i data-i="restart"></i></button>
+        <span class="divider"></span>
+        <label class="selectbox motionBox"><select id="rigMotion" aria-label="Motion"></select><i data-i="chev"></i></label>
+        <label class="selectbox rigRate"><select id="rigRate" aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select><i data-i="chev"></i></label>
+        <span class="blenderOnly" id="motionClock" aria-live="off" title="Playback time in seconds">0.00 s</span>
+        <span class="divider"></span>
+        <button id="nudge" title="Impulse on selected vertices (N)"><i data-i="pulse"></i>Nudge</button>
+      </div>
+    </div>
+  </section>
+  <aside aria-label="Character controls" id="rigPanel">
+    <section class="rigGroup rigFile">
+      <div class="row"><h2><i data-i="person"></i><span id="rigFileName"></span></h2></div>
+      <div id="blenderState" hidden></div>
+      <div id="regionSync" hidden>
+        <span id="syncStatus" role="status"></span>
+        <button id="syncNow" type="button" title="Sync regions to the Blender character now">Sync now</button>
+      </div>
+      <div id="rigInfo"></div>
+      <div class="renderLine">
+        <span id="rigRenderer"></span>
+        <label class="selectbox qualityBox" title="Playback quality. Pausing restores full detail.">
+          <select id="rigQuality" aria-label="Playback quality">
+            <option value="auto">Auto</option><option value="fast">Fast</option><option value="full">Full</option>
+          </select><i data-i="chev"></i>
+        </label>
+      </div>
+    </section>
+    <section class="rigGroup regionPanel" aria-labelledby="regionsTitle">
+      <div class="row">
+        <h3 id="regionsTitle"><i class="blenderOnly" data-i="layers"></i>Regions</h3>
+        <button id="addRegion" class="plain"><i data-i="plus"></i>Add region</button>
+      </div>
+      <div id="regionList" role="group" aria-label="Soft-body regions"></div>
+      <button type="button" id="applyExaggerated" class="secondary" disabled
+        title="Create and paint up to seven promo regions from skin weights. Keeps existing regions and respects Solo mesh.">
+        <i data-i="layers"></i>Create exaggerated regions
+      </button>
+      <div class="row switchHead">
+        <span id="switchStatus" role="status">No regions linked</span>
+        <button type="button" id="undoSwitch" class="plain" hidden title="Restore the physics settings from before the last switch"><i data-i="undo"></i>Undo switch</button>
+      </div>
+      <div class="segments" id="presetSwitch" role="group" aria-label="Switch physics on all linked regions" aria-describedby="switchStatus">
+        <button type="button" id="regularAll" aria-pressed="false" disabled title="Use regular presets on all linked regions. Keep the paint.">Regular</button>
+        <button type="button" id="exaggeratedAll" aria-pressed="false" disabled title="Use exaggerated presets on all linked regions. Keep the paint.">Exaggerated</button>
+      </div>
+      <label class="slider" id="blendControl" title="Blend every linked region from Regular (0%) to Exaggerated (100%). Use the arrow keys for 1% steps.">
+        <span class="row"><span>Preset blend</span><output id="blendAmount" for="presetBlend">—</output></span>
+        <input type="range" id="presetBlend" min="0" max="100" step="1" value="50" disabled
+          aria-label="Preset blend" aria-describedby="switchStatus">
+      </label>
+      <div id="blendKeys" hidden>
+        <div id="noKeyMotion">Choose an animation to keyframe the blend.</div>
+        <div id="keyEditor" hidden>
+          <div class="row keyHead">
+            <label class="toggle" title="Use this animation’s blend keys during preview and bake">
+              <input type="checkbox" id="useKeys" role="switch"><span class="track"></span><span id="keyCount">Use keys</span>
+            </label>
+            <label class="keyClock"><input type="number" min="0" step="0.001" id="keySeconds" value="0" aria-label="Playhead in seconds" title="Type a time in seconds and press Enter"><span id="keyEnd"></span></label>
+          </div>
+          <div class="keyGraph" id="keyGraph">
+            <div class="keyPlot">
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path id="keyCurve" vector-effect="non-scaling-stroke"/></svg>
+              <span class="keyNeedle"></span>
+              <input type="range" id="keyTime" min="0" max="1" step="1" value="0" aria-label="Scrub animation to place a blend key">
+              <div id="keyMarkers"></div>
+            </div>
+          </div>
+          <div class="keyControls">
+            <button type="button" class="secondary" id="prevKey" title="Previous key" aria-label="Previous key"><i data-i="prevKey"></i></button>
+            <button type="button" class="secondary" id="addKey" title="Set a blend key at the playhead"><i data-i="diamond"></i><span id="keyAction">Add key</span></button>
+            <button type="button" class="secondary" id="nextKey" title="Next key" aria-label="Next key"><i data-i="nextKey"></i></button>
+            <button type="button" class="secondary" id="deleteKey" title="Delete the current key" aria-label="Delete current key"><i data-i="trash"></i></button>
+            <button type="button" class="secondary" id="undoKey" title="Undo the last key edit" aria-label="Undo key edit"><i data-i="undo"></i></button>
+          </div>
+          <div id="keyOptions" class="row" hidden>
+            <label for="keyMode">Interpolation</label>
+            <select id="keyMode"><option value="linear">Linear</option><option value="smooth">Smooth</option><option value="hold">Hold</option></select>
+            <button type="button" class="plain" id="clearKeys" title="Remove all blend keys for this animation">Clear</button>
+          </div>
+          <div id="keyHelp"></div>
+        </div>
+      </div>
+      <div id="promoResult" class="row" hidden>
+        <span id="promoStatus" role="status"></span>
+        <button type="button" id="undoExaggerated" class="plain" title="Restore the regions from before creation" aria-label="Undo added promo regions"><i data-i="undo"></i>Undo</button>
+      </div>
+      <div class="row simulationSummary">
+        <span id="simulatedCount"></span>
+        <label class="toggle" title="Switch physics for every region"><span>All physics</span><input id="enableRig" type="checkbox" role="switch" checked><span class="track"></span></label>
+      </div>
+      <div class="regionTabs" role="group" aria-label="Region controls">
+        <button id="editWeights" aria-pressed="true" aria-controls="regionSelection"><i data-i="brush"></i>Selection</button>
+        <button id="editPhysics" aria-pressed="false" aria-controls="regionPhysics"><i data-i="sliders"></i>Physics</button>
+      </div>
+    </section>
+    <div id="regionSelection">
+    <section class="rigGroup">
+      <div class="row"><h3><i class="blenderOnly" data-i="brush"></i>Brush<span class="blenderOnly" id="toolName"></span></h3>
+        <div class="historyTools">
+          <button title="Undo (Ctrl + Z)" aria-label="Undo" id="undoMask"><i data-i="undo"></i></button>
+          <button title="Redo (Ctrl + Y)" aria-label="Redo" id="redoMask"><i data-i="redo"></i></button>
+          <button id="clearMask">Clear</button>
+        </div>
+      </div>
+      <div class="segments" id="rigTools" role="group" aria-label="Interaction">
+        <button data-tool="paint" title="Paint softness (B)" aria-pressed="true"><i data-i="brush"></i>Paint</button>
+        <button data-tool="erase" title="Erase softness (E)" aria-pressed="false"><i data-i="erase"></i>Erase</button>
+        <button data-tool="smooth" title="Blend weights under the brush (S)" aria-keyshortcuts="S" aria-pressed="false"><i data-i="smooth"></i>Smooth</button>
+        <button data-tool="test" title="Drag the simulated region (T)" aria-pressed="false"><i data-i="hand"></i>Test</button>
+      </div>
+      <div id="selectedRow"><span id="selectionCount">0 selected</span><button class="plain" id="frameMask" title="Zoom to selection"><i data-i="focus"></i>Frame</button></div>
+      <label class="slider"><span class="row"><span id="radiusCaption">Brush radius</span><output for="brushSize"></output></span><input type="range" aria-label="Brush radius" id="brushSize" min="5" max="150" value="38"></label>
+      <label class="slider" id="falloffRow" title="Fade the brush towards its edge. 0% gives a hard edge. 100% fades from the centre.">
+        <span class="row"><span class="falloffTitle">Falloff<span class="brushSample" aria-hidden="true"></span></span><output for="brushFalloff"></output></span>
+        <input type="range" aria-label="Brush falloff" id="brushFalloff" min="0" max="100" step="1" value="40">
+      </label>
+      <label class="slider" id="opacityRow"><span class="row"><span>Weight</span><output for="brushWeight"></output></span><input type="range" aria-label="Weight" id="brushWeight" min="1" max="100" value="100"></label>
+      <label class="slider" id="smoothRow" hidden title="Blend nearby weights with each pass. Use a low strength for subtle adjustments.">
+        <span class="row"><span>Smooth strength</span><output for="smoothStrength"></output></span>
+        <input type="range" aria-label="Smooth strength" id="smoothStrength" min="0" max="100" step="1" value="50">
+      </label>
+      <label class="toggle" id="symmetryRow" title="Mirror new strokes between left and right in the character’s rest pose (X)">
+        <i data-i="mirror"></i><span>X Symmetry</span><kbd aria-hidden="true">X</kbd>
+        <input type="checkbox" role="switch" aria-keyshortcuts="X" id="brushSymmetry">
+        <span class="track"></span>
+      </label>
+      <div id="toolTipText" hidden>Pull the selected region and release it to see the response. Nudge affects only this region.</div>
+    </section>
+    <section class="rigGroup">
+      <div class="row"><h3><i class="blenderOnly" data-i="bone"></i>Select by part</h3><label class="toggle" title="Hide overlapping pieces and edit this mesh alone"><span>Solo mesh</span><input type="checkbox" role="switch" id="soloPart"><span class="track"></span></label></div>
+      <label class="selectbox rigParts"><select id="rigPart" aria-label="Mesh or bone"></select><i data-i="chev"></i></label>
+      <div class="rigActions">
+        <button class="secondary" id="replacePart" title="Replace the selection with this mesh or bone">Select</button>
+        <button class="secondary" id="addPart" title="Include a mesh or bone">Add</button>
+        <button class="secondary" id="removePart" title="Remove its influence">Remove</button>
+        <button class="secondary" id="smoothMask" title="Smooth the entire selected region once">Smooth region</button>
+      </div>
+    </section>
+    </div>
+    <section class="rigGroup" id="regionPhysics" hidden>
+      <div class="row regionResponse">
+        <h3 id="physicsName"></h3>
+        <button class="plain" id="resetRig" title="Reset the five settings for this region"><i data-i="reset"></i>Reset</button>
+      </div>
+      <p id="regionState" hidden></p>
+      <div class="presetBlock">
+        <div class="row presetHead">
+          <label for="physicsPreset" title="Choose a body part, an exaggerated promo preset or a saved preset">Physics preset</label>
+          <button type="button" class="plain" id="revertPreset" disabled title="Restore the previous five settings. Use Ctrl+Z for paint."><i data-i="undo"></i>Revert</button>
+        </div>
+        <div class="selectbox rigParts"><select id="physicsPreset"></select><i data-i="chev"></i></div>
+        <div class="row boneTools">
+          <label class="toggle" title="Fill new regions from the rig when you choose a body preset. Hand-painted and restored weights are kept.">
+            <input id="autoPaint" type="checkbox" role="switch" checked><span class="track"></span>Auto-paint
+          </label>
+          <button id="fromBones" type="button" class="plain" title="Choose a body area, bone and target mesh"><i data-i="bone"></i>From bones…</button>
+        </div>
+        <div class="row" id="boneResult" hidden>
+          <span id="boneStatus" role="status"></span>
+          <button type="button" class="plain" id="refinePaint" title="Switch to the Paint brush (B)">Refine</button>
+        </div>
+        <div class="row switchLink" title="Choose this region’s Regular and Exaggerated preset pair. Linking alone keeps its current settings and paint.">
+          <label for="switchAs">Switch as</label>
+          <div class="selectbox rigParts"><select id="switchAs"><option value="none">Unlinked</option></select><i data-i="chev"></i></div>
+        </div>
+        <div class="presetActions">
+          <button type="button" id="savePreset" class="secondary" title="Save this region’s five physics settings"><i data-i="plus"></i>Save preset</button>
+          <button type="button" id="managePresets" class="secondary" title="Apply, rename, delete, import or export custom presets"><i data-i="library"></i><span id="myPresetsLabel">My presets</span></button>
+        </div>
+        <p id="presetWarning" role="status" hidden></p>
+      </div>
+      <label class="slider"><span class="row"><span>Stiffness</span><output for="rigStiffness"></output></span><input type="range" aria-label="Stiffness" id="rigStiffness" min="0" max="100" step="0.01" value="28"></label>
+      <label class="slider"><span class="row"><span>Damping</span><output for="rigDamping"></output></span><input type="range" aria-label="Damping" id="rigDamping" min="0" max="100" step="0.01" value="22"></label>
+      <label class="slider"><span class="row"><span>Surface cohesion</span><output for="rigCohesion"></output></span><input type="range" aria-label="Surface cohesion" id="rigCohesion" min="0" max="100" step="0.01" value="48"></label>
+      <label class="slider"><span class="row"><span>Gravity</span><output for="rigGravity"></output></span><input type="range" aria-label="Gravity" id="rigGravity" min="0" max="2" step=".0005" value=".45"></label>
+      <label class="slider"><span class="row"><span>Max travel</span><output for="rigTravel"></output></span><input type="range" aria-label="Max travel" id="rigTravel" min=".5" max="15" step=".005" value="5"></label>
+    </section>
+    <div class="rigFooter">
+      <button class="secondary" id="loadSetup"><i data-i="upload"></i>Load setup</button>
+      <button class="plain" id="regionGuide"><i data-i="help"></i>Region guide</button>
+    </div>
+  </aside>
+</main>
+<input type="file" id="glbFile" accept=".glb,model/gltf-binary" hidden>
+<input type="file" id="jsonFile" accept=".json,application/json" hidden>
+<dialog id="bakeDialog" aria-labelledby="bakeTitle">
+  <h2 id="bakeTitle"><i data-i="block"></i>Bake animation</h2>
+  <p id="bakeFile"></p>
+  <p class="bakeSummary">Export a new GLB with animated blend shapes. The rig and original clips stay in the file.</p>
+  <div class="row" id="bakeDestination" hidden>
+    <span>Destination</span>
+    <div class="segments" role="group" aria-label="Bake destination">
+      <button type="button" id="bakeToBlender" aria-pressed="true">Blender</button>
+      <button type="button" id="bakeToFile" aria-pressed="false">GLB file</button>
+    </div>
+  </div>
+  <div class="bakeFields">
+    <label>Motion<span class="selectbox"><select id="bakeMotion" aria-label="Motion to bake"></select><i data-i="chev"></i></span></label>
+    <label>Sample rate<span class="selectbox"><select id="bakeRate" aria-label="Bake sample rate">
+      <option value="5">5 fps</option>
+      <option value="10">10 fps</option>
+      <option value="15">15 fps</option>
+      <option value="24">24 fps</option>
+      <option value="30" selected>30 fps</option>
+      <option value="60">60 fps</option>
+    </select><i data-i="chev"></i></span></label>
+    <label class="bakeCompression">Blend shapes<span class="selectbox"><select id="bakeCompression" aria-label="Blend shape compression" aria-describedby="bakeModeHint">
+      <option value="auto" selected>Auto</option>
+      <option value="compressed">Compressed</option>
+      <option value="high">Compressed · High detail</option>
+      <option value="exact">Exact · One shape per sample</option>
+    </select><i data-i="chev"></i></span></label>
+  </div>
+  <p id="bakeModeHint"></p>
+  <div class="row bakeLoopRow"><label class="toggle wide"><span>Seamless loop</span><input id="bakeLoop" type="checkbox" role="switch" aria-describedby="bakeLoopHint"><span class="track"></span></label></div>
+  <p id="bakeLoopHint"></p>
+  <div class="bakeStats">
+    <div id="bakeInfo"></div>
+    <progress id="bakeProgress" max="1" value="0" hidden aria-label="Export progress"></progress>
+    <p id="bakeMessage" role="status"></p>
+  </div>
+  <div class="regionButtons">
+    <button type="button" class="secondary" id="bakeCancel">Cancel</button>
+    <button type="button" class="export" id="bakeStart"><i data-i="download"></i><span id="bakeAction">Bake &amp; export</span></button>
+    <a id="bakeDownload" class="export" hidden>Download again</a>
+  </div>
+</dialog>
+<dialog id="boneDialog" aria-labelledby="boneTitle">
+  <h2 id="boneTitle"><i data-i="bone"></i>Paint from bones</h2>
+  <label for="boneSource">Weight source</label>
+  <div class="selectbox rigParts"><select id="boneSource"></select><i data-i="chev"></i></div>
+  <label for="boneScope">Target</label>
+  <div class="selectbox rigParts"><select id="boneScope"></select><i data-i="chev"></i></div>
+  <div class="boneInfo" role="status"><strong id="bonePreview"></strong><span id="boneMatches"></span></div>
+  <p id="bonePrompt"></p>
+  <div class="regionButtons">
+    <button type="button" class="secondary" id="cancelBonePaint">Cancel</button>
+    <button type="button" class="export" id="confirmBonePaint">Paint region</button>
+  </div>
+</dialog>
+<dialog id="presetDialog" aria-labelledby="presetTitle">
+  <div class="row"><h2 id="presetTitle">My presets</h2><button id="closePresets" type="button" class="plain" aria-label="Close presets"><i data-i="close"></i></button></div>
+  <div id="presetManager">
+    <input type="file" id="presetFile" accept=".json,application/json" hidden>
+    <p id="presetLocation"></p>
+    <div id="presetList" aria-label="Saved physics presets"></div>
+    <div class="presetActions">
+      <button type="button" class="secondary" id="importPresets"><i data-i="upload"></i>Import</button>
+      <button type="button" class="secondary" id="exportPresets"><i data-i="download"></i>Export all</button>
+    </div>
+  </div>
+  <form id="presetForm" hidden>
+    <p id="presetPrompt"></p>
+    <input id="presetName" aria-label="Preset name" placeholder="Preset name" type="text" maxlength="48" autocomplete="off" required>
+    <dl id="presetSummary"></dl>
+    <div class="regionButtons">
+      <button type="button" class="secondary" id="cancelPreset">Cancel</button>
+      <button type="submit" class="export" id="confirmPreset">Save preset</button>
+    </div>
+  </form>
+  <p id="presetMessage" role="status" aria-live="polite" hidden></p>
+</dialog>
+<dialog id="regionDialog" aria-labelledby="regionTitle">
+  <form id="regionForm">
+    <h2 id="regionTitle"></h2>
+    <input id="regionName" aria-label="Region name" type="text" maxlength="40" autocomplete="off" required>
+    <p id="regionPrompt" hidden></p>
+    <p id="regionError" role="alert" hidden></p>
+    <div class="regionButtons"><button type="button" class="secondary" id="cancelRegion">Cancel</button>
+      <button type="submit" class="export" id="confirmRegion">Rename</button></div>
+  </form>
+</dialog>
+<dialog id="importBox" aria-labelledby="importTitle">
+  <div class="row"><h2 id="importTitle">Import a character</h2><button class="plain" id="dismissImport" hidden aria-label="Close import"><i data-i="close"></i></button></div>
+  <p id="importTip">Choose a GLB with embedded meshes and textures. Your character stays on this computer.</p>
+  <button id="pickGlb" class="dropArea"><i data-i="upload"></i><strong>Choose a GLB file</strong><span>or drop it here</span></button>
+  <div id="importMessage" role="status" aria-live="polite" hidden></div>
+  <div id="replaceWarning" hidden>Opening another character replaces all regions. Save your setup first if you want to keep it.</div>
+  <button class="secondary" id="sampleRig"><i data-i="person"></i>Try Mica, a rigged example</button>
+  <button type="button" class="layoutSwitch" data-switch-view><i data-i="layout"></i><span>Classic view</span></button>
+</dialog>
+<dialog id="rigHelp" aria-labelledby="rigHelpTitle">
+  <div class="row"><h2 id="rigHelpTitle">Character guide</h2><button id="closeRigHelp" class="plain" aria-label="Close character guide"><i data-i="close"></i></button></div>
+  <p>Use <strong>Classic view</strong> in the top bar to switch layouts. Choose <strong>Blender view</strong> to switch back. In Blender view, choose a brush in the left toolbar, click X, Y or Z to align the view, and click the same axis again to flip sides. Press F to frame the character.</p>
+  <h3>Set up regions</h3>
+  <p>Select one of up to 16 regions and use Paint, or choose a mesh or bone. Use Add region for each area that needs its own settings. Click a name to switch regions, the pencil to rename one, or its switch to mute it. A muted region keeps its weights.</p>
+  <p><strong>Falloff</strong> controls how much of the brush radius fades. At 0% the edge is hard. At 100% the fade starts at the centre. The dashed circle shows where the fade begins. Try 80% for a soft transition. Paint, Erase and Smooth share this setting for each region. It affects new strokes only.</p>
+  <p><strong>X Symmetry</strong> mirrors new Paint, Erase and Smooth strokes between the left and right sides of this region. Press <kbd>X</kbd> to toggle it. The dashed outer circle previews the opposite brush position. One undo reverses both sides. SoftLab uses the unposed mesh, so you can orbit or pose the character. Unmatched vertices keep one-sided editing. Turn off Solo mesh to reach a separate matching part.</p>
+  <p>Press <kbd>S</kbd> for <strong>Smooth</strong>. Click or drag over a rough edge to blend nearby weights under the brush. Lower Smooth strength for fine adjustments or brush again for a softer edge. Undo reverses one stroke. <strong>Smooth region</strong> applies one pass to the entire selected region.</p>
+  <p>Open Physics to change just the selected region. All enabled regions move together. Where regions overlap, their settings blend by weight. The strongest weight controls how far the surface responds. Turning off All physics lets you compare the original animation.</p>
+  <p>In Weights view, the selected region runs from blue at low weight to its own color at full weight. Other enabled regions use dimmer colors. Erase, Clear, Smooth, Undo and Redo affect the selected region only.</p>
+  <p>Choose a mesh or bone under Select by part. Alt-click a visible mesh to find it in the list. Select replaces this region’s mask, Add extends it and Remove subtracts influence. A bone uses its skin weights. Solo mesh lets you reach a layer under clothing.</p>
+  <h3>Paint from the rig</h3>
+  <p>Click <strong>Create exaggerated regions</strong> in Regions to paint a separate region for each matching part. This works even with Auto-paint off. Solo mesh limits the search to that mesh. Inspect the results and choose <strong>Undo</strong> before your first edit to restore the previous setup. Click any region to tune its Physics or choose <strong>Refine</strong> to brush its weights. Running the button again keeps your edits and adds only missing regions.</p>
+  <h3>Compare regular and exaggerated motion</h3>
+  <p>Drag <strong>Preset blend</strong> in Regions during playback. At 0% each linked region uses its Regular preset, at 100% it uses Exaggerated. Press the arrow keys for 1% steps or click either preset button to jump to an endpoint. Use <strong>All physics</strong> to compare with the original animation.</p>
+  <p>The slider changes all five physics values for each linked region, including muted ones. It keeps the paint, brush history and enable switches. <strong>Undo switch</strong> reverses one whole drag, including changes to your custom slider values. The static blend is saved with your regions.</p>
+  <h3>Keyframe the blend</h3>
+  <p>Choose a motion, set the starting blend and click <strong>Add key</strong>. Drag in the graph or type a time in seconds. With <strong>Use keys</strong> on, moving the slider pauses playback and sets one key when you release. Change an existing key by clicking its diamond and adjusting the blend. Use the arrows to visit adjacent keys. The trash button removes the current key. Undo restores the last key edit.</p>
+  <p><strong>Linear</strong> changes at a steady rate. <strong>Smooth</strong> eases in and out. <strong>Hold</strong> jumps on the next key. The first and last values extend to the clip edges. Turn off <strong>Use keys</strong> for static settings. Each motion keeps its own keys. The bake uses the selected motion’s enabled keys and stores the simulated result in blend shapes. Match both poses and blend values at the ends for a looping bake.</p>
+  <p>Generated regions are linked automatically. For a hand-painted region, use <strong>Physics → Switch as</strong> to choose a body part without painting or changing any sliders. Select <strong>Unlinked</strong> to exclude that region. <strong>Mixed</strong> means the linked regions do not share one blend percentage. Dragging sets a new common blend.</p>
+  <p>Open <strong>Physics</strong> on an empty region. Leave <strong>Auto-paint</strong> on and choose a body preset. SoftLab starts with skin weights on both sides. An <strong>Estimated</strong> result uses the unposed shape to narrow shared bone weights. Select <strong>Refine</strong> for Paint, Erase and Smooth. Press <kbd>Ctrl+Z</kbd> to undo a fill just like a stroke.</p>
+  <p>Changing body presets replaces an untouched automatic fill. Hand-edited and restored paint is protected. To replace it, choose <strong>From bones</strong>, check the source and target, then confirm. You can pick an individual bone when names are unfamiliar. Choose <strong>All skinned meshes</strong> to include clothing. Solo mesh limits the operation to the isolated mesh.</p>
+  <h3>Test motion</h3>
+  <p>Choose Test or open Physics and drag the selected region to pull it. Press Nudge to move just this region, or choose an animation from the motion menu. Test sway works on rigs without animation. Turn physics off to compare with the original pose.</p>
+  <p>Choose <strong>Exaggerated (promo)</strong> in the preset list for the seven responses used in the video. Compare a region with its <strong>Body parts</strong> preset during playback. For separate chest motion, use <strong>Promo · Pectorals</strong> and <strong>Promo · Chest · soft</strong> on two regions and refine any overlap.</p>
+  <p>Turn off <strong>Auto-paint</strong> to change settings only. <strong>Revert</strong> restores the previous five settings. <strong>Save preset</strong> stores the five sliders for use on other characters. Paint, brush settings and symmetry stay with this region. Choose <strong>My presets</strong> to apply, rename, delete, import or export custom presets.</p>
+  <p>Stiffness pulls the surface back to the animated shape. Damping slows the rebound. Cohesion keeps nearby vertices moving together. Max travel limits motion relative to the scaled model.</p>
+  <h3>Playback speed and detail</h3>
+  <p>Auto adjusts detail during motion. Choose Fast for a lighter preview or Full to keep every triangle. Pause to see the full mesh. All modes use the same painted vertices and 120 Hz physics. The triangle count shows the current display mesh. Hover over FPS during playback for CPU timings.</p>
+  <p>WebGL 2 uses your graphics hardware when available. If the editor shows Software, check that hardware acceleration is enabled in your browser.</p>
+  <h3>Save your work</h3>
+  <p>After Send Selected Character, SoftLab syncs paint and region settings to the original Blender rig. Wait for “Regions synced”, then save your .blend in Blender. Send the character again to recover your setup, even with a different action. Use Sync now to retry. If a painted mesh is missing or its topology changed, the previous setup stays protected.</p>
+  <p>Save setup downloads every region’s name, weights, switch and settings as one JSON file. Older single-region setups open as Region 1. To resume, import the same GLB and choose Load setup. The original GLB is unchanged.</p>
+  <h3>Return a bake to Blender</h3>
+  <p>If Blender opened this character, choose Bake GLB → Blender → Bake for Blender. In Blender’s Object Mode, open the SoftLab panel. For a character sent from your scene, choose Apply to Original to add physics keys to its meshes. Import as New Copy brings in the whole GLB and is available for both workflows. Download GLB keeps a permanent file. Choosing a new file directly in this tab gives you the regular GLB download workflow.</p>
+  <p>To keep multiple bakes on one rig, send it with Motion set to Actions. In this dialog, select each clip and bake it in turn. In Blender, choose each result in Returned clips, click Apply to Original, then save the .blend. Use Saved bakes or the Action Editor to switch. Reapplying replaces only the selected clip. Keep SoftLab enabled for automatic switching.</p>
+  <h3>Export to Blender or Godot</h3>
+  <p>Choose Bake GLB and select a motion and sample rate. Bake &amp; export saves a new GLB. Play the clip ending in _Baked to see the simulated regions as shape keys or blend shapes. Auto keeps short bakes exact and compresses longer ones. Compressed uses reusable shapes with animated weights at the selected rate. Try Compressed · High detail for fast or complex motion. Exact saves one shape per sample and requires more memory. The original clips and rig remain available.</p>
+  <p>Compression is approximate. The reported RMS error estimates how much of the simulated displacement was lost on the worst affected mesh, in local coordinates. If needed, increase detail or use Exact for a shorter clip.</p>
+  <p>Seamless loop warms up repeating clips before recording. Settle and Nudge run for two seconds from rest. The export replays motion at normal speed with all enabled regions. It excludes manual drags. Save the setup too if you plan to adjust the physics later.</p>
+  <div class="keys"><span><kbd>B</kbd> Paint</span><span><kbd>E</kbd> Erase</span><span><kbd>S</kbd> Smooth</span><span><kbd>X</kbd> Symmetry</span><span><kbd>T</kbd> Test</span><span><kbd>N</kbd> Nudge</span><span><kbd>F</kbd> Frame model</span><span><kbd>R</kbd> Restart</span><span><kbd>Ctrl Z</kbd> Undo</span><span><kbd>Ctrl Y</kbd> Redo</span></div>
+  <p class="note">Drag empty space or right-drag to orbit. Pan with Shift and drag or with two fingers. Pinch or scroll to zoom. The surface solver adds secondary motion and has no body collision detection.</p>
+</dialog>
+<div id="dropOverlay" hidden><strong>Drop a GLB to open it</strong></div>

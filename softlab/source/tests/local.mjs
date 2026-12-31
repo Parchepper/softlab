@@ -1,0 +1,53 @@
+// Optional extension integration test. Exercise the same JS transport, WASM
+// and GLB encoder as the editor, without opening an operating-system browser.
+import assert from 'node:assert/strict';
+import { readFileSync as read } from 'node:fs';
+import { localClient } from '../web/blender.js';
+import { Rig } from '../web/rig.js';
+import { Regions } from '../web/regions.js';
+import { PresetLibrary, bodyPresets } from '../web/presets.js';
+import { bakeGLB } from '../web/bake.js';
+
+const { origin, key } = JSON.parse(read(0, 'utf8'));
+const transport = (path, opts) =>
+  fetch(origin + path, { ...opts, headers: { ...opts.headers, Origin: origin } });
+const client = localClient(key, transport);
+await assert.rejects(localClient('wrong-session', transport).source(), /Open this editor/);
+const info = await client.info(),
+  bytes = await client.source();
+assert.equal(info.size, bytes.byteLength);
+assert.equal(info.name, 'Mica.glb');
+assert.equal(info.layout, 'blender');
+await assert.rejects(localClient('wrong-session', transport).saveView('classic'), /Open the editor/);
+await assert.rejects(client.saveView('invalid'), /Unknown layout/);
+for (const layout of ['classic', 'blender', 'classic']) {
+  await client.saveView(layout);
+  assert.equal((await client.info()).layout, layout);
+}
+assert.equal(info.presets, true);
+const wrong = localClient('wrong-session', transport);
+await assert.rejects(wrong.presets(), /Open this editor/);
+await assert.rejects(wrong.savePresets({}), /Open the editor/);
+const library = new PresetLibrary({ link: client });
+await library.load();
+assert.equal(library.items.length, 0);
+const entry = { name: 'Waist – Walk', settings: { ...bodyPresets[6].settings, rigGravity: .2875, rigTravel: 3.115, rigStiffness: 29.23 } };
+await library.commit([entry]);
+const doc = await client.presets();
+assert.deepEqual(doc.presets, [entry]);
+assert.equal(doc.revision, 1);
+await assert.rejects(client.savePresets(doc), /another tab/);
+for (const extra of [{ rigTravel: -1 }, { rigGravity: .3301 }, { rigGravity: false }, { brushSize: 10 }]) {
+  await assert.rejects(client.savePresets({ ...doc, revision: 2,
+    presets: [{ ...entry, settings: { ...entry.settings, ...extra } }] }), /Invalid physics presets/);
+}
+assert.deepEqual(await client.presets(), doc);
+console.log('PASS  Shared preset storage, rejected stale writes and invalid values');
+const wasm = new WebAssembly.Module(read(new URL('../../app/character.wasm', import.meta.url)));
+const rig = await Rig.load(bytes, info.name, wasm);
+new Regions(rig);
+rig.partWeights('mesh:2', 'replace');
+const baked = await bakeGLB(rig, { motion: 'clip-1', fps: 30, loop: true });
+const reply = await client.send(baked.blob, 30, baked.plan.closed);
+assert.equal(reply.clip, 'Hop_Baked');
+await assert.rejects(client.send(new Blob([bytes]), 30, true), /self-contained/);

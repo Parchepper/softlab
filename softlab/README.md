@@ -1,0 +1,223 @@
+# SoftLab 1.17 for Blender
+
+Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
+
+## Install
+
+1. Keep the ZIP intact. In Blender 5.3, open **Edit → Preferences → Get Extensions**.
+2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
+3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
+
+## Switch editor layouts
+
+SoftLab opens in **Blender view** the first time. Find the brush tools on the left, region and physics settings on the right, and playback controls below the viewport. Click **X**, **Y** or **Z** to look along an axis. Click the same axis again to see the opposite side. The grid button shows or hides the floor.
+
+Choose **Classic view** in the import window or the top bar to restore the previous layout. Select **Blender view** to switch back. You can switch during playback without losing your paint, brush settings or undo history. SoftLab remembers the layout in your local add-on preferences, separately from the character and the Blender file.
+
+## Send a character from your scene
+
+1. In **Object Mode**, select the armature or one of its skinned meshes. In **Pose Mode**, use the active rig. The sidebar shows which rig will be sent. If you have several characters selected, make the one you want active.
+2. Leave **Motion** on **Actions** for separate assigned and stashed clips. For blended NLA tracks or a performance driven by constraints, choose **Timeline**. That samples the scene's **Start** through **End** frames into a single clip starting at zero. Shorten the range first for a quick test.
+3. Click **Send Selected Character**. Blender prepares a temporary GLB and opens the Character Editor. You can use an unsaved scene. Large characters may take a few seconds to prepare.
+
+SoftLab includes visible meshes connected by an Armature modifier or parent hierarchy, including attached clothing and accessories. Hide any variants you want to omit in the current view layer. Keep at least one skinned mesh visible. The export uses Blender's bundled glTF 2.0 exporter with skins, shape keys and compatible materials. For a custom control rig, choose **Apply to Original** after baking. That keeps the character’s Blender-specific controls, constraints and drivers in the scene.
+
+The editor works on a snapshot. After changing the rig or its animation in Blender, send the character again. **Reopen** loads the existing snapshot and most recently synced regions.
+
+## Keep paint with your Blender character
+
+1. Click **Send Selected Character**. Paint or tune one or more regions. SoftLab syncs changes to the original armature object as you work. You can leave the rig unselected while painting.
+2. Wait for **Regions synced · Save .blend** in the browser. Use **Sync now** to send an edit immediately or retry after an interruption. In Blender, save your project with **Ctrl+S** or **File → Save**. You can save the regions before baking.
+3. Open the saved project later, select the character and use **Send Selected Character** again. **Regions restored** confirms that your paint and settings loaded.
+
+Each character keeps its own region names, order, colours, full-precision weights, brush settings, physics values, active region, individual enable switches and **All physics** switch. Choose the animation you want each time. History, camera view, motion selection and bake options are local to the editor. SoftLab never saves the .blend file for you.
+
+The setup uses original Blender vertex indices within each material section. You can rename the rig or meshes, choose another action, change timeline ranges, and reapply a bake. Keep the painted meshes visible and their topology and material boundaries intact. If a painted mesh cannot be matched, SoftLab protects the existing setup and reports the problem. Restore the missing mesh and resend. To start over after a topology change, end the session, select the rig, and click the trash icon beside **Regions on character**. Confirm **Clear Regions**. Applied shape keys remain.
+
+For older setups, use **Load setup** on a matching source sent from the scene. After the regions sync, save your .blend once. If your old JSON only matches a separately exported GLB, keep that original GLB and JSON together. A baked GLB alone cannot recover editable region settings.
+
+## Auto-paint from bone weights
+
+1. Start with an empty region or choose **Add region**. Open **Physics** and leave **Auto-paint** on. Pick a body part in **Physics preset**. For example, choose **Thighs** to start with the combined left and right thigh weights.
+2. Check the overlay. **Bone weights** means a direct match. **Estimated** means the area shares bones with a larger surface. Hover over the vertex count to see the matching bones and meshes. You can compare presets while the automatic paint is untouched.
+3. Click **Refine** to pause playback and switch to the brush. Use **B** for Paint, **E** for Erase, **S** for Smooth and **X** for optional mirrored strokes. **Ctrl+Z** undoes one stroke or one fill. **Revert** restores the previous physics sliders. Add another region for each area that needs separate settings.
+
+Changing presets keeps hand edits, manually selected parts and paint restored from Blender or a setup file. To explicitly replace existing weights, choose **From bones…**, check the proposed vertex count and press **Replace paint**. You can also choose an individual bone if SoftLab cannot match a name. If you want a one-sided start, pick the left or right bone here. Turn off **Auto-paint** to try built-in settings alone. Custom presets always change just the five physics values.
+
+**Body meshes (auto)** uses mesh and material names to prefer the body. Use **All skinned meshes** to include weighted clothing or choose one mesh to limit the fill. A single-mesh operation preserves the rest of the region. **Solo mesh** locks the target to the isolated mesh. If clothing hides the paint, isolate the body in **Selection → Select by part** to reach it.
+
+The fill uses the skin influences available in the imported GLB, up to four per vertex. The original skin weights and bones stay unchanged. On a rig without separate chest, face or glute bones, SoftLab can use the rest pose to narrow spine, head or hip weights. These estimates work best with humanoid proportions and named left and right bones. If no usable weights match, the preset changes physics only. Select a source under **From bones…** or paint by hand.
+
+## Reuse physics settings on other characters
+
+1. Select a painted region, open **Physics** and choose a **Physics preset**. Try **Nudge** or play your animation to compare responses. You can change presets during playback. **Revert** brings back the five values from before the last preset change for that region. **Reset** returns to the SoftLab defaults.
+2. Adjust the sliders to suit your character and choose **Save preset**. Give it a name, such as *Walk – relaxed*. Reusing an existing custom name asks before replacing it.
+3. Send another character or open a different GLB. Select or paint a region, open **Physics** and choose your saved name under **My presets** in the dropdown. The new region keeps its own paint, symmetry, brush controls and enable switch.
+
+The 11 original options under **Body parts** are **Cheeks**, **Shoulders**, **Upper arms**, **Pectorals**, **Chest · gentle**, **Chest · soft**, **Abdomen**, **Waist**, **Glutes**, **Thighs** and **Calves**. They adjust stiffness, damping, surface cohesion, gravity and max travel. Painted weights and mesh density also affect the result. Try reducing Max travel to limit motion or increasing Damping to settle it sooner.
+
+**My presets** lets you apply, rename and delete saved entries. Editing a preset later leaves previously applied values and existing bakes unchanged. When a scene character is connected, applying a preset syncs the values to that region. Save your .blend to keep those changes and rebake clips when you want to update their motion.
+
+The add-on stores custom presets in your local Blender profile, shared by both scene and file workflows. The standalone HTML uses browser storage when available. Use **My presets → Export all** to back up custom presets before changing profiles or browser files. Use **My presets → Import** to merge that JSON file elsewhere. Matching names with different settings get a numbered copy. Identical entries are skipped. The preset file contains only names and physics settings. Use **Save setup** separately to back up painted regions for a specific GLB.
+
+### Blend physics during playback
+
+1. In **Regions**, choose **Create exaggerated regions** for a fresh character or use your existing linked regions.
+2. Start the animation. Drag **Preset blend** below the **Regular** and **Exaggerated** buttons. At **0%** each region uses its regular settings. At **100%** it uses its exaggerated settings. **50%** puts each of the five physics values halfway between that body part’s two presets. Use the arrow keys for 1% adjustments. The buttons jump to either end.
+3. Compare the result with **All physics** off. Choose **Undo switch** to restore the settings from before the last drag, including custom adjustments. Use **Revert** for the selected region alone.
+
+The blend changes the five physics sliders on all linked regions. It preserves brush settings, stroke history, painted weights and playback position. Muted regions get the new settings and stay muted. **Mixed** means the linked regions do not share one blend value. Adjusting the blend replaces any custom physics values on linked regions. Hover over the linked count to see which regions are excluded.
+
+**Physics → Switch as** links the active region to one of seven pairs without changing its current paint or sliders. Choose **Unlinked** to keep it out of the switch. SoftLab recognizes generated regions by their original body part, even after renaming. For older manual regions it can also recognize matching built-in settings or an exact body-part name. Check the link before switching if you used a preset as a starting point for another part. Choosing an individual paired body preset on a manual region also sets its link.
+
+Without keys, the slider sets one blend for the entire animation. Your saved setup and Blender character keep that static response and the region links.
+
+### Animate the preset blend
+
+1. Choose an animation or **Test sway**. Click **Restart** to start at zero. Set **Preset blend** to the starting amount and click **Add key**. This pauses playback and turns on **Use keys**. If you see **Mixed**, choose a common blend first.
+2. Drag the playhead across the graph or type a time in seconds and press Enter. Times snap to the nearest 1/120 second. Move the blend slider and release it to insert a key. Moving the slider during playback pauses at that point. The **Regular** and **Exaggerated** buttons set keys at 0% and 100%.
+3. Click a diamond or use the previous and next buttons to visit a key. Moving the slider there updates the existing key. The trash button removes it. **Clear** removes the selected animation’s keys. The undo arrow restores the last key edit, separately from paint undo.
+4. Choose **Linear** for a steady rate, **Smooth** to ease in and out or **Hold** for a step at the next key. Each curve holds its first and last values outside the keyed interval. Try 20% at 0 s, 95% at 1 s and 20% at 2 s with Smooth. Scrubbing resets the simulation to the selected pose. Restart and play to see the full motion with momentum.
+5. In **Bake GLB**, check the motion and the key count. Exact and compressed bakes both evaluate the blend at 120 physics steps per second before sampling at the export rate. The result is animated shape keys in Blender or blend shapes in Godot. Loop warm-up needs matching start and end poses and blend values. Bake again after editing a curve.
+
+**Use keys** applies the curve to all linked regions for preview and bake. Turn it off to compare or edit the shared static settings without deleting keys. Unlink a region to give it independent physics. Paint stays editable either way.
+
+Curves belong to the character and motion name. Renaming a clip creates a different match. Save the setup JSON, or wait for **Regions synced** and save the .blend, to keep the editable curves. The exported GLB carries the resulting movement. **Rest pose** and **Nudge** use static settings.
+
+### Exaggerated motion from the promo
+
+In **Regions**, click **Create exaggerated regions**. SoftLab uses the character’s skin weights to create up to seven individually named, coloured regions. The button paints even when **Auto-paint** is off. Leave **Solo mesh** off to cover the whole character. If a body part has no matching weights, SoftLab skips it and you can use **From bones** to paint a new region manually.
+
+Select a region to check its sliders in **Physics** or click **Refine** to paint, erase or smooth it. Left and right share one region per body part. Pectorals and soft chest have separate masks. **Undo** below the button restores the previous setup until you edit a region.
+
+The button keeps your existing regions. Click it again to add missing parts without duplicating generated regions, even after renaming, editing or reloading them. Delete a generated region first if you want to recreate it from scratch. If the new matches would take you over the 16-region limit, the setup stays unchanged.
+
+For one region at a time, open **Physics → Physics preset** and look under **Exaggerated (promo)**. The seven **Promo** options use the exact slider values from the video. Choose the matching entry under **Body parts** to compare the original response. **Revert** returns to the previous slider values.
+
+| Region | Stiffness | Damping | Surface cohesion | Gravity | Max travel |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Upper arms | 14% | 15% | 51% | 0.20 g | 3.5% |
+| Pectorals | 19% | 17% | 62% | 0.20 g | 2.5% |
+| Chest · soft | 12% | 13% | 62% | 0.25 g | 2.5% |
+| Abdomen | 16% | 17% | 51% | 0.25 g | 3% |
+| Glutes | 14% | 16% | 54% | 0.30 g | 3% |
+| Thighs | 12% | 14% | 47% | 0.30 g | 4% |
+| Calves | 22% | 21% | 55% | 0.15 g | 2.5% |
+
+**Auto-paint** uses your rig’s weights for the chosen area. The video used masks refined for the dancer. To try the same approach, apply **Promo · Pectorals** and **Promo · Chest · soft** to separate regions. On a rig with shared chest bones, click **Refine** to taper the overlap and preview a landing. Increase **Damping** to settle the motion faster or lower **Max travel** to limit the displacement.
+
+The built-ins are available immediately in both layouts. If you imported the promo pack earlier, those copies remain editable under **My presets**. The picker marks matching custom names **(saved)**. Saved copies apply the sliders only.
+
+## Mirror brush strokes
+
+1. Select a region and open **Selection → Brush**. Enable **X Symmetry** or press **X** with Paint, Erase or Smooth active. The switch is available in both layouts and starts off for new regions and older setups.
+2. Brush either side. A second, dashed outline previews the matching position on the other side. Both sides use the same weight or strength and falloff. Where the two brush areas overlap, each vertex receives the stronger influence once.
+3. Press **Ctrl+Z** to undo both sides of the stroke together. Press **X** again for one-sided edits. Toggling symmetry leaves earlier strokes untouched. The option is saved per region in Blender and in the setup JSON.
+
+SoftLab pairs nearby matching vertices across the left and right sides of the unposed character along X. You can orbit the view or pause an animation and paint in that pose. Symmetry works best on matching geometry. Unmatched details, such as a one-sided hairstyle, receive only direct strokes. **Solo mesh** protects hidden pieces. Turn it off to mirror between separate parts such as a pair of gloves. The switch affects brush strokes only. Test, bone and mesh selection, and **Smooth region** work as before.
+
+## Adjust the brush edge
+
+In **Selection → Brush**, use **Falloff** with Paint, Erase or Smooth. **Brush radius** sets the overall size. **Falloff** sets how much of that radius fades towards the edge. The small circle beside the slider previews the fade. The inner dashed circle on the model marks the full-strength area when there is room to show it.
+
+| Falloff | Result |
+| --- | --- |
+| 0% | A hard edge for precise boundaries |
+| 40% | The original SoftLab brush, with full strength across the inner 60% of the radius |
+| 80% | A broad, soft transition with a small full-strength centre |
+| 100% | A smooth fade from the centre to the outer edge |
+
+Each region remembers its own value in the Blender project and setup JSON. Older projects start at 40%. The slider affects future strokes. Paint keeps the higher weight where strokes overlap.
+
+## Smooth part of a painted region
+
+1. Select the region you want to touch up. Choose **Selection → Brush → Smooth** or press **S**. A purple circle marks the brush.
+2. Centre the brush on a rough edge. Try **50% Smooth strength** and **80% Falloff**. Click for a single pass or drag along the edge. Repeat for more blending. Lower the strength for finer adjustments.
+3. Press **Ctrl+Z** to undo a whole stroke. Use **B** to return to Paint or **E** for Erase.
+
+Smooth blends neighbouring weights under the brush and, with X Symmetry enabled, on the matching patch. It can soften both sides of a boundary. Other regions stay unchanged. **Smooth region** under **Select by part** still applies one pass to the entire active region.
+
+Each region remembers Smooth strength separately from Paint weight. Wait for **Regions synced** and save your .blend. Existing action bakes keep their recorded motion until you rebake them.
+
+## Open an existing GLB
+
+Use **Open GLB in SoftLab** in the same sidebar or **File → Import → SoftLab · Open in Browser (.glb)**. Choose a self-contained GLB. This works without selecting or importing anything into your Blender scene. A GLB opened from disk has no link to the original Blender vertices, so it offers **Import as New Copy** only.
+
+## First bake
+
+1. Look for **Blender connected** under the model name in the browser. If automatic launch fails, click **Copy Link** in the sidebar and paste it into a local browser.
+2. Choose a body preset in **Physics** and click **Refine**, or start with a brush, mesh or bone in **Selection**. Use **Physics** to tune the response. Use **Add region** for another mask with independent settings. Mute regions to exclude them. The editor supports up to 16 regions and blends overlaps.
+3. Choose a motion at the bottom of the viewport. Play it or press **Space** to preview. Use **Test** to pull the surface, or **Nudge** to apply a push. If the GLB has no animation, choose **Test sway**.
+4. For a scene character, wait for **Regions synced** and save your .blend. For a file opened from disk, use **Save setup** for an editable .softlab.json backup. Reopen the same GLB and choose **Load setup**. To keep a portable backup of a scene character, also choose **Save Source GLB**. Manual JSON imports require the matching GLB.
+5. Click **Bake GLB**. Choose **Blender**, your motion and a sample rate. Start with **30 fps** and **Auto**. For fast movements, try **Compressed · High detail**. Enable **Seamless loop** for a repeating clip if available. Click **Bake for Blender**. Use **Download GLB** afterward to save a permanent copy, or choose the **GLB file** destination for a download only.
+6. Return to Blender in **Object Mode**, open **N → SoftLab** and check the clip and rig names. Choose **Apply to Original** or **Import as New Copy**. Play the animation and save your Blender project.
+
+## Bake several actions on one rig
+
+1. Select the armature or a skinned mesh. Set **Motion → Actions**, then **Send Selected Character**. The browser lists the assigned and stashed clips. If a clip is missing, assign it to the armature or stash it in the Action Editor and send again.
+2. In **Bake GLB**, choose **Blender**, select a clip and click **Bake for Blender**. Choose the next motion in the same dialog and repeat. Each distinct clip gets a separate result. You can also send the rig again in a later session and add more actions.
+3. Back in Blender’s Object Mode, select each clip under **Returned clips** and click **Apply to Original**. A check mark means that clip was applied. Save the .blend before closing. Applying a stashed action keeps your current armature action active.
+4. Use the armature’s Action Editor or click a name under **Saved bakes**. SoftLab plays the physics linked to the active action and slot. Choosing an unbaked action or clearing the action turns off linked physics. Renaming the action keeps its link. Choose **Mute Physics** to compare with the original motion.
+
+Keep SoftLab enabled for automatic switching. Once applied, the browser can close. All rig actions share the character’s current paint setup, and each action keeps its own baked deformation. A new bake for the same action replaces that action’s previous physics, including any meshes removed from its selection. Other actions, shape key animation and facial drivers stay in place. To keep alternate versions for one motion, duplicate its rig action first and bake the duplicate.
+
+**Upgrading a previous project**. For a physics track created with SoftLab 1.4 or 1.5, select its original action on the armature and click **Link Earlier Bake** once. This attaches the existing physics without simulating it again. Unlinked earlier bakes stay available separately when you add a new action.
+
+**Timeline and test motions**. Timeline captures one scene performance, including blended NLA strips. That bake and the test motions are separate manual choices under **Saved bakes**. Choose **Follow Active Action** or change the rig action to resume automatic switching. For separate action bakes, use **Actions**. The switch follows the assigned rig action and slot. It does not crossfade the physics of overlapping NLA strips.
+
+## Apply to Original
+
+Start with **Send Selected Character** in this version of SoftLab. Keep the same Blender scene open until you apply the bake. You can change your selection. SoftLab remembers the original armature and meshes, including how Blender split their vertices at seams and material boundaries.
+
+- **Apply to Original** creates relative shape keys on the affected meshes and a separate **SoftLab** track named for the clip on each mesh’s shape key data in the Nonlinear Animation (NLA) editor. The original material assignments, rig, modifiers, existing shape keys and actions stay in place. The track uses standard Blender animation and works after saving and reopening the project.
+- Play the source action you chose for the bake. **Actions** aligns the keys to the start of that action, including a stashed action. **Timeline** aligns the keys to the start of the exported frame range. A 30 fps bake in a 24 fps scene uses fractional frames to preserve the motion’s duration. The original scene FPS, playhead and playback range stay unchanged.
+- For comparison, select the rig or a skinned mesh and click **Mute Physics** or **Enable Physics** in the SoftLab sidebar. The toggle applies to SoftLab’s keys on the selected rig in the current view layer. If the mesh displays only one shape, turn off Blender’s **Show Only Shape Key** pin.
+- Reapplying replaces only the keys and track for that same clip. A hand-made key with a similar name is kept. To keep both results, save a version of your project first or choose **Import as New Copy**. Undo is available immediately after applying. Sending the character again leaves managed physics keys out of the new snapshot.
+- Changing the base geometry, replacing a mesh, changing scene FPS or reopening the project breaks the mapping. Send the character again after making changes. Linked data, shared mesh data and absolute shape keys need a separate copy or an editable single-user mesh with relative keys.
+- Only the simulated shapes and their weights are transferred. Use **Import as New Copy** to bring back the entire animation, including the extra root motion from **Test sway**.
+
+## Import as New Copy
+
+This option imports the full baked GLB as new scene objects, including its skeleton, materials and animation. Hide overlapping characters to inspect the result. Play the action ending in `_Baked`. When switching actions manually, keep the action on the armature and the shape key action in sync.
+
+**Match FPS and range for copy** is off by default. Enable it before importing a copy to set the scene FPS to the chosen bake rate, preview the clip from frame 0 and exclude a repeated loop endpoint. This changes the FPS for the entire scene and only applies when importing a copy.
+
+## Longer animations at 30 fps
+
+**Sample rate** controls when SoftLab records the motion. **Blend shapes** controls how those samples are stored. The solver runs at 120 Hz for all modes.
+
+| Blend shapes | When to use it |
+| --- | --- |
+| Auto | Uses Exact for up to 90 shapes when the mesh fits. Switches to Compressed for longer or denser recordings. |
+| Compressed | Keeps the chosen sample rate while reusing up to 48 new shapes per mesh. A good first pass for long clips and game assets. |
+| Compressed · High detail | Uses up to 96 new shapes per mesh. Try it on fast dance moves or when several regions move independently. |
+| Exact | Stores a shape for each distinct sample. Useful for short shots. Subject to the original memory limits. |
+
+Compression uses principal component analysis (PCA) on the motion of painted vertices. The export contains ordinary glTF blend shapes with animated weights between zero and one. The clip keeps its original duration, including any final fraction of a frame. After baking, the dialog shows the number of new shapes and an estimated relative RMS error for the mesh with the largest error. The percentage measures the simulated displacement in local coordinates. A lower value indicates a closer fit.
+
+Keep **Actions** selected in Blender to include the complete assigned animation. **Timeline** samples only the scene Start through End range. For a long action, check that the range reaches the last pose if you use Timeline. **Match FPS and range for copy** makes it easy to play the whole imported clip.
+
+SoftLab keeps the full mesh resolution. Larger recordings may need a second simulation pass to stay within the memory budget. The number of shapes may drop on very dense characters. If the bake is larger than desired, use Compressed, reduce the number of affected meshes, or send a shorter frame range. Always start a new bake with the source character to avoid layering additional shapes on a previous bake.
+
+## What the bake contains
+
+The editor reruns all enabled regions at 120 physics steps per second on the original mesh. Preview speed, frame rate, quality and manual mouse drags do not determine the stored frames. Settle and Nudge are available as two-second motions. The GLB keeps the source skeleton and clips. It adds one clip using new shape keys that start with `SoftLab_`. Godot reads them as blend shapes. The result plays without SoftLab. New forces during gameplay require a live solver.
+
+Use one binary buffer with embedded textures, triangle meshes and at most four bone influences per vertex. The editor accepts GLBs up to 180 MiB, one million vertices and two million triangles. The maximum clip length is one hour. Output size and weight-track limits can be reached sooner, especially with many affected meshes. See `source/README.md` for the limits.
+
+## Local sessions and troubleshooting
+
+- SoftLab uses a helper bound to **127.0.0.1** on a temporary port. Blender lists network and file permissions for this purpose. The helper stages one returned GLB per clip in a temporary directory. Large characters with many clips need enough free disk space for these files. No model is uploaded to a website.
+- Keep Blender open during editing. Keep the session link private. Use one editor tab per session. Wait for the sync confirmation before closing the tab. For GLBs opened from disk, choose **Save setup** before refreshing.
+- To start a new session, send a character or open another GLB in Blender. Opening a replacement using the browser’s **Import GLB** control switches to the file download workflow. The connection only applies to the GLB Blender opened.
+- A new bake replaces the temporary result for that clip only. **End Session**, starting a new session, disabling the extension or closing Blender clears the temporary files. Download your GLB and save the setup first. Synced regions on the original rig, applied shape keys, imported objects and separately saved files remain. Save the Blender project to keep scene changes.
+- If the browser loses the connection, save a GLB from the bake dialog and use Blender’s regular glTF importer. If import is unavailable, enable the bundled glTF 2.0 importer in Blender. If preview is slow, choose **Fast**, keep WebGL 2 enabled and reduce the simulated area.
+- If **Send Selected Character** is disabled, switch to Object Mode and select the armature or its mesh. Check that the rig is in the current view layer and the mesh has vertex weights and a working Armature modifier. Exit NLA Tweak Mode before sending. For a rig that needs custom export settings, use the GLB file workflow.
+
+## Source and tests
+
+`__init__.py` defines the Blender panel and operators. `character.py` resolves the armature, filters the visible meshes and restores Blender state after export. `binding.py` records the per-vertex correspondence during the temporary export. `regions.py` matches mesh instances and stores compressed Float32 masks on the rig. `transfer.py` reads only the new morph data and maps it into Blender coordinates. `apply.py` writes the shape keys and tracks. `playback.py` follows armature actions and clears the previous clip’s weights on a switch. `session.py` manages the child process, snapshot and temporary bake. `bridge.py` serves the bundled `app/` files, the chosen GLB and the authenticated return route. Only Blender’s main thread uses the Blender API. The helper uses Python’s standard library.
+
+The editor source and C++ solver are in `source/`. To rebuild from source, use a separate development copy. Follow `source/README.md` to install build dependencies and run `npm run build` followed by `npm test` inside that folder. Copy the contents of `source/dist/` into `app/`. From `source/`, run `python tests/local.py` to verify selection, transfer, baking and cleanup with the included Mica sample. From the folder containing the manifest, run `blender --command extension build`. With the extension enabled in the default user repository, test both workflows in a clean background Blender process using `blender -b --python-exit-code 1 --python source/tests/scene.py`. With development dependencies installed in the source folder, run `blender -b --python-exit-code 1 --python source/tests/apply.py` to test region sync, stale tabs, multiple materials, hidden meshes, shape key preservation, repeat baking and muting. Run `blender -b --python-exit-code 1 --python source/tests/actions.py` to test multiple clips, same-frame switching, replacement, persistence, and export. The development dependencies are unnecessary for installation.
+
+The Blender extension code is distributed under GPL-3.0-or-later. See `LICENSE.txt`. Bundled dependencies, fonts and their notices are listed in `app/THIRD_PARTY.txt`.

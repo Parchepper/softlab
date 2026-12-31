@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en" data-layout="blender">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#232323">
+  <title>SoftLab · Character Editor</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 38'%3E%3Cpath d='M3 26 Q5 11 23 9L35 4 M5 33 L33 10 M11 35 Q29 33 34 16' fill='none' stroke='%235de4c7' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body class="editingRig">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 42 38" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="3.5" stroke-linecap="round">
+        <path d="M3 25C11 2 25 16 37 3"/><path d="M4 31C17 11 24 28 38 9"/><path d="M6 36C18 24 33 38 40 15"/>
+      </g></svg>
+      <h1>SoftLab</h1>
+    </div>
+    <span class="tagline">Character Editor</span>
+    <button id="switchView" type="button" class="layoutSwitch" data-switch-view hidden><i data-i="layout"></i><span>Classic view</span></button>
+    <div class="spacer"></div>
+    <div class="status" id="status" hidden><i></i><span id="state">Loading</span></div>
+    <span id="fps" hidden>— FPS</span>
+    <button class="plain" id="guide" hidden title="Quick guide (?)" aria-label="Quick guide"><i data-i="help"></i><span>Guide</span></button>
+    <button class="secondary" id="importGlb" hidden aria-label="Import GLB"><i data-i="upload"></i><span>Import GLB</span></button>
+    <button class="secondary" id="saveSetup" aria-label="Save setup" title="Save weights and physics settings" hidden><i data-i="download"></i><span>Save setup</span></button>
+    <button class="export" id="bakeGlb" aria-label="Bake GLB" title="Bake simulation and export GLB" hidden><i data-i="block"></i><span>Bake GLB</span></button>
+  </header>
+  <!-- CHARACTER_EDITOR -->
+  <noscript>Enable JavaScript and WebAssembly to use the SoftLab Character Editor.</noscript>
+</body>
+</html>

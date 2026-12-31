@@ -1,0 +1,233 @@
+# SoftLab editor · Engine 1.17
+
+SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
+
+This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`. To run this source independently, first follow the rebuild instructions to generate `dist/` and `SoftLab.html`. The standalone build omits the connection to Blender unless opened by the local helper.
+
+## Switch editor layouts
+
+The editor starts in **Blender view** with a left toolbar, a properties panel on the right and playback controls at the bottom. Click an axis in the viewport to align the camera. Click it again to flip sides. Use the grid button to toggle the floor.
+
+Select **Classic view** in the import window or the top bar for the previous interface. **Blender view** switches back. The two layouts share one editor and undo history. The standalone file remembers the last layout when the browser allows local storage. The extension saves it in SoftLab’s local preferences.
+
+## Run it
+
+Open `SoftLab.html` directly in a browser with WebAssembly and Canvas 2D enabled. This portable file embeds the compiled solver, scripts, styles, sample character and font. It does not need a network connection.
+
+To run the multi-file build, start a static web server from the extracted project folder.
+
+```sh
+python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
+```
+
+On Windows with the Python launcher, use `py -m http.server 8080 --bind 127.0.0.1 --directory dist`. Visit [localhost](http://127.0.0.1:8080/). Browsers commonly restrict local file fetches, so the multi-file version should be served over HTTP or HTTPS.
+
+## Performance on full characters
+
+The character editor uses WebGL 2 when available. The renderer label beneath the model name shows **WebGL 2** or **Software**, followed by the number of triangles being drawn.
+
+Choose playback quality next to the renderer label.
+
+| Mode | Behavior during motion |
+| --- | --- |
+| Auto | Uses the lighter view on large meshes over 500,000 triangles, on software rendering, or if the FPS falls below a playback-rate-adjusted threshold. Reselect Auto to reevaluate. |
+| Fast | Reduces viewport resolution where needed and uses a simplified triangle list when available. |
+| Full | Keeps all triangles during motion. Useful for examining small areas and complex materials. |
+
+Pausing after a camera move or animation restores the original mesh. The soft-body solver, bone weights and saved selections always use the imported vertices. Existing SoftLab 1.1 setup files remain compatible with their original GLBs. Simplification can make fine details or tiny painted regions less visible during playback. Choose Full when inspecting a particular feature. Importing a large mesh can take a little longer because the preview is built once at load time.
+
+If playback still feels slow, choose **Surface**, **Fast** and a 1× animation. Check that the renderer shows **WebGL 2**. If it shows **Software**, check the browser's graphics acceleration setting and restart the browser if you change it. Save your setup before refreshing. On a desktop, hover over the FPS reading after a second of playback to see CPU milliseconds spent animating, simulating and drawing. This excludes asynchronous GPU and compositor time. If animation and physics dominate, narrow the selection to areas that actually need secondary motion. The cost of the solver scales with the number of selected vertices and physics steps.
+
+### Measuring changes
+
+After installing the dependencies, generate the optional dense benchmark with Python 3 and run the Node benchmark from the project root.
+
+```sh
+python3 scripts/make_example.py --density 5 --out dense.glb
+npm run bench -- dense.glb
+```
+
+The generated animated fixture has 368,680 vertices, 720,960 triangles and 24,480 vertices in the belly selection. Each sample advances two 1/120-second physics steps in the Wave clip. The script reports median wall time after ten warm-up iterations. The software rows include rasterization. The WebGL rows end after normal calculation and vertex packing. They exclude browser interaction, GPU upload, shader execution and presentation. Use the browser FPS reading for actual playback. Provide a previous character.wasm as a second argument to compare the WASM kernels under the same loader.
+
+### How playback works
+
+The loader builds a meshoptimizer preview for eligible meshes with at least 65,000 triangles. It simplifies individual primitives with borders locked and keeps an index mapping to the original vertices. The reduction target is approximate. Unreducible meshes retain their original triangle list. On suitable large models, Fast packs just the referenced positions, normals and weights into one dynamic GPU buffer. The original solver continues to update all active vertices at its fixed timestep. Static texture coordinates, material data and indices stay on the GPU. The WebGL path generates a full-resolution visibility buffer in WASM on demand for pointer input, avoiding a GPU readback every frame. If the WebGL context becomes unavailable, the editor uses its WASM software renderer.
+
+## Auto-paint from bone weights
+
+1. Start with an empty region or choose **Add region**. Open **Physics** and leave **Auto-paint** on. Pick a body part in **Physics preset**. For example, choose **Thighs** to start with the combined left and right thigh weights.
+2. Check the overlay. **Bone weights** means a direct match. **Estimated** means the area shares bones with a larger surface. Hover over the vertex count to see the matching bones and meshes. You can compare presets while the automatic paint is untouched.
+3. Click **Refine** to pause playback and switch to the brush. Use **B** for Paint, **E** for Erase, **S** for Smooth and **X** for optional mirrored strokes. **Ctrl+Z** undoes one stroke or one fill. **Revert** restores the previous physics sliders. Add another region for each area that needs separate settings.
+
+Changing presets keeps hand edits, manually selected parts and paint restored from Blender or a setup file. To explicitly replace existing weights, choose **From bones…**, check the proposed vertex count and press **Replace paint**. You can also choose an individual bone if SoftLab cannot match a name. If you want a one-sided start, pick the left or right bone here. Turn off **Auto-paint** to try built-in settings alone. Custom presets always change just the five physics values.
+
+**Body meshes (auto)** uses mesh and material names to prefer the body. Use **All skinned meshes** to include weighted clothing or choose one mesh to limit the fill. A single-mesh operation preserves the rest of the region. **Solo mesh** locks the target to the isolated mesh. If clothing hides the paint, isolate the body in **Selection → Select by part** to reach it.
+
+The fill uses the skin influences available in the imported GLB, up to four per vertex. The original skin weights and bones stay unchanged. On a rig without separate chest, face or glute bones, SoftLab can use the rest pose to narrow spine, head or hip weights. These estimates work best with humanoid proportions and named left and right bones. If no usable weights match, the preset changes physics only. Select a source under **From bones…** or paint by hand.
+
+## Physics presets
+
+Open **Physics** and choose a body part from **Physics preset**. A built-in body preset can generate paint as described above. Each preset changes the five physics sliders for the active region and keeps its brush values, name, enable switch and other regions intact. **Revert** restores the previous values for that region in this session. Adjust a slider to fine-tune the response and click **Save preset** to save a reusable copy. Applying a preset copies its values. Later edits to a saved preset do not propagate to existing characters.
+
+The standalone file keeps named presets in browser storage when available. A browser may isolate downloaded HTML files by location. The add-on uses the Blender profile via the authenticated local helper. **My presets** offers rename, delete, **Export all** and **Import**. Use the JSON export to transfer up to 256 custom presets between profiles, computers and the two editors. If storage is unavailable and the editor shows **Session only**, export before closing that tab. Import validates all entries before merging, skips identical name and value pairs, and numbers conflicting names.
+
+The portable format is `softlab-physics-presets-v1`. Each entry contains a name of up to 48 characters and settings for `rigStiffness`, `rigDamping`, `rigCohesion`, `rigGravity` and `rigTravel` in slider units. The character setup format is unchanged.
+
+### Blend physics during playback
+
+1. In **Regions**, choose **Create exaggerated regions** for a fresh character or use your existing linked regions.
+2. Start the animation. Drag **Preset blend** below the **Regular** and **Exaggerated** buttons. At **0%** each region uses its regular settings. At **100%** it uses its exaggerated settings. **50%** puts each of the five physics values halfway between that body part’s two presets. Use the arrow keys for 1% adjustments. The buttons jump to either end.
+3. Compare the result with **All physics** off. Choose **Undo switch** to restore the settings from before the last drag, including custom adjustments. Use **Revert** for the selected region alone.
+
+The blend changes the five physics sliders on all linked regions. It preserves brush settings, stroke history, painted weights and playback position. Muted regions get the new settings and stay muted. **Mixed** means the linked regions do not share one blend value. Adjusting the blend replaces any custom physics values on linked regions. Hover over the linked count to see which regions are excluded.
+
+**Physics → Switch as** links the active region to one of seven pairs without changing its current paint or sliders. Choose **Unlinked** to keep it out of the switch. SoftLab recognizes generated regions by their original body part, even after renaming. For older manual regions it can also recognize matching built-in settings or an exact body-part name. Check the link before switching if you used a preset as a starting point for another part. Choosing an individual paired body preset on a manual region also sets its link.
+
+Without keys, the slider sets one blend for the entire animation. Your saved setup and Blender character keep that static response and the region links.
+
+### Animate the preset blend
+
+1. Choose an animation or **Test sway**. Click **Restart** to start at zero. Set **Preset blend** to the starting amount and click **Add key**. This pauses playback and turns on **Use keys**. If you see **Mixed**, choose a common blend first.
+2. Drag the playhead across the graph or type a time in seconds and press Enter. Times snap to the nearest 1/120 second. Move the blend slider and release it to insert a key. Moving the slider during playback pauses at that point. The **Regular** and **Exaggerated** buttons set keys at 0% and 100%.
+3. Click a diamond or use the previous and next buttons to visit a key. Moving the slider there updates the existing key. The trash button removes it. **Clear** removes the selected animation’s keys. The undo arrow restores the last key edit, separately from paint undo.
+4. Choose **Linear** for a steady rate, **Smooth** to ease in and out or **Hold** for a step at the next key. Each curve holds its first and last values outside the keyed interval. Try 20% at 0 s, 95% at 1 s and 20% at 2 s with Smooth. Scrubbing resets the simulation to the selected pose. Restart and play to see the full motion with momentum.
+5. In **Bake GLB**, check the motion and the key count. Exact and compressed bakes both evaluate the blend at 120 physics steps per second before sampling at the export rate. The result is animated shape keys in Blender or blend shapes in Godot. Loop warm-up needs matching start and end poses and blend values. Bake again after editing a curve.
+
+**Use keys** applies the curve to all linked regions for preview and bake. Turn it off to compare or edit the shared static settings without deleting keys. Unlink a region to give it independent physics. Paint stays editable either way.
+
+Curves belong to the character and motion name. Renaming a clip creates a different match. Save the setup JSON, or wait for **Regions synced** and save the .blend, to keep the editable curves. The exported GLB carries the resulting movement. **Rest pose** and **Nudge** use static settings.
+
+### Exaggerated motion from the promo
+
+In **Regions**, click **Create exaggerated regions**. SoftLab uses the character’s skin weights to create up to seven individually named, coloured regions. The button paints even when **Auto-paint** is off. Leave **Solo mesh** off to cover the whole character. If a body part has no matching weights, SoftLab skips it and you can use **From bones** to paint a new region manually.
+
+Select a region to check its sliders in **Physics** or click **Refine** to paint, erase or smooth it. Left and right share one region per body part. Pectorals and soft chest have separate masks. **Undo** below the button restores the previous setup until you edit a region.
+
+The button keeps your existing regions. Click it again to add missing parts without duplicating generated regions, even after renaming, editing or reloading them. Delete a generated region first if you want to recreate it from scratch. If the new matches would take you over the 16-region limit, the setup stays unchanged.
+
+For one region at a time, open **Physics → Physics preset** and look under **Exaggerated (promo)**. The seven **Promo** options use the exact slider values from the video. Choose the matching entry under **Body parts** to compare the original response. **Revert** returns to the previous slider values.
+
+| Region | Stiffness | Damping | Surface cohesion | Gravity | Max travel |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Upper arms | 14% | 15% | 51% | 0.20 g | 3.5% |
+| Pectorals | 19% | 17% | 62% | 0.20 g | 2.5% |
+| Chest · soft | 12% | 13% | 62% | 0.25 g | 2.5% |
+| Abdomen | 16% | 17% | 51% | 0.25 g | 3% |
+| Glutes | 14% | 16% | 54% | 0.30 g | 3% |
+| Thighs | 12% | 14% | 47% | 0.30 g | 4% |
+| Calves | 22% | 21% | 55% | 0.15 g | 2.5% |
+
+**Auto-paint** uses your rig’s weights for the chosen area. The video used masks refined for the dancer. To try the same approach, apply **Promo · Pectorals** and **Promo · Chest · soft** to separate regions. On a rig with shared chest bones, click **Refine** to taper the overlap and preview a landing. Increase **Damping** to settle the motion faster or lower **Max travel** to limit the displacement.
+
+The built-ins are available immediately in both layouts. If you imported the promo pack earlier, those copies remain editable under **My presets**. The picker marks matching custom names **(saved)**. Saved copies apply the sliders only.
+
+## Paint soft-body motion on your character
+
+In **Selection → Brush**, turn on **X Symmetry** or press **X** to mirror new Paint, Erase and Smooth strokes. The second dashed outline previews the paired location. Ctrl+Z undoes both sides at once. Each region stores the switch independently. It starts off, including for older files. Unmatched vertices still accept direct strokes. Turn off **Solo mesh** to include separate matching parts.
+
+The editor finds left and right pairs once per character when symmetry is first used. It uses neutral positions along the bind-space X axis with the hips or pelvis as the centre when available. Matching uses reciprocal nearest neighbours within each primitive or a compatible pair of separate left and right pieces. A posed or rotated view keeps the same vertex pairs. Uneven topology or asymmetrical accessories may yield partial matches. The solver applies the greater brush influence once where the two sides overlap.
+
+**Selection → Brush → Falloff** sets the fraction of the radius that fades to zero for Paint, Erase and Smooth. Use 0% for a hard edge, 40% for the original brush or 100% for a fade from the centre. Each region stores its own value. The dashed guide marks the start of the fade, and the small preview updates as you move the slider.
+
+Press **S** for **Smooth**. Click to blend weights once or drag over a boundary to soften it locally. The purple brush uses the same radius and falloff as Paint and Erase. Each region remembers its own **Smooth strength**. Repeated strokes build up the effect. One undo reverses one stroke. Use **Smooth region** for a single pass over the entire active region.
+
+1. Choose **Import GLB** or drop a binary glTF 2.0 file on the page. For a guided starting point choose **Try Mica, a rigged example**. The included robot starts with its belly selected. Your own GLB starts with an empty selection and playback paused.
+2. Choose a body preset in **Physics** and click **Refine** to edit the paint. You can also start in **Selection** and paint the visible surface or choose a mesh or bone under **Select by part**. **Select** replaces the active region. **Add** expands the same region. **Remove** subtracts influence. A mesh contributes full weight. A bone contributes its skin weights across all affected meshes. Alt-click a visible surface to find its mesh. Use **Solo mesh** to reach a layer under clothing.
+3. Choose **Physics** and adjust stiffness, damping, surface cohesion, gravity and max travel. Play an animation, drag the selected region or use **Nudge** to test it. A rig without animation can use **Test sway**.
+4. Click **Add region** for a fresh mask and its own settings. Up to 16 regions can run together. Click a region to edit it, the pencil to rename it or its switch to mute or restore its motion. Change regions during playback without rewinding. **All physics** switches the whole simulation on and off. **Reset** restores the five settings for the current region only.
+5. **Save setup** downloads all regions in one JSON. Reopen the same GLB and choose **Load setup** or drop the JSON into the character editor. Loading replaces the current regions. Single-mask setups from earlier versions open as Region 1. Earlier editors cannot open the new multi-region format.
+
+The Weights view shows the active region in a blue-to-region-color gradient. Other enabled regions have a dimmer tint. When several masks cover the same vertex the simulation blends all five settings in proportion to the weights and uses the greatest weight for falloff. For instance, 75% and 25% weights give a 3-to-1 blend with 75% overall influence. Erasing one leaves the other intact. The simulated count includes each affected vertex once. Mesh connectivity can carry secondary motion between adjacent regions.
+
+When opened through **Send Selected Character**, the editor syncs region edits to Blender after a short pause. **Sync now** sends pending edits immediately. Wait for **Regions synced**, then save your .blend. Blender matches the next export to the original mesh vertices. This keeps regions across animation changes. The manual JSON workflow remains tied to its original GLB.
+
+The editor reads the GLB locally. A setup stores the file identity, vertex count, full-precision masks, names, colors, enabled states, settings and playback choices. It contains no geometry or textures. Import the byte-identical GLB because an export can reorder vertices. Each region has its own weight undo and redo history within a shared memory budget. History lasts for the current editing session.
+
+| Character action | Input |
+| --- | --- |
+| Paint, erase, smooth, test, nudge | B, E, S, T, N |
+| Toggle X Symmetry for this region | X |
+| Undo, redo a weight edit | Ctrl or Cmd with Z, then Ctrl or Cmd with Y or Shift+Z for redo |
+| Orbit | Drag the background, or right-drag anywhere in the viewport |
+| Pan | Shift-drag, middle-drag or two fingers |
+| Zoom | Wheel, pinch or plus/minus |
+| Show the original framing | F |
+| Weights, surface, wire mesh | 1, 2, 3 |
+| Play/pause, single step, restart motion | Space, period, R |
+| Show the character guide | ? |
+
+### Physics controls
+
+Stiffness returns each weighted point to its animated position. Damping reduces oscillation. Surface cohesion encourages neighbors to move together. Gravity pulls the selection along negative Y. Max travel limits the offset as a percentage of the normalized character scale. Start with a small travel limit and a soft weight gradient near rigid joints. Each region has independent settings. Use **Save setup** to keep a separate copy of a variant.
+
+### Preparing a GLB
+
+Export the armature and bound mesh together as a binary GLB. Include the animation clips you want to test and embed PNG or JPEG textures. Leave Draco off. Four nonnegative skin weights per vertex give the most predictable result. Split clothing into separate objects or material primitives if you want to isolate it. A single connected mesh also works with the brush or bone selector.
+
+- The loader uses the default scene, primitive-level selection, the first four joint influences, animated node transforms and position morphs. Meshopt is supported. Static meshes can also be painted and moved with Test sway.
+- The preview shows material colors, vertex colors, basic texture and alpha cutout shading. It simplifies transparency and lighting. It skips advanced PBR maps. Per-map preview size is capped at 2,048 pixels on the longer side with a shared 16-megapixel budget.
+- Linked files, required Draco or KTX2 compression and GPU-instanced meshes are unsupported. Hard limits include 180 MiB of input, one million imported vertices, two million triangles and 4,096 mesh primitives. Split vertices count toward the limit. Memory and frame rate depend on geometry, selected area, screen size and hardware. A lower-detail game mesh usually gives a smoother preview.
+- The editor adds spring motion to the animated surface. It does not generate an internal volume mesh or solve collisions between clothing, skin or limbs. Use **Save setup** for editable SoftLab parameters and **Bake GLB** for a playable animation.
+
+### Character implementation
+
+Three.js reads glTF and evaluates animation tracks. The separate Emscripten module in `dist/character.wasm` performs linear blend skinning, connected brush selection, damping, spring integration, soft dragging, picking and rasterization. Coincident seams inside each primitive share a state when their original joint bindings match. The brush starts at the frontmost triangle and traverses connected vertices with a depth check. Each stroke adds weight up to the chosen brush intensity, with a feathered perimeter.
+
+For the original single-mask API, see `web/rig.js` and `web/editor.js`. Instantiate a fresh module instance per rig using `Rig.load(arrayBuffer, filename, compiledModule)`. The adapter allocates typed views after growing the WASM memory. Use `rig.changeMotion('clip-0')` for the first clip, if available. After writing a normalized Float32 mask to `rig.mask`, call `rig.updateWeights()`. Update the animation with `rig.poseAt(timeInSeconds)` and call `rig.e.ch_step(steps, stiffness, damping, gravity, cohesion, maxTravel)` with 1 to 24 fixed 1/120-second steps. The UI converts travel percent to normalized distance by multiplying by 0.032. Read packed XYZ triples from `rig.world` and triangle indices from `rig.indices`. The underlying target positions are in `rig.pose`. For zero-weight vertices the two arrays have identical positions. Avoid growing the memory after binding these views.
+
+For multiple regions, construct `new Regions(rig)` from `web/regions.js`. Call `rig.updateWeights()` after editing `rig.mask` or use `rig.partWeights()`. Use `regions.add()`, `regions.select(index)`, `regions.enable(index, enabled)` and `regions.setParameters({...regions.current.parameters, rigStiffness: 35})`. Advance the pose once, then call `rig.e.ch_advance(steps)` for the whole character. The active mask is available as `rig.mask` and the combined falloff in `rig.strength`. The solver computes vertex parameters when settings or masks change and reuses them at 120 Hz. It never runs a separate copy of the character per layer. Full-resolution linear memory grows by 32 bytes per imported vertex over the single-mask version. Each saved mask in the editor uses an additional four bytes per vertex in JavaScript memory.
+
+## Bake a GLB for Blender or Godot
+
+1. Import a character, paint or load the regions you want, and enable **All physics**. Mute any region you want to exclude. Save a setup alongside the original GLB if you plan to adjust the settings later.
+2. Click **Bake GLB**. Select a motion and a sample rate. Start with **30 fps** and **Auto**. Choose **Compressed · High detail** for complex motion. A rig without clips can use **Test sway**, **Settle from rest** or **Nudge from rest**. Settle and Nudge run for two seconds. Nudge applies the push to the current enabled region.
+3. Leave **Seamless loop** on for a repeating walk. The option is available for Test sway and clips whose start and end poses match, provided the blend also matches at both ends. It runs a warm-up, then reuses the first set of shape weights at the end. Turn this off for a single pass starting with zero displacement.
+4. Click **Bake & export**. The browser downloads a new file ending in `-Baked.glb`. If the automatic download is blocked, use **Download again**. Click **Done** to return to editing.
+
+The first clip in the new file has a name like `Walk_Baked`. It animates all enabled regions along with the original skeleton. The original clips, materials, textures and skin remain in the file. The source GLB stays unchanged. Baking runs locally at normal speed on the full mesh with 120 solver steps per second of motion. Preview quality and machine frame rate do not affect the sampling. A bake replays the chosen motion and excludes manual pulls. Playback in another application needs no SoftLab runtime. New forces, contacts or a different walk require another bake or a live simulation in the target application.
+
+### Play the result
+
+- **SoftLab sidebar in Blender**. Use **Send Selected Character** to start, then **Bake for Blender**. In Object Mode choose **Apply to Original** to add physics to the existing meshes. For multiple clips, use **Actions** when sending the rig. Apply each returned clip and save the project. With the add-on enabled, changing the assigned armature action activates its matching physics. **Import as New Copy** imports the entire GLB and also works with files opened from disk.
+- **Blender GLB import**. Choose your scene frame rate first. Import the GLB through File → Import → glTF 2.0. Scrub the baked action on the armature and the matching animated shape keys on the mesh. If switching actions manually, switch both together. The new keys start with `SoftLab_`. For a 1.10-second loop at 30 fps with keys from frame 0 through 33, set playback to **0–32**. Frame 33 repeats the start.
+- **Godot 4**. Copy the GLB into the project and open the imported scene. In its AnimationPlayer, play the clip ending in `_Baked`. For a repeated walk, enable linear looping for the clip in the advanced import settings and reimport. The secondary motion appears as blend shape tracks. The original clip is available for comparison.
+
+### File size and limits
+
+With **Auto**, up to 90 shapes are stored exactly if they fit. Longer clips switch to **Compressed**. The 120 Hz solver computes the original physical motion. Only vertices that affect the bake need to be skinned during intermediate steps. The export writes standard animated glTF morph targets and preserves the source animation. No glTF decoder extension is required.
+
+The compressor in `web/pca.js` fits a separate basis for each affected mesh using a deterministic sparse projection and PCA on local position offsets. It uses an orthonormal basis of the projected range and diagonalizes the smaller covariance matrix. A compensation target per group of up to eight directions keeps weights between zero and one. This also keeps a neutral displacement neutral at playback. The normal offsets in compressed mode use the derivative of the area-weighted surface normal. Original expression targets and their original animation channels remain available.
+
+**Compressed** uses up to 48 new shapes per affected mesh and **Compressed · High detail** uses up to 96. The fit ends early if it meets its target for relative RMS error in local displacements. These targets are 1% and 0.25% respectively. They are goals. Motion complexity or memory limits can raise the actual error. The reported estimate compares captured energy with total input energy on the least accurately represented mesh. It excludes normal differences and any adjustments made by destination importers.
+
+A cache of up to 48 MiB holds selected offsets. Larger clips use a second deterministic pass to project the samples. The spatial basis is limited to 192 MiB. The time-dependent coefficients have a separate cap. Compressed tracks use the selected sample rate with a final key at the source endpoint. The old **Exact** mode stores one new shape per unique sample with a limit of 360. Looping clips reuse the first set of weights at the endpoint.
+
+Use one embedded binary buffer, triangle geometry and up to four skin weights per vertex. Avoid zero-scale bones. The clip duration limit is one hour. Expanded shapes are limited to 18 million vertex samples across affected meshes, and the new playback tracks have a combined budget of 12 million weights. The binary payload is limited to 384 MiB. The return helper accepts up to 400 MiB in total with at most 16 MiB of JSON. The input GLB limit is 180 MiB. Individual limits can be reached first. Work with the original GLB for future adjustments.
+
+## Rebuild
+
+The character module was built with **Emscripten 4.0.23**. Use an activated Emscripten SDK with `em++` on PATH and a recent Node.js runtime with npm. The lockfile pins Three.js, meshoptimizer and esbuild. All three are resolved at build time. The build can also use an alternate compiler path from `EMXX`.
+
+With an existing [Emscripten SDK](https://github.com/emscripten-core/emsdk) checkout, run these commands from its directory on Linux or macOS.
+
+```sh
+./emsdk install 4.0.23
+./emsdk activate 4.0.23
+source ./emsdk_env.sh
+```
+
+In Windows Command Prompt, the equivalent commands are `emsdk.bat install 4.0.23`, `emsdk.bat activate 4.0.23` and `emsdk_env.bat`. In the same shell, change to the extension’s source folder and run the following.
+
+```sh
+npm ci
+npm run build
+npm test
+```
+
+Use `npm run web` for UI changes that reuse the compiled character module. The extension loads the files in `../app/`. Copy the contents of `dist/` there before packaging the extension. Run `python tests/local.py` to test a complete GLB round trip with Mica.
+
+## Verification
+
+Bone paint tests cover rig naming, remapped joint palettes, fractional and combined influences, bind-space estimates under animation, target isolation, manual selection, undo and setup restoration. The test suite checks the editor entry point and packaged assets, character import, animation, paint tools, multi-region settings, saved setups, full-detail picking and GLB baking. Symmetry tests cover centre crossings, mirrored falloff, separate pieces, undo, isolation, animation and older setups. Preset tests exercise the solver response, travel limits, region isolation, import and storage. The bake tests reconstruct the animation and compare every sample against a fresh run of the solver. The compression test includes an 82.5-second loop at 30 fps, cancellation, two affected meshes, both cache paths and an existing animated morph. The local test checks the Blender helper and the JavaScript client together.
+
+Third-party notices are in `dist/THIRD_PARTY.txt` and the portable HTML.

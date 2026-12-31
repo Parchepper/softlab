@@ -1,0 +1,778 @@
+import { bindTimeline } from './blend-timeline.js';
+import { trackFor } from './blend-keys.js';
+import { pairFor } from './preset-pairs.js';
+import { showLocalState } from './blender.js';
+import { bindBake } from './bake-dialog.js';
+import { Rig } from './rig.js';
+import { Regions, maxRegions, physicsSliders, displayPhysics } from './regions.js';
+import { bindBonePaint } from './bone-paint-ui.js';
+import { bindPresets } from './preset-ui.js';
+import { RigView } from './rig-view.js';
+import { bindLayout } from './layout.js';
+import { icon } from './icons.js';
+
+const $ = (id) => document.getElementById(id);
+const click = (id, fn) => $(id).addEventListener('click', fn);
+const sliders = ['brushSize', 'brushWeight', 'brushFalloff', 'smoothStrength', ...physicsSliders];
+const fmt = (n) => n.toLocaleString('en-US');
+function showSlider(id) {
+  const r = $(id), value = +r.value;
+  r.style.setProperty('--fill', (100 * (value - r.min)) / (r.max - r.min) + '%');
+  r.closest('label').querySelector('output').textContent =
+    id === 'brushSize' ? value + ' px' : displayPhysics(id, value);
+}
+const decode = (b64) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)).buffer;
+const getBytes = async (name, base64) => {
+  if (base64) return decode(base64);
+  const response = await fetch(name);
+  if (!response.ok) throw new Error('Missing ' + name + ' in this deployment.');
+  return response.arrayBuffer();
+};
+function addOption(parent, text, value) {
+  const o = document.createElement('option');
+  o.value = value;
+  o.textContent = text;
+  parent.append(o);
+}
+function group(select, title) {
+  const g = document.createElement('optgroup');
+  g.label = title;
+  select.append(g);
+  return g;
+}
+function choices(name, value) {
+  for (const node of document.querySelectorAll('[data-' + name + ']'))
+    node.setAttribute('aria-pressed', node.dataset[name] === String(value));
+}
+export class CharacterEditor {
+  constructor() {
+    this.busy = false;
+    this.view = new RigView(this);
+    this.bind();
+    this.layout = bindLayout(this);
+    this.bonePaint = bindBonePaint(this);
+    this.timeline = bindTimeline(this);
+    this.presets = bindPresets(this);
+  }
+  notify(message) {
+    const node = $('rigNotice');
+    node.textContent = message;
+    node.hidden = false;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => (node.hidden = true), 3600);
+  }
+  status(text, error = false) {
+    $('importMessage').hidden = !text;
+    $('importMessage').textContent = text;
+    $('importMessage').classList.toggle('error', error);
+  }
+  open(loading = false) {
+    this.status('');
+    $('importBox').classList.toggle('opening', loading);
+    $('importTitle').textContent = loading ? 'Opening character' : 'Import a character';
+    $('dismissImport').hidden = !this.rig;
+    $('replaceWarning').hidden = loading || !this.regions?.hasWork;
+    if (!$('importBox').open) $('importBox').showModal();
+  }
+  async load(file) {
+    if (this.busy) return;
+    this.open(true);
+    this.busy = true;
+    $('pickGlb').disabled = $('sampleRig').disabled = true;
+    const token = (this.token = Symbol());
+    try {
+      if (file && !/\.glb$/i.test(file.name)) throw new Error('Choose a binary .glb character file.');
+      if (file?.size > 180 * 1024 * 1024) throw new Error('Please use a file under 180 MB.');
+      this.status('Reading meshes and skin weights…');
+      const [data, mod] = await Promise.all([
+        file ? file.arrayBuffer() : getBytes('Mica.glb', window.exampleGLB),
+        this.module || getBytes('character.wasm', window.rigWasm).then((b) => WebAssembly.compile(b)),
+      ]);
+      this.module = mod;
+      const r = await Rig.load(data, file?.name || 'Mica.glb', mod);
+      if (token !== this.token || !$('importBox').open) {
+        r.dispose();
+        return;
+      }
+      this.rig?.blenderLink?.sync?.dispose();
+      this.rig?.dispose();
+      this.rig = r;
+      showLocalState(r);
+      document.title = r.fileName + ' · SoftLab';
+      $('fps').removeAttribute('title');
+      for (const id of ['characterApp', 'status', 'fps', 'guide', 'importGlb', 'saveSetup', 'bakeGlb', 'switchView'])
+        $(id).hidden = false;
+      this.regions = new Regions(r);
+      this.tool = 'paint';
+      this.view.attach(r);
+      this.time = 0;
+      this.view.bones = false;
+      $('boneOverlay').disabled = !r.bones.length;
+      $('boneOverlay').setAttribute('aria-pressed', 'false');
+      $('rigFileName').textContent = r.fileName;
+      $('rigFileName').title = r.fileName;
+      $('rigInfo').textContent =
+        fmt(r.n) + ' vertices · ' + fmt(r.parts.length) + ' meshes · ' + fmt(r.bones.length) + ' bones';
+      for (const id of sliders) $(id).value = $(id).defaultValue;
+      $('enableRig').checked = true;
+      $('soloPart').checked = false;
+      $('rigRate').value = 1;
+      const list = $('rigPart');
+      list.replaceChildren();
+      const meshes = group(list, 'Meshes');
+      r.parts.forEach((p, i) => addOption(meshes, p.label, 'mesh:' + i));
+      if (r.bones.length) {
+        const bones = group(list, 'Bones · skin weights');
+        r.bones.forEach((b, i) =>
+          addOption(bones, b.userData.name || b.name || 'Bone ' + (i + 1), 'bone:' + i),
+        );
+      }
+      const motion = $('rigMotion');
+      motion.replaceChildren();
+      addOption(motion, 'Rest pose', 'rest');
+      addOption(motion, 'Test sway', 'sway');
+      for (const [i, clip] of r.clips.entries())
+        addOption(motion, clip.name || 'Animation ' + (i + 1), 'clip-' + i);
+      if (!file) {
+        list.value = 'mesh:2';
+        r.partWeights('mesh:2', 'replace');
+        this.bonePaint.example();
+      }
+      this.solo();
+      this.showRegion();
+      this.regionTab(false);
+      this.selectTool('paint');
+      this.display(0);
+      this.setPlaying(false);
+      $('rigPanel').scrollTop = 0;
+      $('importBox').close();
+      $('rigNotice').hidden = true;
+      if (!file) this.notify('Mica’s belly is selected. Try Nudge.');
+      else if (!r.bones.length)
+        this.notify('No skin found. Paint the static surface and preview it with Test sway.');
+      else if (r.skipped || r.missingTexture)
+        this.notify('Some textures were unavailable. Using material colours for those parts.');
+      else this.notify('Try a body preset in Physics or paint your own region.');
+      return r;
+    } catch (err) {
+      if (this.token === token && $('importBox').open) {
+        this.open();
+        this.status('Could not open the character. ' + err.message, true);
+      }
+    } finally {
+      this.busy = false;
+      $('pickGlb').disabled = $('sampleRig').disabled = false;
+    }
+  }
+  display(mode) {
+    this.view.mode = mode;
+    choices('display', mode);
+    $('weightKey').hidden = mode === 1;
+    this.view.dirty = true;
+  }
+  selectTool(tool) {
+    if (tool === 'test' && !this.canTest()) return;
+    if (this.view.drag) this.view.finish();
+    this.tool = tool;
+    if (tool !== 'test' || this.view.blender) this.regionTab(false);
+    this.updateHint();
+    $('opacityRow').hidden = tool !== 'paint';
+    $('smoothRow').hidden = tool !== 'smooth';
+    $('falloffRow').hidden = $('symmetryRow').hidden = tool === 'test';
+    $('toolTipText').hidden = tool !== 'test';
+    $('radiusCaption').textContent = tool === 'test' ? 'Grab radius' : 'Brush radius';
+    $('brushSize').setAttribute('aria-label', $('radiusCaption').textContent);
+    if (tool === 'test') {
+      this.display(1);
+      if (this.rig.totalSelected) this.setPlaying(true);
+    } else {
+      this.setPlaying(false);
+      if (this.view.mode === 1) this.display(0);
+    }
+    this.view.cursor.hidden = true;
+    this.view.dirty = true;
+  }
+  setPlaying(on) {
+    this.playing = on;
+    this.acc = 0;
+    this.last = this.fpsSince = performance.now();
+    this.frames = 0;
+    this.simMs = 0;
+    this.viewMs = 0;
+    $('rigPlay').innerHTML = icon(on ? 'pause' : 'play');
+    $('rigPlay').setAttribute('aria-label', on ? 'Pause' : 'Play');
+    $('status').classList.toggle('paused', !on);
+    this.view.dirty = true;
+    $('state').textContent = on ? 'Running' : 'Paused';
+    $('fps').textContent = '— FPS';
+  }
+  updateHint() {
+    const canPull = this.rig.totalSelected && this.regions.current.enabled && $('enableRig').checked;
+    const tool = this.tuning ? (canPull ? 'test' : 'orbit') : this.tool;
+    $('rigStage').dataset.tool = tool;
+    for (const el of $('rigTools').querySelectorAll('button')) {
+      el.setAttribute('aria-pressed', String(el.dataset.tool === (this.view.blender ? tool : this.tool)));
+      if (el.dataset.tool === this.tool) $('toolName').textContent = el.textContent;
+    }
+    const action = {
+      test: 'Pull the selected region',
+      paint: 'Paint on the model',
+      erase: 'Erase on the model',
+      smooth: 'Brush over an edge to blend weights',
+      orbit: 'Drag to orbit',
+    };
+    const mirrored = this.rig.symmetry && (tool === 'paint' || tool === 'erase' || tool === 'smooth');
+    $('rigHint').textContent =
+      (mirrored ? 'X Symmetry  ·  ' : '') + action[tool] + (tool === 'orbit' ? '' : '  ·  Drag background to orbit') + '  ·  Shift + drag to pan';
+  }
+  regionTab(physics) {
+    this.tuning = physics;
+    this.updateHint();
+    this.view.cursor.hidden = true;
+    $('regionSelection').hidden = physics;
+    $('regionPhysics').hidden = !physics;
+    $('editWeights').setAttribute('aria-pressed', String(!physics));
+    $('editPhysics').setAttribute('aria-pressed', String(physics));
+  }
+  showRegion() {
+    const regions = this.regions,
+      active = regions.current;
+    $('brushSymmetry').checked = active.parameters.brushSymmetry;
+    for (const id of sliders) $(id).value = active.parameters[id];
+    this.parameters();
+    $('characterApp').style.setProperty('--activeRegion', active.color);
+    $('weightName').textContent = active.name;
+    $('physicsName').textContent = active.name;
+    $('physicsName').title = active.name;
+    const list = $('regionList');
+    const scroll = list.scrollTop;
+    list.replaceChildren();
+    for (const [i, entry] of regions.items.entries()) {
+      const chosen = regions.index === i;
+      const row = document.createElement('div');
+      row.className = 'regionRow' + (chosen ? ' chosen' : '');
+      row.style.setProperty('--swatch', entry.color);
+      const select = document.createElement('button');
+      select.className = 'selectRegion';
+      select.setAttribute('aria-pressed', String(chosen));
+      select.setAttribute('aria-label', 'Select ' + entry.name);
+      select.title = entry.name;
+      const name = document.createElement('span'),
+        count = document.createElement('span');
+      name.className = 'regionLabel';
+      name.textContent = entry.name;
+      count.className = 'regionCount';
+      select.append(name, count);
+      select.onclick = () => {
+        if (chosen) return;
+        this.view.finish();
+        regions.select(i);
+        if (!this.tuning && this.tool === 'test' && (!entry.enabled || !entry.count))
+          this.selectTool('paint');
+        this.showRegion();
+        list.querySelector('.chosen .selectRegion').focus({ preventScroll: true });
+      };
+      row.append(select);
+      if (chosen) {
+        for (const [action, glyph] of [
+          ['Rename', 'pencil'],
+          ['Delete', 'trash'],
+        ]) {
+          if (action === 'Delete' && regions.items.length === 1) continue;
+          const button = document.createElement('button');
+          button.className = 'regionAction region' + action;
+          button.title = action + ' region';
+          button.setAttribute('aria-label', action + ' region');
+          button.innerHTML = icon(glyph);
+          button.onclick = () => this.editRegion(action === 'Delete');
+          row.append(button);
+        }
+      }
+      const toggle = document.createElement('label');
+      toggle.className = 'toggle';
+      toggle.title = 'Enable physics for ' + entry.name;
+      toggle.innerHTML = '<input type="checkbox" role="switch"><span class="track"></span>';
+      const checkbox = toggle.firstElementChild;
+      checkbox.setAttribute('aria-label', toggle.title);
+      checkbox.checked = entry.enabled;
+      checkbox.onchange = () => {
+        this.view.finish();
+        regions.enable(i, checkbox.checked);
+        if (chosen && !entry.enabled && this.tool === 'test' && !this.tuning) {
+          const running = this.playing;
+          this.selectTool('paint');
+          this.setPlaying(running);
+        }
+        this.refreshCount();
+      };
+      row.append(toggle);
+      list.append(row);
+    }
+    list.scrollTop = scroll;
+    const row = list.children[regions.index];
+    const delta = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    if (delta < 0) list.scrollTop += delta;
+    else if (delta + row.offsetHeight > list.clientHeight)
+      list.scrollTop += delta + row.offsetHeight - list.clientHeight;
+    $('addRegion').disabled = regions.items.length >= maxRegions;
+    $('addRegion').title = 'Create a new empty region (up to ' + maxRegions + ')';
+    this.refreshCount();
+  }
+  editRegion(deleting) {
+    this.view.finish();
+    const region = this.regions.current;
+    this.deleting = deleting;
+    $('regionTitle').textContent = deleting ? 'Delete region?' : 'Rename region';
+    $('regionPrompt').hidden = !deleting;
+    $('regionPrompt').textContent =
+      'Remove “' + region.name + '” and its weights and settings? Other regions will be kept.';
+    $('regionError').hidden = true;
+    $('confirmRegion').textContent = deleting ? 'Delete' : 'Rename';
+    $('confirmRegion').classList.toggle('danger', deleting);
+    const input = $('regionName');
+    input.hidden = input.disabled = deleting;
+    input.value = region.name;
+    $('regionDialog').showModal();
+    if (deleting) $('cancelRegion').focus();
+    else input.select();
+  }
+  refreshCount() {
+    const n = this.rig.totalSelected,
+      regions = this.regions,
+      active = regions.current;
+    this.updateHint();
+    this.bonePaint.refresh();
+    $('selectionCount').textContent = fmt(n) + ' selected · ' + ((100 * n) / this.rig.n).toFixed(1) + '%';
+    $('clearMask').disabled = $('smoothMask').disabled = $('frameMask').disabled = !n;
+    $('undoMask').disabled = !active.undo.length;
+    $('redoMask').disabled = !active.redo.length;
+    const all = $('enableRig').checked;
+    $('simulatedCount').textContent = all ? fmt(regions.simulated) + ' simulated' : 'Physics off';
+    $('simulatedCount').title = 'Unique vertices with physics across all enabled regions';
+    $('regionState').hidden = all && active.enabled && !!n;
+    $('regionState').textContent = !all
+      ? 'Turn on All physics to preview your settings.'
+      : !active.enabled
+        ? 'This region is muted. Use its switch to enable it.'
+        : !n
+          ? (this.rig.bones.length ? 'Choose a body preset, or paint in Selection.' : 'Use Selection to paint this region.')
+          : '';
+    for (const [i, entry] of regions.items.entries()) {
+      const row = $('regionList').children[i];
+      row.classList.toggle('muted', !entry.enabled);
+      const count = row.querySelector('.regionCount');
+      count.textContent = entry.enabled ? (entry.count ? fmt(entry.count) : 'Empty') : 'Off';
+      count.title = fmt(entry.count) + ' selected vertices';
+    }
+    this.view.dirty = true;
+  }
+  commit(snapshot) {
+    this.regions.record(snapshot);
+  }
+  modify(fn) {
+    this.view.finish();
+    this.setPlaying(false);
+    const r = this.rig,
+      before = r.mask.slice(),
+      version = r.maskVersion;
+    fn();
+    if (version === r.maskVersion) r.updateWeights();
+    if (before.some((x, i) => x !== r.mask[i])) this.commit(before);
+    if (this.tool === 'test') this.selectTool('paint');
+    this.refreshCount();
+    if (this.view.mode === 1) this.display(0);
+  }
+  history(redo) {
+    this.view.finish();
+    this.setPlaying(false);
+    this.regions.history(redo);
+    if (this.tool === 'test') this.selectTool('paint');
+    this.refreshCount();
+    this.display(0);
+  }
+  solo() {
+    const [type, num] = $('rigPart').value.split(':');
+    $('soloPart').disabled = type !== 'mesh';
+    if (type !== 'mesh') $('soloPart').checked = false;
+    this.rig.isolate($('soloPart').checked ? Number(num) : -1);
+    this.view.dirty = true;
+  }
+  readPhysics() {
+    // Preserve the solver's precision. Only snap for the five UI sliders.
+    const effective = this.regions.response(this.regions.current);
+    for (const id of physicsSliders) {
+      const input = $(id);
+      const step = +input.step;
+      input.value = +(Math.round(effective[id] / step) * step).toFixed(4);
+      showSlider(id);
+    }
+  }
+  showPhysics() {
+    this.readPhysics();
+    this.bonePaint.refreshBatch();
+    this.presets.reflect();
+    this.view.dirty = true;
+  }
+  parameters(switchAs) {
+    for (const id of sliders) showSlider(id);
+    const settings = Object.fromEntries(sliders.map((id) => [id, +$(id).value]));
+    settings.brushSymmetry = $('brushSymmetry').checked;
+    const fade = settings.brushFalloff;
+    $('characterApp').style.setProperty('--brushCore', 100 - fade + '%');
+    $('brushFalloff').setAttribute('aria-valuetext',
+      fade === 0 ? '0%, hard edge' : fade === 100 ? '100%, soft from the centre' : fade + '% of the radius');
+    // Suppress the inner guide when it would overlap the outline or crosshair.
+    const fadeRadius = settings.brushSize * fade / 100;
+    this.view.cursor.classList.toggle('feathered', fadeRadius >= 3 && settings.brushSize - fadeRadius >= 3);
+    // Brush and selection events may run while the controls display a
+    // transient keyed response. Never copy it into the static settings.
+    const layer = this.regions.current;
+    if (this.regions.animated && pairFor(layer))
+      for (const id of physicsSliders) settings[id] = layer.parameters[id];
+    this.regions.setParameters(settings, switchAs);
+    if (this.regions.animated) this.readPhysics();
+    this.bonePaint.refreshBatch();
+    this.presets.reflect();
+    this.view.dirty = true;
+  }
+  restart() {
+    this.presets.finishBlend();
+    this.time = 0;
+    this.acc = 0;
+    this.rig.changeMotion($('rigMotion').value);
+    this.timeline.sync();
+    this.view.dirty = true;
+  }
+  canTest() {
+    if (!this.rig.totalSelected) {
+      this.notify('Paint a region or select a part first.');
+      return false;
+    }
+    if (!this.regions.current.enabled) {
+      this.notify('Turn on the selected region to test it.');
+      return false;
+    }
+    if (!$('enableRig').checked) {
+      this.notify('Enable soft-body physics to test the selection.');
+      return false;
+    }
+    return true;
+  }
+  nudge() {
+    if (!this.canTest()) return;
+    this.rig.e.ch_kick(1.12, 3.38, 0.45);
+    this.setPlaying(true);
+  }
+  advance(steps) {
+    const enabled = $('enableRig').checked;
+    if (!this.timeline.advance(steps, enabled)) {
+      this.time += steps / 120;
+      if (this.rig.motion !== 'rest') this.rig.poseAt(this.time);
+      if (enabled) this.rig.e.ch_advance(steps);
+      else this.rig.e.ch_follow();
+      this.timeline.position();
+    }
+    ++this.rig.shapeVersion;
+    this.view.dirty = true;
+  }
+  frame(now) {
+    if (this.baking) return;
+    try {
+      this.presets.flushBlend();
+      if (this.playing) {
+        this.acc = Math.min(20, this.acc + clampTime(now - this.last) * 0.12 * +$('rigRate').value);
+        const steps = Math.min(20, Math.floor(this.acc));
+        if (steps > 0) {
+          const t = performance.now();
+          this.advance(steps);
+          this.simMs += performance.now() - t;
+          this.acc -= steps;
+        }
+      }
+      this.last = now;
+      if (this.view.dirty) {
+        const t = performance.now();
+        this.view.draw();
+        this.layout.updateClock();
+        this.viewMs += performance.now() - t;
+        ++this.frames;
+      }
+      if (this.playing && now - this.fpsSince > 800) {
+        const fps = (this.frames * 1000) / (now - this.fpsSince);
+        $('fps').textContent = Math.round(fps) + ' FPS';
+        if (this.frames)
+          $('fps').title =
+            'CPU time per frame · Animation and physics ' +
+            (this.simMs / this.frames).toFixed(1) +
+            ' ms · Drawing and submission ' +
+            (this.viewMs / this.frames).toFixed(1) +
+            ' ms. GPU execution and display time are excluded.';
+        const budget = Math.min(46, 90 * +$('rigRate').value);
+        if (this.view.quality === 'auto' && fps < budget) this.view.autoFast = true;
+        this.frames = 0;
+        this.simMs = 0;
+        this.viewMs = 0;
+        this.fpsSince = now;
+      }
+    } catch (err) {
+      this.view.dirty = false;
+      this.setPlaying(false);
+      this.notify('Preview stopped. ' + err.message);
+      console.error(err);
+    }
+  }
+  save() {
+    this.view.finish();
+    const r = this.rig,
+      data = {
+        ...this.regions.save(),
+        motion: r.motion,
+        rate: $('rigRate').value,
+        enabled: $('enableRig').checked,
+      };
+    const a = document.createElement('a');
+    a.download = r.fileName.replace(/\.glb$/i, '') + '.softlab.json';
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  async restore(file) {
+    const r = this.rig;
+    try {
+      if (file.size > 2097152 + maxRegions * 4 * Math.ceil((4 * r.n) / 3))
+        throw Error('Choose a SoftLab setup JSON.');
+      const data = JSON.parse(await file.text());
+      if (this.rig !== r || !r) return;
+      this.view.finish();
+      this.regions.load(data);
+      this.showSetup(data);
+      this.notify('Setup loaded. Press play to preview.');
+    } catch (err) {
+      this.notify(err.message);
+    }
+  }
+  showSetup(data) {
+    this.setPlaying(false);
+    this.selectTool('paint');
+    this.display(0);
+    $('enableRig').checked = data.enabled !== false;
+    if ([...$('rigMotion').options].some((o) => o.value === data.motion))
+      $('rigMotion').value = data.motion;
+    else if (this.regions.blendTracks.length) {
+      const motions = [...$('rigMotion').options];
+      const keyed = motions.find(o => o.value.startsWith('clip-') && trackFor(this.rig, o.value)) ||
+        motions.find(o => trackFor(this.rig, o.value));
+      if (keyed) $('rigMotion').value = keyed.value;
+    }
+    if ([...$('rigRate').options].some((o) => o.value === data.rate)) $('rigRate').value = data.rate;
+    $('soloPart').checked = false;
+    this.solo();
+    this.showRegion();
+    this.restart();
+  }
+  bind() {
+    bindBake(this);
+    click('editWeights', () => {
+      this.view.finish();
+      if (
+        this.tool === 'test' &&
+        (!this.regions.current.enabled || !this.rig.totalSelected || !$('enableRig').checked)
+      )
+        this.selectTool('paint');
+      this.regionTab(false);
+    });
+    click('editPhysics', () => {
+      this.view.finish();
+      this.regionTab(true);
+    });
+    click('regionGuide', () => $('rigHelp').showModal());
+    click('addRegion', () => {
+      this.view.finish();
+      this.regions.add();
+      this.selectTool('paint');
+      this.showRegion();
+      this.notify('Choose a body preset in Physics to auto-paint, or use a brush.');
+    });
+    click('cancelRegion', () => $('regionDialog').close());
+    $('regionForm').onsubmit = (event) => {
+      event.preventDefault();
+      try {
+        if (this.deleting) this.regions.remove();
+        else this.regions.rename($('regionName').value);
+      } catch (error) {
+        $('regionError').textContent = error.message;
+        $('regionError').hidden = false;
+        return;
+      }
+      $('regionDialog').close();
+      if (
+        !this.tuning &&
+        this.tool === 'test' &&
+        (!this.regions.current.enabled || !this.regions.current.count)
+      )
+        this.selectTool('paint');
+      this.showRegion();
+    };
+    $('rigQuality').onchange = () => {
+      this.view.quality = $('rigQuality').value;
+      this.view.autoFast = this.rig.f > 500000;
+      this.view.dirty = true;
+      this.frames = 0;
+      this.simMs = 0;
+      this.viewMs = 0;
+      this.fpsSince = performance.now();
+    };
+    click('importGlb', () => this.open());
+    click('pickGlb', () => $('glbFile').click());
+    click('sampleRig', () => this.load(null));
+    click('dismissImport', () => {
+      if (this.rig) $('importBox').close();
+    });
+    $('importBox').addEventListener('cancel', (event) => {
+      if (!this.rig) event.preventDefault();
+    });
+    $('importBox').addEventListener('close', () => (this.token = null));
+    $('glbFile').onchange = (e) => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (f) this.load(f);
+    };
+    click('loadSetup', () => $('jsonFile').click());
+    $('jsonFile').onchange = (e) => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (f) this.restore(f);
+    };
+    click('saveSetup', () => this.save());
+    click('guide', () => $('rigHelp').showModal());
+    click('closeRigHelp', () => $('rigHelp').close());
+    for (const el of document.querySelectorAll('[data-tool]'))
+      el.onclick = () => this.selectTool(el.dataset.tool);
+    for (const el of document.querySelectorAll('[data-display]'))
+      el.onclick = () => this.display(+el.dataset.display);
+    click('boneOverlay', () => {
+      this.view.bones = !this.view.bones;
+      $('boneOverlay').setAttribute('aria-pressed', this.view.bones);
+      this.view.dirty = true;
+    });
+    click('rigFit', () => this.view.home());
+    click('rigIn', () => this.view.magnify(1.28));
+    click('rigOut', () => this.view.magnify(1 / 1.28));
+    click('frameMask', () => this.view.focus());
+    click('undoMask', () => this.history(false));
+    click('redoMask', () => this.history(true));
+    click('clearMask', () => this.modify(() => this.rig.mask.fill(0)));
+    click('smoothMask', () => this.modify(() => this.rig.e.ch_smooth()));
+    for (const [id, action] of [
+      ['replacePart', 'replace'],
+      ['addPart', 'add'],
+      ['removePart', 'subtract'],
+    ])
+      click(id, () => this.modify(() => this.rig.partWeights($('rigPart').value, action)));
+    $('rigPart').onchange = $('soloPart').onchange = () => this.solo();
+    $('rigMotion').onchange = () => {
+      this.restart();
+      this.setPlaying(true);
+    };
+    $('enableRig').onchange = () => {
+      this.view.finish();
+      this.regions.onChange?.();
+      this.rig.e.ch_reset();
+      this.refreshCount();
+      ++this.rig.shapeVersion;
+      this.view.dirty = true;
+    };
+    for (const id of sliders) $(id).oninput = () =>
+      this.parameters(physicsSliders.includes(id) ? this.presets.keepPair() : undefined);
+    $('brushSymmetry').onchange = () => {
+      this.view.finish();
+      this.parameters();
+      this.updateHint();
+      if (!this.view.cursor.hidden) this.view.cursorAt(this.view.cursorX, this.view.cursorY);
+      if (this.rig.symmetry && !this.rig.mirrorPairs)
+        this.notify('No matching left and right vertices found. Strokes will stay on one side.');
+    };
+    click('rigPlay', () => this.setPlaying(!this.playing));
+    click('rigStep', () => {
+      this.setPlaying(false);
+      this.advance(1);
+    });
+    click('rigRestart', () => this.restart());
+    click('nudge', () => this.nudge());
+    click('resetRig', () => {
+      this.presets.reset();
+      this.notify('Physics reset for ' + this.regions.current.name + '.');
+    });
+    document.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer.types.includes('Files')) return;
+      e.preventDefault();
+      $('dropOverlay').hidden = !!document.querySelector('dialog[open]');
+      $('pickGlb').classList.add('dragging');
+    });
+    const end = () => {
+      $('dropOverlay').hidden = true;
+      $('pickGlb').classList.remove('dragging');
+    };
+    document.addEventListener('dragleave', (e) => {
+      if (!e.relatedTarget) end();
+    });
+    document.addEventListener('drop', (e) => {
+      e.preventDefault();
+      end();
+      if ($('regionDialog').open || $('bakeDialog').open || $('presetDialog').open || $('boneDialog').open) return;
+      const f = e.dataTransfer.files[0];
+      if (!f) return;
+      if (this.rig && /\.json$/i.test(f.name)) {
+        this.restore(f);
+        return;
+      }
+      if (this.regions?.hasWork && !$('importBox').open) {
+        this.open();
+        this.status('Drop the new GLB here again to replace all current regions.');
+        return;
+      }
+      this.load(f);
+    });
+    window.addEventListener('keydown', (e) => {
+      if (!this.rig || document.querySelector('dialog[open]') || e.altKey || e.target === $('keySeconds')) return;
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (key === 'z' || key === 'y') {
+          e.preventDefault();
+          $(key === 'y' || e.shiftKey ? 'redoMask' : 'undoMask').click();
+        }
+        return;
+      }
+      if (e.target.matches('select') || (key === ' ' && e.target.matches('button,input'))) return;
+      const fn = {
+        b: () => this.selectTool('paint'),
+        e: () => this.selectTool('erase'),
+        s: () => this.selectTool('smooth'),
+        x: () => {
+          if (!e.repeat && !this.tuning && this.tool !== 'test' && !this.view.drag)
+            $('brushSymmetry').click();
+        },
+        t: () => this.selectTool('test'),
+        n: () => this.nudge(),
+        f: () => this.view.home(),
+        r: () => this.restart(),
+        ' ': () => this.setPlaying(!this.playing),
+        '.': () => $('rigStep').click(),
+        1: () => this.display(0),
+        2: () => this.display(1),
+        3: () => this.display(2),
+        '?': () => $('rigHelp').showModal(),
+        '=': () => this.view.magnify(1.2),
+        '+': () => this.view.magnify(1.2),
+        '-': () => this.view.magnify(1 / 1.2),
+      }[key];
+      if (fn) {
+        e.preventDefault();
+        fn();
+      }
+    });
+  }
+}
+function clampTime(ms) {
+  return Math.min(100, Math.max(0, ms));
+}

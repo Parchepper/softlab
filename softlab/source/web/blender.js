@@ -1,0 +1,157 @@
+import { bindRegionSync } from './sync.js';
+
+// A different port and capability per Blender session. No file paths travel
+// from the page to the helper. Only the GLB chosen by Blender gets a return link.
+const $ = (id) => document.getElementById(id);
+
+function sessionKey() {
+  if (location.hostname !== '127.0.0.1' || location.protocol !== 'http:') return null;
+  const key = location.hash.slice(1);
+  try {
+    if (/^[A-Za-z0-9_-]{43}$/.test(key)) {
+      sessionStorage.setItem('softlab-session', key);
+      history.replaceState(null, '', location.pathname);
+    }
+    return sessionStorage.getItem('softlab-session');
+  } catch {
+    return key || null;
+  }
+}
+
+export function showLocalState(rig) {
+  const link = rig?.blenderLink;
+  const status = $('blenderState');
+  status.hidden = !link;
+  if (!link) {
+    $('regionSync').hidden = true;
+    return;
+  }
+  status.classList.toggle('lost', !link.online);
+  status.textContent = link.online ? 'Blender connected' : 'Blender offline · Download GLB available';
+}
+
+// Kept independent of Blender and the DOM so the same transport can be tested
+// directly against the bundled helper.
+export function localClient(key, transport = fetch) {
+  async function request(path, options = {}) {
+    let response;
+    try {
+      response = await transport(path, {
+        ...options,
+        cache: 'no-store',
+        mode: 'same-origin',
+        credentials: 'omit',
+        redirect: 'error',
+        headers: { ...options.headers, 'X-SoftLab-Session': key },
+      });
+    } catch {
+      throw Error('Blender is unavailable. Reopen the editor from its SoftLab panel.');
+    }
+    if (!response.ok) {
+      const problem = await response.json().catch(() => ({}));
+      throw Error(problem.error || 'Could not reach the Blender session.');
+    }
+    return response;
+  }
+
+  return {
+    online: true,
+    async info() {
+      return (await request('/session')).json();
+    },
+    async saveView(layout) {
+      await request('/view', {
+        method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: layout, keepalive: true,
+      });
+    },
+    async presets() {
+      return (await request('/presets')).json();
+    },
+    async savePresets(data) {
+      const response = await request('/presets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      return response.json();
+    },
+    async source() {
+      return (await request('/source.glb')).arrayBuffer();
+    },
+    async regions() {
+      return (await request('/regions')).json();
+    },
+    async saveRegions(data) {
+      const response = await request('/regions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      return response.json();
+    },
+    async send(blob, fps, loop, sourceIndex = null) {
+      const response = await request('/bake', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'model/gltf-binary',
+          'X-SoftLab-Fps': String(fps),
+          'X-SoftLab-Loop': loop ? '1' : '0',
+          ...(Number.isInteger(sourceIndex) ? { 'X-SoftLab-Source': String(sourceIndex) } : {}),
+        },
+        body: blob,
+      });
+      return response.json();
+    },
+  };
+}
+
+export async function openFromBlender(editor) {
+  const key = sessionKey();
+  if (!key) return editor.open();
+  const link = localClient(key);
+  editor.open(true);
+  editor.status('Connecting to Blender…');
+  try {
+    const file = await link.info();
+    if (!$('importBox').open || editor.busy || editor.rig) return;
+    editor.layout.connect(link, file.layout);
+    await editor.presets.connect(file.presets ? link : null);
+    const saved = file.regions
+      ? await link.regions().catch(() => ({ warning: 'Setup unavailable. Reopen to sync regions.' }))
+      : null;
+    const loaded = await editor.load({
+      name: file.name,
+      size: file.size,
+      arrayBuffer: () => link.source(),
+    });
+    if (!loaded || editor.rig !== loaded) return;
+    document.title = file.name + ' · SoftLab for Blender';
+    link.canApply = file.canApply === true;
+    loaded.blenderLink = link;
+    showLocalState(loaded);
+    if (saved) bindRegionSync(editor, link, saved, file);
+    const ping = async () => {
+      if (editor.rig?.blenderLink !== link) {
+        clearInterval(timer);
+        window.removeEventListener('focus', ping);
+        return;
+      }
+      if (document.hidden) return;
+      try {
+        const update = await link.info();
+        link.sync?.check(update);
+        link.online = true;
+      } catch {
+        link.online = false;
+      }
+      if (editor.rig?.blenderLink === link) showLocalState(editor.rig);
+    };
+    const timer = setInterval(ping, 15000);
+    window.addEventListener('focus', ping);
+  } catch (err) {
+    if (!editor.rig && !editor.busy) {
+      editor.open();
+      editor.status(err.message, true);
+    }
+  }
+}

@@ -1,0 +1,305 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Persist masks on an armature object and translate between GLB and mesh vertex order."""
+import base64
+import hashlib
+import json
+import math
+import os
+import secrets
+import weakref
+import zlib
+
+import bpy
+import numpy as np
+
+from .binding import topology, uid
+from .character import _rig
+
+FORMAT = 'myolab-regions-v2'
+LIMIT = 1_000_000
+PAIR = np.dtype([('id', '<u4'), ('weight', '<f4')])
+COLORS = ('#3df9b5', '#ffa372', '#ba99ff', '#59caff', '#ff82b8', '#ffda62', '#8be0f1',
+          '#a7ed6e', '#fc7972', '#799cff', '#e3ae81', '#e878fc', '#78cc98', '#d3ddf7',
+          '#ecbbfa', '#c6cd61')
+RANGES = dict(brushSize=(5, 150, 1), brushWeight=(1, 100, 1), brushFalloff=(0, 100, 1),
+              smoothStrength=(0, 100, 1), rigStiffness=(0, 100, .01),
+              rigDamping=(0, 100, .01), rigCohesion=(0, 100, .01), rigGravity=(0, 2, .0005),
+              rigTravel=(.5, 15, .005))
+
+
+def _require(ok, message='Invalid SoftLab region data.'):
+    if not ok:
+        raise ValueError(message)
+
+
+def _json(data):
+    return json.dumps(data, separators=(',', ':'), ensure_ascii=True, allow_nan=False)
+
+
+def _publish(path, data):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(_json(data), 'ascii')
+    os.replace(tmp, path)
+
+
+def _blend_tracks(tracks):
+    # Only validated metadata crosses the local bridge in either direction.
+    _require(isinstance(tracks, list) and len(tracks) <= 256)
+    ids, result, count = set(), [], 0
+    for track in tracks:
+        _require(isinstance(track, dict))
+        name, mode = track.get('id'), track.get('interpolation')
+        keys, enabled = track.get('keys'), track.get('enabled')
+        _require(isinstance(name, str) and 0 < len(name.encode('utf-16-le')) <= 1024 and name not in ids)
+        ids.add(name)
+        _require(type(enabled) is bool and mode in ('linear', 'smooth', 'hold'))
+        _require(isinstance(keys, list) and len(keys) > 0)
+        count += len(keys)
+        _require(count <= 16000)
+        previous = -1
+        for pair in keys:
+            _require(isinstance(pair, list) and len(pair) == 2)
+            tick, value = pair
+            _require(type(tick) is int and previous < tick <= 432000)
+            _require(type(value) is int and 0 <= value <= 100)
+            previous = tick
+        result.append(dict(id=name, enabled=enabled, interpolation=mode, keys=keys))
+    return result
+
+
+def _metadata(data):
+    _require(data['format'] == FORMAT and type(data['enabled']) is bool)
+    items = data['regions']
+    _require(isinstance(items, list) and 1 <= len(items) <= len(COLORS))
+    _require(type(data['active']) is int and 0 <= data['active'] < len(items))
+    names, colors, result = set(), set(), []
+    for item in items:
+        name, color, enabled = item['name'], item['color'], item['enabled']
+        _require(isinstance(name, str) and name.strip() == name and 0 < len(name) <= 40
+                 and min(map(ord, name)) >= 32 and name.lower() not in names)
+        _require(color in COLORS and color not in colors and type(enabled) is bool)
+        # Older files keep their original, one-sided brush behaviour.
+        _require(isinstance(item['parameters'], dict))
+        symmetry = item['parameters'].get('brushSymmetry', False)
+        _require(type(symmetry) is bool)
+        params = {'brushSymmetry': symmetry}
+        settings = {'brushFalloff': 40, 'smoothStrength': 50, **item['parameters']}
+        for key, (low, high, step) in RANGES.items():
+            v = settings[key]
+            _require(type(v) in (int, float) and low <= v <= high and abs(v/step - round(v/step)) < 1e-5)
+            params[key] = v
+        names.add(name.lower())
+        colors.add(color)
+        meta = dict(name=name, color=color, enabled=enabled, parameters=params)
+        # Generation identity and optional preset pairing are independent.
+        # Both stay with the region through brush edits and renaming.
+        for key in ('promoTarget', 'switchAs'):
+            if key not in item:
+                continue
+            target = item[key]
+            _require(isinstance(target, str) and target.isascii() and target.isalpha()
+                     and target.islower() and len(target) <= 24)
+            meta[key] = target
+        result.append(meta)
+    out = dict(format=FORMAT, active=data['active'], enabled=data['enabled'], regions=result)
+    if 'blendTracks' in data:
+        out['blendTracks'] = _blend_tracks(data['blendTracks'])
+    return out
+
+
+def _decode(item, n):
+    blob = item['data']
+    _require(isinstance(blob, str) and len(blob) <= 4 * math.ceil(n*4/3))
+    raw = base64.b64decode(blob, validate=True)
+    if item['encoding'] == 'full':
+        _require(len(raw) == n * 4)
+        vector = np.frombuffer(raw, '<f4')
+    else:
+        _require(item['encoding'] == 'pairs' and len(raw) % 8 == 0 and len(raw) <= n * 4)
+        pairs = np.frombuffer(raw, PAIR)
+        ids = pairs['id']
+        _require(not len(ids) or (ids[-1] < n and np.all(ids[1:] > ids[:-1])))
+        vector = np.zeros(n, '<f4')
+        vector[ids] = pairs['weight']
+    _require(np.all((vector >= 0) & (vector <= 1)))
+    return vector
+
+
+def _encode(values):
+    used = np.flatnonzero(values)
+    if 2*len(used) < len(values):
+        pairs = np.empty(len(used), PAIR)
+        pairs['id'], pairs['weight'] = used, values[used]
+        return dict(encoding='pairs', data=base64.b64encode(pairs).decode('ascii'))
+    return dict(encoding='full', data=base64.b64encode(values).decode('ascii'))
+
+
+def _unpack(encoded, n):
+    _require(isinstance(encoded, str) and len(encoded) < 6*n + 1024)
+    stream = zlib.decompressobj()
+    raw = stream.decompress(base64.b64decode(encoded, validate=True), n*4+1)
+    _require(stream.eof and not stream.unused_data and len(raw) == n*4)
+    values = np.frombuffer(raw, '<f4')
+    _require(np.all((values >= 0) & (values <= 1)))
+    return values
+
+
+def _editable(obj):
+    return not obj.library and getattr(obj, 'is_editable', True)
+
+
+class RegionSync:
+    """Only the Blender main thread reads or changes these object properties."""
+    def __init__(self, binding, folder):
+        self.binding = weakref.proxy(binding)
+        self.folder = folder
+        self.revision = 0
+        self.error = ''
+        self.warning = ''
+        self.count = 0
+        self.mapping = {}
+        self.layout = [(i, j, len(ids)) for i, link in binding.nodes.items()
+                       for j, ids in enumerate(link.indices)]
+        self.n = sum(length for _, _, length in self.layout)
+        restored = None
+        try:
+            rig, objects = self._targets()
+            _require(_editable(rig), 'This rig is read-only. Use Save setup for a JSON backup.')
+            _require(binding.complete and 0 < self.n <= LIMIT,
+                     'Vertex mapping is incomplete. Use Save setup for a JSON backup.')
+            if rig.softlab_region_store:
+                restored = self._restore(json.loads(rig.softlab_region_store), objects)
+                self.count = len(restored['regions'])
+        except Exception as exc:
+            self.warning = (str(exc) if type(exc) is ValueError else
+                            'Cannot read saved regions. The original setup is protected.')
+        _publish(folder / 'regions.json', dict(revision=0, layout=self.layout,
+                                             setup=restored, warning=self.warning))
+
+    def _targets(self):
+        scene = next((s for s in bpy.data.scenes if uid(s) == self.binding.scene_id), None)
+        _require(scene, 'Reopen the original scene and send the character again.')
+        objects = {uid(o): o for o in scene.objects}
+        rig = objects.get(self.binding.rig_id)
+        _require(rig and rig.type == 'ARMATURE' and uid(rig.data) == self.binding.armature_id,
+                 'Original armature unavailable. Send the character again.')
+        return rig, objects
+
+    def _order(self, node, part):
+        # Canonical order is by Blender point ID within a material primitive.
+        # This also preserves two different masks on either side of a seam.
+        if (node, part) not in self.mapping:
+            ids = self.binding.nodes[node].indices[part]
+            points, inverse = np.unique(ids, return_inverse=True)
+            token = hashlib.blake2b(points.astype('<u4'), digest_size=16).hexdigest()
+            self.mapping[node, part] = (token, len(points), inverse.ravel().astype(np.int32))
+        return self.mapping[node, part]
+
+    def _restore(self, saved, objects):
+        _require(saved['version'] == 1)
+        setup = _metadata(saved)
+        blocks = saved['blocks']
+        _require(isinstance(blocks, list) and len(blocks) <= 4096)
+        lookup, offsets = {}, {}
+        pos = 0
+        for node, part, n in self.layout:
+            obj = objects[self.binding.nodes[node].object_id]
+            if obj.softlab_mesh_key:
+                lookup.setdefault(obj.softlab_mesh_key, set()).add(node)
+            offsets[node, part] = slice(pos, pos+n)
+            pos += n
+        vectors = np.zeros((len(setup['regions']), self.n), dtype='<f4')
+        claimed = set()
+        for block in blocks:
+            candidates = lookup.get(block['key'], set())
+            _require(len(candidates) == 1,
+                     'A painted mesh is hidden, missing or duplicated. Restore it and resend. Saved regions are protected.')
+            node, = candidates
+            link = self.binding.nodes[node]
+            _require(link.topology.hex() == block['topology'],
+                     'Painted mesh topology changed. Saved regions are protected.')
+            matches = [j for j in range(len(link.indices)) if self._order(node, j)[0] == block['vertices']]
+            part = matches[0] if len(matches) == 1 else block['part']
+            _require(part in matches and (node, part) not in claimed,
+                     'Painted material boundaries changed. Saved regions are protected.')
+            claimed.add((node, part))
+            _, size, inverse = self._order(node, part)
+            _require(len(block['layers']) == len(vectors))
+            for values, blob in zip(vectors, block['layers']):
+                if blob is not None:
+                    values[offsets[node, part]] = _unpack(blob, size)[inverse]
+        setup['vertices'] = self.n
+        for region, values in zip(setup['regions'], vectors):
+            region.update(_encode(values))
+        return setup
+
+    def _save(self, msg):
+        _require(not self.warning, self.warning)
+        rig, objects = self._targets()
+        _require(_editable(rig), 'This armature is read-only.')
+        data = msg['setup']
+        meta = _metadata(data)
+        _require(data['vertices'] == self.n and isinstance(msg['layout'], list)
+                 and len(msg['layout']) == len(self.layout))
+        layout = [tuple(p) for p in msg['layout']]
+        _require(sorted(layout) == sorted(self.layout), 'These regions belong to another mesh layout.')
+        layers = [_decode(item, self.n) for item in data['regions']]
+        blocks, tokens, checked = [], {}, {}
+        keys = [objects[link.object_id].softlab_mesh_key for link in self.binding.nodes.values()
+                if link.object_id in objects]
+        pos = 0
+        for node, part, n in layout:
+            masks = [values[pos:pos+n] for values in layers]
+            pos += n
+            if not any(np.any(v) for v in masks):
+                continue
+            link = self.binding.nodes[node]
+            obj = objects.get(link.object_id)
+            if node not in checked:
+                _require(obj and obj.type == 'MESH' and _editable(obj)
+                         and uid(obj.data) == link.mesh_id and _rig(obj) == rig and not obj.data.is_editmode
+                         and topology(obj.data) == link.topology,
+                         'A painted mesh changed or cannot be edited. Use Save setup before resending.')
+                key = obj.softlab_mesh_key or secrets.token_hex(16)
+                _require(keys.count(key) <= 1, 'Duplicate painted mesh. Hide the extra copy and resend.')
+                checked[node] = key
+                if not obj.softlab_mesh_key:
+                    tokens[obj] = key
+            vertices, size, inverse = self._order(node, part)
+            packed = []
+            for v in masks:
+                if not np.any(v):
+                    packed.append(None)
+                    continue
+                weights = np.zeros(size, dtype='<f4')
+                np.maximum.at(weights, inverse, v)
+                packed.append(base64.b64encode(zlib.compress(weights, 2)).decode('ascii'))
+            blocks.append(dict(key=checked[node], part=part, topology=link.topology.hex(),
+                               vertices=vertices, layers=packed))
+        # Validate and encode the entire edit before touching the saved setup.
+        serialized = _json(dict(version=1, blocks=blocks, **meta))
+        for obj, key in tokens.items():
+            obj.softlab_mesh_key = key
+        if rig.softlab_region_store != serialized:
+            rig.softlab_region_store = serialized
+        self.count = len(layers)
+
+    def flush(self):
+        receipt = self.folder / 'regions-revision.json'
+        if not receipt.exists():
+            return False
+        rev = json.loads(receipt.read_text('ascii'))['revision']
+        if rev <= self.revision:
+            return False
+        message = json.loads((self.folder / 'regions.json').read_bytes())
+        if message.get('revision') != rev:
+            return False  # another atomic write in progress
+        try:
+            self._save(message)
+            self.error = ''
+        except Exception as exc:
+            self.error = (str(exc) if type(exc) is ValueError else
+                          'Region sync failed. Use Save setup to keep a JSON backup.')
+        self.revision = rev
+        _publish(self.folder / 'regions-ack.json', dict(revision=rev, error=self.error))
+        return True

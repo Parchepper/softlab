@@ -1,0 +1,19 @@
+{
+  "name": "softlab",
+  "version": "1.17.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "web": "node scripts/build.mjs --web-only",
+    "test": "node tests/entry.mjs && node tests/character.mjs && node tests/playback.mjs && node tests/regions.mjs && node tests/smooth.mjs && node tests/symmetry.mjs && node tests/presets.mjs && node tests/bone-paint.mjs && node tests/promo-regions.mjs && node tests/preset-pairs.mjs && node tests/blend.mjs && node tests/keys.mjs && node tests/bake.mjs && node tests/compression.mjs",
+    "bench": "node tests/bench.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.5"
+  },
+  "dependencies": {
+    "meshoptimizer": "0.24.0",
+    "three": "0.176.0"
+  }
+}

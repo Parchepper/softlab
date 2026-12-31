@@ -1,0 +1,483 @@
+import { driveBlend, pairFor } from './preset-pairs.js';
+import { motionSpec, trackFor, valueAt } from './blend-keys.js';
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import { MotionBasis, axesPerBlock } from './pca.js';
+import { GLBWriter, shapeWriter } from './glb-writer.js';
+
+const copy = (x) => JSON.parse(JSON.stringify(x));
+const TAU = Math.PI * 2;
+const frameSeconds = 1 / 120;
+const check = (ok, msg) => {
+  if (!ok) throw Error(msg);
+};
+const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+export function isPeriodic(clip) {
+  if (!clip?.duration) return false;
+  for (const track of clip.tracks) {
+    const cubic = track.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline;
+    const width = track.getValueSize() / (cubic ? 3 : 1),
+      values = track.values;
+    const first = cubic ? width : 0,
+      last = values.length - width - first;
+    const flip =
+      track.name.endsWith('.quaternion') &&
+      values[first] * values[last] +
+        values[first + 1] * values[last + 1] +
+        values[first + 2] * values[last + 2] +
+        values[first + 3] * values[last + 3] <
+        0
+        ? -1
+        : 1;
+    for (let i = 0; i < width; i++)
+      if (Math.abs(values[first + i] - flip * values[last + i]) > 0.0001) return false;
+  }
+  return true;
+}
+
+// Resolve the export dialog's motion, which may differ from the preview.
+export function bakeBlend(r, motion) {
+  const track = trackFor(r, motion);
+  const blendTrack = track?.enabled && r.regions.items.some(l => l.enabled && l.count && pairFor(l)) ? track : null;
+  const matchedEnds = !blendTrack || valueAt(track, 0) === valueAt(track, motionSpec(r, motion).ticks);
+  return { blendTrack, matchedEnds };
+}
+
+export function bakePlan(r, { motion, fps, loop, compression = 'auto' }) {
+  check(r.regions?.simulated, 'Paint a region or enable an existing region before baking.');
+  check([5, 10, 15, 24, 30, 60].includes(fps), 'Choose an available sample rate.');
+  const idx = /^clip-\d+$/.test(motion) ? Number(motion.slice(5)) : -1;
+  const clip = r.clips[idx];
+  const sway = motion === 'sway',
+    kick = motion === 'nudge';
+  check(clip || sway || kick || motion === 'rest', 'Choose a motion to bake.');
+  if (kick)
+    check(r.totalSelected && r.regions.current.enabled, 'Select a painted, enabled region for Nudge.');
+  const duration = clip ? clip.duration : sway ? TAU / 4.2 : 2;
+  check(Number.isFinite(duration) && duration >= frameSeconds, 'Choose a clip with a nonzero duration.');
+  const { blendTrack, matchedEnds } = bakeBlend(r, motion);
+  const closed = !!loop && matchedEnds && (sway || isPeriodic(clip));
+  check(['auto', 'compressed', 'high', 'exact'].includes(compression), 'Choose a blend shape mode.');
+  check(duration <= 3600, 'For clips over an hour, send a shorter Timeline range.');
+  const ticks = Math.round(duration * 120);
+  const affected = new Set();
+  let active = 0;
+  for (const p of r.parts) {
+    for (let k = p.begin; k < p.begin + p.v; k++)
+      if (r.strength[k] > 0.001) {
+        affected.add(p.nodeIndex);
+        active++;
+      }
+  }
+  check(affected.size && !affected.has(undefined), 'Could not map a selected part to a GLB node.');
+  let expanded = 0;
+  const previous = new Map();
+  for (const part of r.parts)
+    if (affected.has(part.nodeIndex)) {
+      expanded += part.v;
+      previous.set(part.nodeIndex, part.mesh.morphTargetInfluences?.length || 0);
+    }
+  const old = [...previous.values()].reduce((a, b) => a + b, 0);
+  const fullIntervals = Math.min(ticks, Math.max(1, Math.round(duration * fps)));
+  const full = fullIntervals + (closed ? 0 : 1);
+  const allowed =
+    full <= 360 &&
+    expanded * full <= 18000000 &&
+    affected.size * full * full <= 12000000 &&
+    (old + full * affected.size) * (fullIntervals + 1) <= 12000000;
+  const compressed = compression === 'auto' ? !allowed || full > 90 : compression !== 'exact';
+  check(
+    compressed || allowed,
+    'This clip is too large for Exact. Choose Compressed to keep the sample rate.',
+  );
+  // Compressed tracks use the requested step and a final key at the exact
+  // source endpoint. Avoid a duplicate key from Float32 duration rounding.
+  const intervals = compressed
+    ? Math.min(ticks, Math.max(1, Math.ceil(duration * fps - Math.max(0.0001, duration * fps * 1e-7))))
+    : fullIntervals;
+  const samples = intervals + 1;
+  const frames = samples - (closed ? 1 : 0);
+  const high = compression === 'high';
+  // Bound expanded import size by the number of modes, not the duration.
+  // Reserve one compensation target per block, plus any original expressions.
+  let modes = 0,
+    sketch = 0;
+  if (compressed) {
+    const maxWidth = Math.floor(12000000 / samples);
+    const maxPerMesh = Math.floor(6000000 / samples);
+    const budget = Math.min(
+      high ? 96 : 48,
+      Math.max(2, frames),
+      Math.floor(18000000 / expanded),
+      Math.floor((maxWidth - old) / affected.size),
+      maxPerMesh - Math.max(...previous.values()),
+    );
+    modes = Math.floor((budget * axesPerBlock) / (axesPerBlock + 1));
+    check(
+      modes > 0,
+      'The combined weight tracks are too large. Use fewer meshes or a shorter Timeline range.',
+    );
+    sketch = Math.min(
+      2 * modes + 8,
+      Math.floor((192 * 1024 ** 2) / (12 * active)),
+      Math.floor(18000000 / (frames * affected.size)),
+    );
+    modes = Math.min(modes, sketch);
+  }
+  const cached = compressed && active * frames * 12 <= 48 * 1024 ** 2;
+  const shapes = compressed ? modes + Math.ceil(modes / axesPerBlock) : frames;
+  const tolerance = high ? 0.0025 : 0.01;
+  const sourceName = clip ? clip.name || 'Animation_' + (idx + 1) : sway ? 'Sway' : kick ? 'Nudge' : 'Settle';
+  return {
+    idx,
+    sourceName,
+    blendTrack,
+    closed,
+    kick,
+    sway,
+    duration,
+    ticks,
+    intervals,
+    shapes,
+    affected,
+    expanded,
+    samples,
+    frames,
+    compressed,
+    modes,
+    sketch,
+    cached,
+    tolerance,
+    fps,
+  };
+}
+
+function unique(base, existing) {
+  let name = base;
+  for (let i = 2; existing.has(name); i++) name = base + '_' + i;
+  existing.add(name);
+  return name;
+}
+function channel(animation, node, path, input, output) {
+  const sampler = animation.samplers.push({ input, output, interpolation: 'LINEAR' }) - 1;
+  animation.channels.push({ sampler, target: { node, path } });
+}
+function stripChannels(anim, discard) {
+  const samplers = [],
+    map = new Map();
+  anim.channels = anim.channels.filter((c) => !discard(c));
+  for (const c of anim.channels) {
+    if (!map.has(c.sampler)) map.set(c.sampler, samplers.push(anim.samplers[c.sampler]) - 1);
+    c.sampler = map.get(c.sampler);
+  }
+  anim.samplers = samplers;
+}
+
+// Existing expression animations need zeros for the new targets, including
+// both tangent rows in CUBICSPLINE. Do not modify a shared source sampler.
+async function extendExisting(r, writer, groups) {
+  let zeroTime;
+  const defaults = new Map();
+  for (const animation of writer.doc.animations) {
+    const padded = new Map(),
+      animated = new Set();
+    for (const c of animation.channels) {
+      const group = groups.get(c.target.node);
+      if (!group || c.target.path !== 'weights') continue;
+      animated.add(c.target.node);
+      const { old, width } = group;
+      const key = c.sampler + '-' + width;
+      if (!padded.has(key)) {
+        const s = animation.samplers[c.sampler];
+        const src = await r.sourceAccessor(s.output);
+        check(old > 0 && src.itemSize === 1 && src.count % old === 0, 'Invalid source morph animation.');
+        const count = (src.count / old) * width;
+        check(
+          count <= 12000000 && writer.size + count * 4 <= 384 * 1024 * 1024,
+          'The source has a large morph animation. Lower the sample rate or use a shorter clip.',
+        );
+        const values = new Float32Array(count);
+        for (let i = 0; i < src.count; i++) values[Math.floor(i / old) * width + (i % old)] = src.getX(i);
+        padded.set(key, animation.samplers.push({ ...s, output: writer.floats(values) }) - 1);
+      }
+      c.sampler = padded.get(key);
+    }
+    if (padded.size) stripChannels(animation, () => false);
+    // Godot retains a previously played shape's value if the next clip has
+    // no track for it. Explicitly return the original clips to their defaults.
+    for (const id of groups.keys())
+      if (!animated.has(id)) {
+        const node = writer.doc.nodes[id];
+        zeroTime ??= writer.floats(new Float32Array([0]));
+        if (!defaults.has(id))
+          defaults.set(
+            id,
+            writer.floats(Float32Array.from(node.weights ?? writer.doc.meshes[node.mesh].weights)),
+          );
+        channel(animation, id, 'weights', zeroTime, defaults.get(id));
+      }
+  }
+}
+
+function prepareGroup(writer, r, id, plan) {
+  const { doc } = writer,
+    node = doc.nodes[id];
+  const original = node.mesh;
+  // Shared mesh instances can be painted differently. Reuse the original
+  // accessors and duplicate only the JSON definition for this instance.
+  if (doc.nodes.some((x, i) => i !== id && x.mesh === original)) {
+    node.mesh = doc.meshes.push(copy(doc.meshes[original])) - 1;
+  }
+  const mesh = doc.meshes[node.mesh],
+    parts = r.parts.filter((x) => x.nodeIndex === id);
+  const old = mesh.primitives[0].targets?.length || 0;
+  const writers = mesh.primitives.map((primitive, i) => {
+    const p = parts.find((q) => q.primitiveIndex === i);
+    check(
+      p &&
+        doc.accessors[primitive.attributes.POSITION].count === p.v &&
+        (primitive.targets?.length || 0) === old &&
+        [4, 5, 6].includes(primitive.mode ?? 4),
+      'A selected mesh contains unsupported primitives. Export it as triangles with matching targets.',
+    );
+    check(
+      primitive.attributes.JOINTS_1 === undefined,
+      'Export the selected mesh with at most four bone influences per vertex.',
+    );
+    return shapeWriter(writer, r, p, primitive, plan.compressed);
+  });
+  const part = parts.find((p) => p.mesh.morphTargetInfluences?.length === old);
+  const fit = plan.compressed ? new MotionBasis(r, parts, plan) : null;
+  const saved = old && fit ? new Float32Array(old * plan.samples) : null;
+  const write = (local) => {
+    for (const emit of writers) emit(local);
+  };
+  const group = {
+    old,
+    fit,
+    width: 0,
+    values: null,
+    allocate(shapes) {
+      const width = (this.width = old + shapes);
+      check(width * plan.samples <= 12000000, 'Too many existing shapes for this weight track.');
+      mesh.extras ??= {};
+      const names = Array.from({ length: old }, (_, i) => mesh.extras.targetNames?.[i] ?? 'Shape_' + (i + 1));
+      const used = new Set(names);
+      for (let k = 0; k < shapes; k++) names.push(unique('SoftLab_' + String(k + 1).padStart(3, '0'), used));
+      mesh.extras.targetNames = names;
+      const pad = (src) => Array.from({ length: width }, (_, i) => (i < old ? (src?.[i] ?? 0) : 0));
+      mesh.weights = pad(mesh.weights);
+      if (node.weights) node.weights = pad(node.weights);
+      this.values = new Float32Array(width * plan.samples);
+    },
+    append(sample, local) {
+      const j = sample * (fit ? old : this.width);
+      const dst = saved || this.values;
+      for (let i = 0; i < old; i++)
+        dst[j + i] = part?.mesh.morphTargetInfluences[i] ?? node.weights?.[i] ?? mesh.weights?.[i] ?? 0;
+      const loopEnd = sample === plan.frames;
+      if (fit) {
+        if (!loopEnd) fit.record(sample, local);
+      } else {
+        if (!loopEnd) write(local);
+        this.values[j + old + (loopEnd ? 0 : sample)] = 1;
+      }
+    },
+    async compress(local, pulse) {
+      await fit.solve(pulse);
+      this.allocate(fit.shapes);
+      if (saved) {
+        for (let k = 0; k < plan.samples; ++k)
+          for (let i = 0; i < old; ++i) this.values[k * this.width + i] = saved[k * old + i];
+      }
+      await fit.emit(local, write, this.values, this.width, old, pulse);
+      if (plan.closed) this.values.copyWithin(plan.frames * this.width, 0, this.width);
+    },
+  };
+  if (!fit) group.allocate(plan.shapes);
+  return group;
+}
+
+function swayTrack(r, doc, animation, writer, times, input) {
+  const scene = doc.scenes[doc.scene ?? 0];
+  const parent = doc.nodes.push({ name: 'SoftLab_Sway', children: scene.nodes }) - 1;
+  scene.nodes = [parent];
+  const position = new Float32Array(times.length * 3),
+    rotation = new Float32Array(times.length * 4);
+  const matrix = new Matrix4(),
+    inverse = r.fit.clone().invert();
+  const v = new Vector3(),
+    s = new Vector3(),
+    q = new Quaternion();
+  for (let i = 0; i < times.length; i++) {
+    const t = times[i];
+    matrix.makeRotationZ(0.105 * Math.sin(4.2 * t));
+    matrix.setPosition(0.13 * Math.sin(4.2 * t), 0.09 * Math.sin(8.4 * t), 0);
+    matrix.premultiply(inverse).multiply(r.fit).decompose(v, q, s);
+    v.toArray(position, i * 3);
+    q.toArray(rotation, i * 4);
+  }
+  position.set(position.subarray(0, 3), position.length - 3);
+  rotation.set(rotation.subarray(0, 4), rotation.length - 4);
+  channel(animation, parent, 'translation', input, writer.floats(position, 3));
+  channel(animation, parent, 'rotation', input, writer.floats(rotation, 4));
+  // Leave the auxiliary sway transform at identity on the original clips.
+  if (doc.animations.length) {
+    const zero = writer.floats(new Float32Array([0]));
+    const origin = writer.floats(new Float32Array([0, 0, 0]), 3);
+    const identity = writer.floats(new Float32Array([0, 0, 0, 1]), 4);
+    for (const original of doc.animations) {
+      channel(original, parent, 'translation', zero, origin);
+      channel(original, parent, 'rotation', zero, identity);
+    }
+  }
+}
+
+// The editor pauses drawing during export. Re-simulate deterministically at
+// 120 Hz with the exact masks and materials, independent of preview quality,
+// playback speed or the machine's rendering rate.
+export async function bakeGLB(r, options = {}) {
+  const {
+    motion = r.motion,
+    fps = 30,
+    loop = false,
+    signal,
+    onProgress = () => {},
+    returnTime = 0,
+  } = options;
+  const checkAbort = () => {
+    if (signal?.aborted) throw new DOMException('Bake cancelled.', 'AbortError');
+  };
+  checkAbort();
+  const plan = bakePlan(r, { motion, fps, loop, compression: options.compression });
+  const { closed, duration, intervals, ticks, affected, idx } = plan;
+  const writer = new GLBWriter(r.source),
+    doc = writer.doc;
+  const animation = idx >= 0 ? copy(doc.animations[idx]) : { channels: [], samplers: [] };
+  animation.name = unique(plan.sourceName + '_Baked', new Set(doc.animations.map((a) => a.name)));
+  stripChannels(animation, (c) => c.target.path === 'weights' && affected.has(c.target.node));
+  const times = new Float32Array(plan.samples);
+  const keyTicks = new Int32Array(plan.samples);
+  for (let k = 0; k <= intervals; ++k) {
+    const key =
+      k === intervals
+        ? ticks
+        : plan.compressed
+          ? Math.min(Math.round((k * 120) / fps), ticks - (intervals - k))
+          : Math.round((k * ticks) / intervals);
+    keyTicks[k] = key;
+    times[k] = plan.compressed && k !== intervals ? key / 120 : (key * duration) / ticks;
+  }
+  const input = writer.floats(times);
+  const groups = new Map();
+  for (const id of affected) groups.set(id, prepareGroup(writer, r, id, plan));
+  const oldMotion = r.motion;
+  const previewPercent = r.regions.animated?.percent ?? null;
+  const warm = closed ? Math.min(480, Math.max(150, ticks * 2)) : 0;
+  const normalized = (tick) => {
+    if (tick === ticks) return idx >= 0 ? duration * (1 - 1e-10) : duration;
+    const i = tick < 0 ? ((tick % ticks) + ticks) % ticks : tick;
+    return plan.compressed ? i / 120 : (i * duration) / ticks;
+  };
+  const local = new Float32Array(r.e.memory.buffer, r.e.ch_ptr(19), r.n * 3);
+  let last = performance.now(),
+    stage = 'Preparing the bake',
+    ratio = 0;
+  async function pulse(force = false) {
+    checkAbort();
+    if (!force && performance.now() - last < 30) return;
+    onProgress(ratio, stage);
+    await pause();
+    checkAbort();
+    last = performance.now();
+  }
+  async function simulate(project, start, end) {
+    let key = 0;
+    r.changeMotion(plan.kick ? 'rest' : motion);
+    r.poseAt(normalized(-warm));
+    r.e.ch_reset();
+    // Also clear a keyed preview when exporting an unkeyed motion.
+    if (!plan.blendTrack) driveBlend(r.regions, null);
+    if (plan.kick) r.e.ch_kick(1.12, 3.38, 0.45);
+    for (let tick = -warm; tick <= ticks; tick++) {
+      // Both the initial simulation and any compression replay run this loop.
+      if (plan.blendTrack) {
+        const phase = tick < 0 ? ((tick % ticks) + ticks) % ticks : tick;
+        driveBlend(r.regions, valueAt(plan.blendTrack, phase));
+      }
+      if (tick > -warm) {
+        if (r.motion !== 'rest') r.poseAt(normalized(tick), true);
+        r.e.ch_bake_step();
+      }
+      if (tick === keyTicks[key]) {
+        check(
+          r.e.ch_local_offsets() >= 0,
+          'A selected bone has a collapsed transform. Remove zero scales and bake again.',
+        );
+        for (const group of groups.values()) {
+          if (!project) group.append(key, local);
+          else if (key < plan.frames) group.fit.project(key, local);
+        }
+        key++;
+      }
+      if (performance.now() - last >= 30) {
+        ratio = start + ((tick + warm) / (ticks + warm)) * (end - start);
+        stage = tick < 0 ? 'Warming up the loop' : project ? 'Fitting motion' : 'Simulating motion';
+        await pulse();
+      }
+    }
+    check(key === plan.samples, 'A simulation sample was missed.');
+  }
+  try {
+    const split = plan.cached ? 0.65 : 0.43;
+    await simulate(false, 0, plan.compressed ? split : 0.96);
+    if (plan.compressed) {
+      stage = 'Finding reusable shapes';
+      ratio = split;
+      await pulse(true);
+      for (const g of groups.values()) await g.fit.orthogonalize(pulse);
+      if (plan.cached) {
+        stage = 'Fitting motion';
+        for (let k = 0; k < plan.frames; ++k) {
+          for (const g of groups.values()) g.fit.project(k);
+          ratio = split + (0.22 * k) / plan.frames;
+          if (performance.now() - last >= 30) await pulse();
+        }
+      } else {
+        // Long or dense recordings replay the deterministic simulation instead
+        // of retaining positions for every frame in browser memory.
+        await simulate(true, split, 0.87);
+      }
+      stage = 'Compressing blend shapes';
+      ratio = 0.87;
+      await pulse(true);
+      plan.shapes = 0;
+      plan.error = 0;
+      plan.totalShapes = 0;
+      for (const g of groups.values()) {
+        await g.compress(local, pulse);
+        plan.error = Math.max(plan.error, g.fit.error);
+        plan.shapes = Math.max(plan.shapes, g.fit.shapes);
+        plan.totalShapes += g.fit.shapes;
+        ratio += 0.095 / groups.size;
+      }
+    }
+    stage = 'Writing GLB';
+    ratio = 0.97;
+    await pulse(true);
+    await extendExisting(r, writer, groups);
+    checkAbort();
+    if (plan.sway) swayTrack(r, doc, animation, writer, times, input);
+    for (const [id, g] of groups) channel(animation, id, 'weights', input, writer.floats(g.values));
+    doc.animations.unshift(animation);
+    const blob = writer.finish();
+    onProgress(1, 'Ready');
+    return { blob, clipName: animation.name, plan };
+  } finally {
+    r.changeMotion(oldMotion);
+    r.poseAt(returnTime);
+    r.e.ch_reset();
+    driveBlend(r.regions, previewPercent);
+    ++r.shapeVersion;
+  }
+}
