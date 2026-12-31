@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """SoftLab. All Blender data and UI access stays on Blender's main thread."""
 import atexit
+from contextlib import ExitStack
 import math
 from pathlib import Path
 import shutil
@@ -12,8 +13,8 @@ from bpy.props import BoolProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
 from . import playback
-from .apply import apply_bake
-from .binding import Origin, SceneBinding, glTF2ExportUserExtension, managed_tracks, uid
+from .apply import apply_bake, preflight_bake
+from .binding import ACTION_LINKS, Origin, SceneBinding, glTF2ExportUserExtension, managed_tracks, uid
 from .character import _rig, selected_rig, snapshot
 from .regions import RegionSync
 from .session import Session
@@ -164,8 +165,7 @@ class SOFTLAB_OT_send_selected(bpy.types.Operator):
                 previous = playback.choices(rig)
                 binding.target = dict(
                     rig=rig.name,
-                    clips=[dict(kind=o.kind, label=o.label, slot=o.slot, replacing=o.key in previous)
-                           for _, o in binding.clips],
+                    clips=binding.clip_targets(rig, previous),
                     tests=[k[0][5:] for k in previous if k[0].startswith('TEST:')])
                 return path
 
@@ -206,6 +206,8 @@ class SOFTLAB_OT_clear_regions(bpy.types.Operator):
     def execute(self, context):
         rig = selected_rig(context)
         rig.property_unset('softlab_region_store')
+        if ACTION_LINKS in rig:
+            del rig[ACTION_LINKS]
         _redraw()
         return {'FINISHED'}
 
@@ -558,11 +560,113 @@ class SOFTLAB_OT_apply(bpy.types.Operator):
                 context.window.cursor_set('DEFAULT')
         s.applied = data['id']
         s.applied_ids.add(s.applied)
+        s.unchecked.add(s.applied)
         _redraw()
         target = 'mesh' if meshes == 1 else 'meshes'
         name = s.binding.origin(data).label
         self.report({'INFO'}, f'Applied {name} on {meshes} {target} with {count} keys, frames {first:g}–{last:g}.')
         return {'FINISHED'}
+
+
+class SOFTLAB_OT_check_result(bpy.types.Operator):
+    """Include or exclude this returned clip from Apply Selected"""
+    bl_idname = 'softlab.check_result'
+    bl_label = 'Include in Apply Selected'
+    result_id: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        s = _session
+        if not s or self.result_id not in s.results:
+            return {'CANCELLED'}
+        s.unchecked.symmetric_difference_update([self.result_id])
+        _redraw()
+        return {'FINISHED'}
+
+
+def _review_results(context, s):
+    for key, data in s.results.items():
+        try:
+            _, label, replaces = _apply_target(context, s.binding, data)
+            state = 'Replace' if replaces else 'New'
+        except ValueError:
+            label, state = data['clip'], 'Blocked'
+        yield key, label, state, state != 'Blocked' and key not in s.unchecked
+
+
+class SOFTLAB_OT_apply_selected(bpy.types.Operator):
+    """Check every selected result and apply its shape keys to the original rig"""
+    bl_idname = 'softlab.apply_selected'
+    bl_label = 'Apply Selected'
+    bl_options = {'UNDO'}
+    result_ids: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        return SOFTLAB_OT_apply.poll(context)
+
+    def invoke(self, context, event):
+        s = _session
+        review = [(k, label, state) for k, label, state, checked in _review_results(context, s) if checked]
+        if not review:
+            return {'CANCELLED'}
+        self.result_ids = ','.join(k for k, _, _ in review)
+        count = sum(state == 'Replace' for _, _, state in review)
+        if count:
+            return context.window_manager.invoke_confirm(
+                self, event, title='Apply selected physics to the original?',
+                message=f'{len(review)} selected. This replaces {count} existing bake(s). Other clips stay intact.',
+                confirm_text='Apply Selected')
+        return self.execute(context)
+
+    def execute(self, context):
+        s = _session
+        ids = (self.result_ids.split(',') if self.result_ids else
+               [key for key, _, _, checked in _review_results(context, s) if checked])
+        if not ids or len(set(ids)) != len(ids):
+            self.report({'WARNING'}, 'Select one or more distinct, available results.')
+            return {'CANCELLED'}
+        if context.window:
+            context.window.cursor_set('WAIT')
+        applied, failed = [], []
+        label = 'Clip'
+        try:
+            with ExitStack() as stack:
+                targets, pinned = set(), []
+                for key in ids:
+                    path, data = stack.enter_context(s.pin_bake(key, batch=True))
+                    label = data['clip']
+                    _, label, _ = _apply_target(context, s.binding, data)
+                    identity = s.binding.origin(data).key
+                    if identity in targets:
+                        raise ValueError('Two results target the same animation. Select only one.')
+                    targets.add(identity)
+                    preflight_bake(context, s.binding, s.source, path, data)
+                    pinned.append((label, path, data))
+                # A result may have been superseded during the preflight.
+                s.refresh()
+                if any(key not in s.results for key in ids):
+                    raise ValueError('New results arrived. Review the selection again.')
+                for label, path, data in pinned:
+                    try:
+                        apply_bake(context, s.binding, s.source, path, data)
+                    except Exception as exc:
+                        failed.append(f'{label} ({exc})')
+                        continue
+                    s.applied = data['id']
+                    s.applied_ids.add(s.applied)
+                    s.unchecked.add(s.applied)
+                    applied.append(label)
+        except Exception as exc:
+            failed.append(f'{label} ({exc})')
+        finally:
+            if context.window:
+                context.window.cursor_set('DEFAULT')
+            _redraw()
+        message = 'Applied ' + ', '.join(applied) + '.' if applied else 'No clips applied.'
+        if failed:
+            message += ' Check ' + ', '.join(failed) + '.'
+        self.report({'WARNING'} if failed else {'INFO'}, message)
+        return {'FINISHED'} if applied else {'CANCELLED'}
 
 
 class SOFTLAB_OT_import(bpy.types.Operator):
@@ -704,11 +808,26 @@ class SOFTLAB_PT_main(bpy.types.Panel):
             if len(s.results) > 1:
                 box.label(text='Returned clips', icon='IMPORT')
                 column = box.column(align=True)
-                for item in s.results.values():
-                    key = item['id']
-                    icon = 'CHECKMARK' if key in s.applied_ids else 'ACTION'
-                    column.operator('softlab.choose_result', text=item['clip'], icon=icon,
-                                    depress=key == result['id']).result_id = key
+                if s.binding and s.binding.nodes:
+                    count = 0
+                    for key, label, state, checked in _review_results(context, s):
+                        row = column.row(align=True)
+                        checkbox = row.row(align=True)
+                        checkbox.enabled = state != 'Blocked'
+                        checkbox.operator('softlab.check_result', text='',
+                                          icon='CHECKBOX_HLT' if checked else 'CHECKBOX_DEHLT').result_id = key
+                        row.operator('softlab.choose_result', text=label,
+                                     depress=key == result['id']).result_id = key
+                        row.label(text='Applied' if key in s.applied_ids and state == 'Replace' and not checked else state)
+                        count += int(checked)
+                    row = box.row()
+                    row.enabled = count > 0
+                    row.operator('softlab.apply_selected', text=f'Apply Selected ({count})', icon='SHAPEKEY_DATA')
+                else:
+                    for key, item in s.results.items():
+                        icon = 'CHECKMARK' if key in s.imported_ids else 'ACTION'
+                        column.operator('softlab.choose_result', text=item['clip'], icon=icon,
+                                        depress=key == result['id']).result_id = key
             else:
                 box.label(text=result['clip'], icon='ACTION')
             box.label(text=f"{result['duration']:.2f} s   /   {result['fps']} fps   /   {result['size']/1e6:.1f} MB")
@@ -767,7 +886,7 @@ _classes = (SOFTLAB_OT_send_selected, SOFTLAB_OT_clear_regions, SOFTLAB_OT_open,
             SOFTLAB_OT_save_source,
             SOFTLAB_OT_reopen, SOFTLAB_OT_copy, SOFTLAB_OT_end,
             SOFTLAB_OT_mute, SOFTLAB_OT_result, SOFTLAB_OT_activate, SOFTLAB_OT_link_earlier,
-            SOFTLAB_OT_apply, SOFTLAB_OT_import,
+            SOFTLAB_OT_apply, SOFTLAB_OT_check_result, SOFTLAB_OT_apply_selected, SOFTLAB_OT_import,
             SOFTLAB_Preferences, SOFTLAB_PT_main)
 
 

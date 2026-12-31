@@ -152,7 +152,7 @@ class _Update:
         obj.data.update()
 
 
-def apply_bake(context, binding, source, path, receipt):
+def _plan_bake(context, binding, source, path, receipt):
     # Resolve and validate every destination before adding even a Basis key.
     plans = prepare(context, binding, source, path, receipt)
     origin = binding.origin(receipt)
@@ -172,12 +172,25 @@ def apply_bake(context, binding, source, path, receipt):
                 raise ValueError(f'Cannot replace the previous bake on {obj.name}. Make this mesh single-user.')
             retire.extend((obj, prior) for prior in _validate(obj, origin.key))
     muted = bool(old_keys) and all(k is not None and k.mute for k in old_keys)
+    return rig, origin, action, updates, retire, muted
+
+
+def preflight_bake(context, binding, source, path, receipt):
+    # Discard coordinates here. A move set should never require the sum of
+    # every expanded animation in temporary memory.
+    _plan_bake(context, binding, source, path, receipt)
+
+
+def apply_bake(context, binding, source, path, receipt):
+    rig, origin, action, updates, retire, muted = _plan_bake(context, binding, source, path, receipt)
     staged = []
     with playback.suspended():
         try:
             for u in updates:
                 staged.append(u)
                 u.stage(origin, action, muted)
+                if receipt.get('id'):
+                    u.action['softlab_bake_id'] = receipt['id']
         except Exception:
             for u in reversed(staged):
                 u.rollback()

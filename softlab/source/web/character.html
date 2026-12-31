@@ -228,6 +228,10 @@
 <dialog id="bakeDialog" aria-labelledby="bakeTitle">
   <h2 id="bakeTitle"><i data-i="block"></i>Bake animation</h2>
   <p id="bakeFile"></p>
+  <div class="segments" id="bakeTabs" role="group" aria-label="Bake mode">
+    <button type="button" id="singleTab" aria-pressed="true">Single clip</button>
+    <button type="button" id="batchTab" aria-pressed="false">Batch</button>
+  </div>
   <p class="bakeSummary">Export a new GLB with animated blend shapes. The rig and original clips stay in the file.</p>
   <div class="row" id="bakeDestination" hidden>
     <span>Destination</span>
@@ -236,6 +240,7 @@
       <button type="button" id="bakeToFile" aria-pressed="false">GLB file</button>
     </div>
   </div>
+  <div id="singleBake">
   <div class="bakeFields">
     <label>Motion<span class="selectbox"><select id="bakeMotion" aria-label="Motion to bake"></select><i data-i="chev"></i></span></label>
     <label>Sample rate<span class="selectbox"><select id="bakeRate" aria-label="Bake sample rate">
@@ -272,6 +277,34 @@
     <button type="button" class="export" id="bakeStart"><i data-i="download"></i><span id="bakeAction">Bake &amp; export</span></button>
     <a id="bakeDownload" class="export" hidden>Download again</a>
   </div>
+  </div>
+  <section id="batchPanel" hidden aria-label="Batch bake">
+    <p id="batchIntro"></p>
+    <div class="batchBar">
+      <label>Sample rate <select id="batchRate"></select></label>
+      <label>Default quality <select id="batchQuality"></select></label>
+    </div>
+    <div class="batchBar batchTools">
+      <strong id="batchCount"></strong>
+      <button type="button" id="batchAll">Select all</button>
+      <button type="button" id="batchNone">None</button>
+      <button type="button" id="batchChanged" title="Select new, changed and unverified clips">Needs bake</button>
+    </div>
+    <div id="batchList" role="group" aria-label="Source animations"></div>
+    <div id="batchEstimate"></div>
+    <progress id="batchProgress" value="0" max="1" hidden aria-label="Overall progress"></progress>
+    <div id="batchStatus" role="status"></div>
+    <div id="batchSaves" hidden>
+      <button type="button" class="secondary" id="batchZip">Download ZIP</button>
+      <span id="batchSize"></span>
+    </div>
+    <div class="batchBar batchActions">
+      <button type="button" class="secondary" id="batchClose">Close</button>
+      <button type="button" class="secondary" id="batchRetry" hidden>Retry failed</button>
+      <button type="button" class="export" id="batchResume" hidden>Saved · Continue</button>
+      <button type="button" class="export" id="batchStart">Bake selected</button>
+    </div>
+  </section>
 </dialog>
 <dialog id="boneDialog" aria-labelledby="boneTitle">
   <h2 id="boneTitle"><i data-i="bone"></i>Paint from bones</h2>
@@ -375,9 +408,13 @@
   <h3>Save your work</h3>
   <p>After Send Selected Character, SoftLab syncs paint and region settings to the original Blender rig. Wait for “Regions synced”, then save your .blend in Blender. Send the character again to recover your setup, even with a different action. Use Sync now to retry. If a painted mesh is missing or its topology changed, the previous setup stays protected.</p>
   <p>Save setup downloads every region’s name, weights, switch and settings as one JSON file. Older single-region setups open as Region 1. To resume, import the same GLB and choose Load setup. The original GLB is unchanged.</p>
+  <h3>Bake several animations · 1.19 beta</h3>
+  <p>Choose <strong>Bake GLB → Batch</strong> on a character with animation clips. Try Mica’s Wave and Hop at 30 fps. Set a default quality, then change the loop or quality for any clip. Loop needs matching poses and preset blend values at both ends. Choose <strong>Bake selected</strong> to process the checked clips in order. Blocked clips show what to fix. Stop keeps completed results. Use Retry for a failed clip.</p>
+  <p>Use <strong>Needs bake</strong> to select new, changed and unverified clips. Editing one blend curve affects that clip. Painting a shared region can affect every clip. Save setup keeps the settings and bake history. Keep the actual GLBs separately.</p>
+  <p>With GLB file output, save individual results or download a ZIP of all available files up to 128 MiB. For large sets, save the available files, check the downloads, then choose <strong>Saved · Continue</strong> to release them and keep baking. Download your results before closing the page or changing characters.</p>
   <h3>Return a bake to Blender</h3>
   <p>If Blender opened this character, choose Bake GLB → Blender → Bake for Blender. In Blender’s Object Mode, open the SoftLab panel. For a character sent from your scene, choose Apply to Original to add physics keys to its meshes. Import as New Copy brings in the whole GLB and is available for both workflows. Download GLB keeps a permanent file. Choosing a new file directly in this tab gives you the regular GLB download workflow.</p>
-  <p>To keep multiple bakes on one rig, send it with Motion set to Actions. In this dialog, select each clip and bake it in turn. In Blender, choose each result in Returned clips, click Apply to Original, then save the .blend. Use Saved bakes or the Action Editor to switch. Reapplying replaces only the selected clip. Keep SoftLab enabled for automatic switching.</p>
+  <p>To keep multiple bakes on one rig, send it with Motion set to Actions. In Batch, choose Blender and bake your selection. Review New, Replace and Blocked under Returned clips. In Object Mode, check the results you want and click <strong>Apply Selected</strong>. Save your .blend. Use Saved bakes or the Action Editor to switch. Keep SoftLab enabled for automatic switching. Use Timeline to capture a blended NLA performance as one clip.</p>
   <h3>Export to Blender or Godot</h3>
   <p>Choose Bake GLB and select a motion and sample rate. Bake &amp; export saves a new GLB. Play the clip ending in _Baked to see the simulated regions as shape keys or blend shapes. Auto keeps short bakes exact and compresses longer ones. Compressed uses reusable shapes with animated weights at the selected rate. Try Compressed · High detail for fast or complex motion. Exact saves one shape per sample and requires more memory. The original clips and rig remain available.</p>
   <p>Compression is approximate. The reported RMS error estimates how much of the simulated displacement was lost on the worst affected mesh, in local coordinates. If needed, increase detail or use Exact for a shorter clip.</p>

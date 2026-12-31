@@ -12,6 +12,7 @@ import numpy as np
 
 _active = None
 _OWNER = 'softlab_shapes_v1'
+ACTION_LINKS = 'softlab_source_links_v1'
 
 
 def uid(data):
@@ -112,6 +113,52 @@ class SceneBinding:
         self.by_name = {}
         self.complete = True
         self.regions = None
+        self.source_links = {}
+
+    def clip_targets(self, rig, previous):
+        """Re-use real Action references. Copies and distinct slots have separate identities."""
+        refs = rig.get(ACTION_LINKS, {})
+        tokens = {uid(a): token for token, a in refs.items() if isinstance(a, bpy.types.Action)}
+        targets = []
+        for _, origin in self.clips:
+            identifier = None
+            if origin.kind == 'ACTION':
+                token = tokens.setdefault(origin.action_id, secrets.token_hex(12))
+                identifier = f'action:{token}:{origin.slot}'
+                self.source_links[identifier] = (token, origin)
+            elif origin.kind == 'TIMELINE':
+                identifier = 'scene:timeline'
+            targets.append(dict(kind=origin.kind, label=origin.label, slot=origin.slot,
+                                replacing=origin.key in previous, id=identifier,
+                                applied=previous.get(origin.key, {}).get('softlab_bake_id')))
+        # A glTF clip that can't be distinguished from another one must not
+        # silently target the same action when staged separately.
+        for target in targets:
+            if target['id'] and sum(t['id'] == target['id'] for t in targets) > 1:
+                target['kind'] = 'AMBIGUOUS'
+        for target in targets:
+            if target['kind'] == 'AMBIGUOUS':
+                target['id'] = None
+        return targets
+
+    def save_links(self, rig, metadata):
+        # Opening the editor alone never adds a user to an action. Keep
+        # references only for keyed curves and recipes still in the setup.
+        wanted = {entry['id'] for key in ('blendTracks', 'bakeRecords')
+                  for entry in metadata.get(key, ())}
+        tokens = {i.split(':')[1] for i in wanted if re.fullmatch(r'action:[0-9a-f]{24}:-?[0-9]+', i)}
+        refs = rig.get(ACTION_LINKS, {})
+        keep = {k: a for k, a in refs.items() if k in tokens and isinstance(a, bpy.types.Action)}
+        for identifier in wanted.intersection(self.source_links):
+            token, origin = self.source_links[identifier]
+            action = next((a for a in bpy.data.actions if uid(a) == origin.action_id), None)
+            if action is not None:
+                keep[token] = action
+        if keep:
+            if set(keep) != set(refs.keys()) or any(refs.get(k) != a for k, a in keep.items()):
+                rig[ACTION_LINKS] = keep
+        elif ACTION_LINKS in rig:
+            del rig[ACTION_LINKS]
 
     def add_actions(self, obj):
         ad = obj.animation_data
@@ -175,7 +222,7 @@ class SceneBinding:
         if not 0 <= index < len(self.clips) or self.clips[index][0] != label:
             raise ValueError('The returned animation does not match the sent clips. Send the rig again.')
         result = self.clips[index][1]
-        if result.kind == 'AMBIGUOUS':
+        if result.kind == 'AMBIGUOUS' or sum(other.key == result.key for _, other in self.clips) > 1:
             raise ValueError('Multiple rig slots match this clip. Send a single slot or use Timeline.')
         return result
 

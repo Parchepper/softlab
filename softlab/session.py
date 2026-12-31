@@ -52,6 +52,7 @@ class Session:
         self.results = {}
         self.latest = ''
         self.applied_ids = set()
+        self.unchecked = set()
         self.imported_ids = set()
         self.imported = ''
         self.process = None
@@ -120,11 +121,12 @@ class Session:
                 self.result = incoming[self.latest]
                 self.applied_ids.intersection_update(incoming)
                 self.imported_ids.intersection_update(incoming)
+                self.unchecked.intersection_update(incoming)
         if not self.error and (self.process is None or self.process.poll() is not None):
             self.error = 'Local editor stopped. Send the character or open the GLB again.'
 
     @contextmanager
-    def pin_bake(self, expected):
+    def pin_bake(self, expected, *, batch=False):
         # Keep a stable filename throughout glTF loading, even if the user
         # exports another bake from a different browser tab during import.
         self.refresh()
@@ -132,7 +134,7 @@ class Session:
         if not receipt:
             raise ValueError('A different bake arrived. Review it in the SoftLab sidebar and try again.')
         source = self.work / (receipt['id'] + '.glb')
-        pinned = self.work / 'SoftLab-Baked.glb'
+        pinned = self.work / (('review-' + expected + '.glb') if batch else 'SoftLab-Baked.glb')
         try:
             try:
                 os.link(source, pinned)

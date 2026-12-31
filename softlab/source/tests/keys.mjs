@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Rig } from '../web/rig.js';
 import { Regions } from '../web/regions.js';
 import { blendSettings, driveBlend, pairFor } from '../web/preset-pairs.js';
-import { motionSpec, trackFor, validateTracks, valueAt, withKey } from '../web/blend-keys.js';
+import { associateTracks, motionSpec, trackFor, validateTracks, valueAt, withKey } from '../web/blend-keys.js';
 import { bakeGLB, bakePlan } from '../web/bake.js';
 
 const track = { id: 'clip:0:Hop', enabled: true, interpolation: 'linear', keys: [[10, 0], [110, 100]] };
@@ -19,10 +19,13 @@ assert.throws(() => validateTracks([track, track]));
 for (const keys of [[], [[-1, 70]], [[0, 30], [0, 11]], [[15, 2], [10, 70]], [[1, 101]], [[.5, 77]]])
   assert.throws(() => validateTracks([{ ...track, keys }]));
 const fake = { clips: ['Walk', 'Hop', 'Hop'].map(name => ({ name, duration: 2 })), regions: { blendTracks: [track] } };
-assert.equal(trackFor(fake, 'clip-1'), track);
-assert.equal(motionSpec(fake, 'clip-2').id, 'clip:1:Hop');
-fake.clips.reverse();
-assert.equal(trackFor(fake, 'clip-0'), track);
+fake.id = 'source';
+assert.equal(associateTracks(fake, validateTracks([track]), null)[0].id, track.id);
+fake.regions.blendTracks = associateTracks(fake, validateTracks([track]), () => '2');
+assert.equal(trackFor(fake, 'clip-1').id, 'source:source:1');
+assert.equal(motionSpec(fake, 'clip-2').id, 'source:source:2');
+fake.clips[1].name = 'Renamed';
+assert.equal(trackFor(fake, 'clip-1').id, 'source:source:1');
 assert.equal(trackFor(fake, 'clip-2'), undefined);
 console.log('PASS  Blend interpolation, holds, duplicate key update, validation and clip identity');
 
@@ -37,8 +40,10 @@ const base = layers.save();
 const opts = { motion: 'clip-1', fps: 30, loop: true };
 const hop = { ...track, keys: [[0, 0], [100, 100], [198, 2]] };
 const wave = { ...track, id: 'clip:0:Wave', keys: [[0, 73]] };
+layers.load({ ...base, blendTracks: [hop, wave] });
+hop.id = motionSpec(rig, 'clip-1').id;
+wave.id = motionSpec(rig, 'clip-0').id;
 const setup = { ...base, blendTracks: [hop, wave] };
-layers.load(setup);
 const plan = bakePlan(rig, opts);
 assert.equal(plan.ticks, 198);
 assert(!plan.closed);

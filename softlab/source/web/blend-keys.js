@@ -10,12 +10,39 @@ export function motionSpec(rig, motion = rig.motion) {
     const clip = rig.clips[index];
     if (!clip) return null;
     duration = clip.duration;
-    let occurrence = 0;
-    for (let i = 0; i < index; i++) if (rig.clips[i].name === clip.name) occurrence++;
-    id = 'clip:' + occurrence + ':' + (clip.name || '');
+    id = rig.blenderLink?.target?.clips?.[index]?.id || 'source:' + rig.id + ':' + index;
   }
   if (!(duration >= 1 / 120 && duration <= 3600)) return null;
   return { id, duration, ticks: Math.round(duration * 120) };
+}
+
+// Older setups used a display name and an occurrence counter. Never assume
+// that the order of two identically named actions survived a fresh export.
+export function associateTracks(rig, tracks, choose = globalThis.prompt?.bind(globalThis)) {
+  const used = new Set(tracks.map(t => t.id));
+  for (const track of tracks) {
+    const old = /^clip:(\d+):([\s\S]*)$/.exec(track.id);
+    if (!old) continue;
+    const matches = rig.clips.map((c, i) => ({ name: c.name || '', i, spec: motionSpec(rig, 'clip-' + i) }))
+      .filter(v => v.name === old[2] && v.spec && rig.blenderLink?.target?.clips?.[v.i]?.kind !== 'AMBIGUOUS');
+    let match;
+    if (matches.length === 1 && old[1] === '0' &&
+        !tracks.some(t => t.id !== track.id && t.id.replace(/^clip:\d+:/, '') === old[2])) {
+      match = matches[0];
+    } else if (matches.length && choose) {
+      const options = matches.filter(v => !used.has(v.spec.id));
+      if (options.length) {
+        const selected = choose('Choose the source number for the saved blend keys of “' + old[2] +
+          '” (old take ' + (Number(old[1]) + 1) + '). Cancel to keep the keys unassigned.\n' +
+          options.map(v => (v.i+1) + ' · ' + v.name + ' · ' + v.spec.duration.toFixed(2) + ' s').join('\n'));
+        match = options.find(v => String(v.i+1) === selected?.trim());
+      }
+    }
+    if (!match || used.has(match.spec.id)) continue;
+    track.id = match.spec.id;
+    used.add(track.id);
+  }
+  return tracks;
 }
 
 export function trackFor(rig, motion = rig.motion) {

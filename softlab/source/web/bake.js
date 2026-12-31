@@ -46,23 +46,7 @@ export function bakeBlend(r, motion) {
   return { blendTrack, matchedEnds };
 }
 
-export function bakePlan(r, { motion, fps, loop, compression = 'auto' }) {
-  check(r.regions?.simulated, 'Paint a region or enable an existing region before baking.');
-  check([5, 10, 15, 24, 30, 60].includes(fps), 'Choose an available sample rate.');
-  const idx = /^clip-\d+$/.test(motion) ? Number(motion.slice(5)) : -1;
-  const clip = r.clips[idx];
-  const sway = motion === 'sway',
-    kick = motion === 'nudge';
-  check(clip || sway || kick || motion === 'rest', 'Choose a motion to bake.');
-  if (kick)
-    check(r.totalSelected && r.regions.current.enabled, 'Select a painted, enabled region for Nudge.');
-  const duration = clip ? clip.duration : sway ? TAU / 4.2 : 2;
-  check(Number.isFinite(duration) && duration >= frameSeconds, 'Choose a clip with a nonzero duration.');
-  const { blendTrack, matchedEnds } = bakeBlend(r, motion);
-  const closed = !!loop && matchedEnds && (sway || isPeriodic(clip));
-  check(['auto', 'compressed', 'high', 'exact'].includes(compression), 'Choose a blend shape mode.');
-  check(duration <= 3600, 'For clips over an hour, send a shorter Timeline range.');
-  const ticks = Math.round(duration * 120);
+export function bakeGeometry(r) {
   const affected = new Set();
   let active = 0;
   for (const p of r.parts) {
@@ -84,6 +68,27 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }) {
       nodes.get(id).vertices += part.v;
     }
   const old = [...previous.values()].reduce((a, b) => a + b, 0);
+  return { affected, active, expanded, previous, nodes, old };
+}
+
+export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometry) {
+  check(r.regions?.simulated, 'Paint a region or enable an existing region before baking.');
+  check([5, 10, 15, 24, 30, 60].includes(fps), 'Choose an available sample rate.');
+  const idx = /^clip-\d+$/.test(motion) ? Number(motion.slice(5)) : -1;
+  const clip = r.clips[idx];
+  const sway = motion === 'sway',
+    kick = motion === 'nudge';
+  check(clip || sway || kick || motion === 'rest', 'Choose a motion to bake.');
+  if (kick)
+    check(r.totalSelected && r.regions.current.enabled, 'Select a painted, enabled region for Nudge.');
+  const duration = clip ? clip.duration : sway ? TAU / 4.2 : 2;
+  check(Number.isFinite(duration) && duration >= frameSeconds, 'Choose a clip with a nonzero duration.');
+  const { blendTrack, matchedEnds } = bakeBlend(r, motion);
+  const closed = !!loop && matchedEnds && (sway || isPeriodic(clip));
+  check(['auto', 'compressed', 'high', 'exact'].includes(compression), 'Choose a blend shape mode.');
+  check(duration <= 3600, 'For clips over an hour, send a shorter Timeline range.');
+  const ticks = Math.round(duration * 120);
+  const { affected, active, expanded, previous, nodes, old } = geometry || bakeGeometry(r);
   const fullIntervals = Math.min(ticks, Math.max(1, Math.round(duration * fps)));
   const full = fullIntervals + (closed ? 0 : 1);
   const allowed =
@@ -129,6 +134,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }) {
       Math.floor(18000000 / (frames * affected.size)),
     );
     modes = Math.min(modes, sketch);
+    check(modes > 0, 'Not enough space for compression. Use fewer meshes or shorten this clip.');
   }
   const cached = compressed && active * frames * 12 <= 48 * 1024 ** 2;
   const shapes = compressed ? modes + Math.ceil(modes / axesPerBlock) : frames;

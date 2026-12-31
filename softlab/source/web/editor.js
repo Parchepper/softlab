@@ -107,6 +107,7 @@ export class CharacterEditor {
         throw error;
       }
       this.rig?.blenderLink?.sync?.dispose();
+      this.releaseBakes?.();
       this.rig?.dispose();
       this.rig = r;
       this.timing = null;
@@ -145,8 +146,12 @@ export class CharacterEditor {
       motion.replaceChildren();
       addOption(motion, 'Rest pose', 'rest');
       addOption(motion, 'Test sway', 'sway');
-      for (const [i, clip] of r.clips.entries())
-        addOption(motion, clip.name || 'Animation ' + (i + 1), 'clip-' + i);
+      const counts = new Map();
+      for (const c of r.clips) counts.set(c.name, (counts.get(c.name) || 0) + 1);
+      for (const [i, clip] of r.clips.entries()) {
+        const label = clip.name || 'Animation ' + (i + 1);
+        addOption(motion, counts.get(clip.name) > 1 ? (i + 1) + ' · ' + label : label, 'clip-' + i);
+      }
       if (mica) {
         list.value = 'mesh:2';
         r.partWeights('mesh:2', 'replace');
@@ -564,9 +569,10 @@ export class CharacterEditor {
       if (file.size > 2097152 + maxRegions * 4 * Math.ceil((4 * r.n) / 3))
         throw Error('Choose a SoftLab setup JSON.');
       const data = JSON.parse(await file.text());
-      if (this.rig !== r || !r) return;
+      if (this.rig !== r || !r || $('bakeDialog').open) return;
       this.view.finish();
       this.regions.load(data);
+      this.resetBakePrefs?.();
       this.showSetup(data);
       this.notify('Setup loaded. Press play to preview.');
     } catch (err) {

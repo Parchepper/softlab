@@ -1,4 +1,5 @@
 import { bakeBlend, bakePlan, bakeGLB, loopIssue } from './bake.js';
+import { bindBatch } from './batch-dialog.js';
 
 const $ = (id) => document.getElementById(id);
 export function outputFile(r, name) {
@@ -62,6 +63,7 @@ export function bindBake(editor) {
     toFile = $('bakeToFile');
   let send = false,
     posting = false;
+  const batch = bindBatch(editor, () => send);
   function setDestination(connected) {
     send = connected;
     toBlender.setAttribute('aria-pressed', String(send));
@@ -69,7 +71,7 @@ export function bindBake(editor) {
     $('bakeAction').textContent = send ? 'Bake for Blender' : 'Bake & export';
     dialog.querySelector('.bakeSummary').textContent = send
       ? editor.rig?.blenderLink?.canApply
-        ? 'Bake one clip at a time. Blender keeps a result for each clip. Apply each one to save it on the rig.'
+        ? 'Send a single clip to Blender. Choose Batch to bake multiple actions and apply them together.'
         : 'Send the GLB to Blender to import as a new copy. You can also download it here.'
       : 'Export a new GLB with animated blend shapes. The rig and original clips stay in the file.';
   }
@@ -77,12 +79,14 @@ export function bindBake(editor) {
     if (!send) {
       setDestination(true);
       update();
+      batch.refresh();
     }
   };
   toFile.onclick = () => {
     if (send) {
       setDestination(false);
       update();
+      batch.refresh();
     }
   };
   let controller = null,
@@ -180,7 +184,8 @@ export function bindBake(editor) {
     editor.setPlaying(false);
     const r = editor.rig;
     motion.replaceChildren();
-    r.clips.forEach((c, i) => motion.add(new Option(c.name || 'Animation ' + (i + 1), 'clip-' + i)));
+    const labels = new Map([...$('rigMotion').options].map(o => [o.value, o.text]));
+    r.clips.forEach((c, i) => motion.add(new Option(labels.get('clip-' + i) || c.name || 'Animation ' + (i + 1), 'clip-' + i)));
     motion.add(new Option('Test sway', 'sway'));
     motion.add(new Option('Settle from rest', 'rest'));
     motion.add(new Option('Nudge from rest', 'nudge'));
@@ -191,11 +196,13 @@ export function bindBake(editor) {
     destination.hidden = !r.blenderLink;
     setDestination(!!r.blenderLink?.online);
     update(true);
+    batch.open();
     dialog.showModal();
   };
   motion.onchange = () => update(true);
   loop.onchange = compression.onchange = rate.onchange = () => update();
   dialog.oncancel = (event) => {
+    if (batch.stop()) return event.preventDefault();
     if (controller) {
       event.preventDefault();
       if (!posting) controller.abort();
@@ -206,12 +213,14 @@ export function bindBake(editor) {
     else dialog.close();
   };
   dialog.onclose = () => {
+    batch.close();
     clearDownload();
     editor.setPlaying(playing);
   };
   start.onclick = async () => {
     if (controller || start.disabled) return;
     controller = new AbortController();
+    $('batchTab').disabled = $('singleTab').disabled = true;
     editor.baking = true;
     start.disabled =
       motion.disabled =
@@ -270,8 +279,9 @@ export function bindBake(editor) {
         cancel.disabled = true;
         try {
           await editor.rig.blenderLink.sync?.flush();
-          await editor.rig.blenderLink.send(blob, Number(rate.value), plan.closed, plan.idx);
+          const receipt = await editor.rig.blenderLink.send(blob, Number(rate.value), plan.closed, plan.idx);
           const link = editor.rig.blenderLink;
+          if (plan.idx >= 0) link.receipts = { ...link.receipts, [plan.idx]: receipt.id };
           link.staged = [...new Set([...(link.staged || []), plan.idx < 0 ? clipName : plan.idx])];
           const choice = link.canApply && !link.detached && link.target?.clips[plan.idx]?.kind !== 'AMBIGUOUS'
             ? 'Apply to Original or Import as New Copy'
@@ -301,6 +311,7 @@ export function bindBake(editor) {
       }
     } finally {
       posting = false;
+      $('batchTab').disabled = $('singleTab').disabled = false;
       cancel.disabled = toBlender.disabled = toFile.disabled = false;
       controller = null;
       editor.baking = false;

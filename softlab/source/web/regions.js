@@ -1,6 +1,7 @@
 // Independent editable masks with one shared simulation. WASM receives one
 // staging array on edits or keyed response changes.
-import { validateTracks } from './blend-keys.js';
+import { associateTracks, motionSpec, validateTracks } from './blend-keys.js';
+import { validateRecords } from './bake-history.js';
 import { setupFormat } from './rig.js';
 
 const palette = [
@@ -169,6 +170,7 @@ export class Regions {
     this.rig = rig;
     this.items = [makeLayer(rig.n, 0)];
     this.blendTracks = [];
+    this.bakeRecords = [];
     this.animated = null;
     this.index = 0;
     this.clock = 0;
@@ -366,13 +368,17 @@ export class Regions {
   }
   save() {
     const r = this.rig;
+    // A JSON backup can accompany Save Source GLB outside Blender.
+    const bindings = r.blenderLink?.target?.clips?.map(c => c.id || null);
     return {
       format: regionsFormat,
       file: r.fileName,
       id: r.id,
       vertices: r.n,
       active: this.index,
+      ...(bindings && { clipBindings: bindings }),
       ...(this.blendTracks.length && { blendTracks: validateTracks(this.blendTracks) }),
+      ...(this.bakeRecords.length && { bakeRecords: validateRecords(this.bakeRecords) }),
       regions: this.items.map((a) => encode(r, a)),
     };
   }
@@ -380,6 +386,7 @@ export class Regions {
     const setup = { ...this.save(), enabled };
     delete setup.id;
     delete setup.file;
+    delete setup.clipBindings;
     return {
       revision,
       layout: this.rig.parts.map((p) => [p.nodeIndex, p.primitiveIndex, p.v]),
@@ -428,6 +435,23 @@ export class Regions {
       throw Error('Invalid region list.');
     // Validate the complete document before touching the live masks or history.
     const tracks = validateTracks(data.blendTracks);
+    const records = validateRecords(data.bakeRecords);
+    if (!segments && (data.clipBindings || r.blenderLink?.target)) {
+      const links = data.clipBindings;
+      if (links && (!Array.isArray(links) || links.length !== r.clips.length ||
+          links.some(v => v !== null && (typeof v !== 'string' ||
+            !/^(action:[a-f0-9]{24}:-?\d+|scene:timeline)$/.test(v)))))
+        throw Error('Invalid clip links in this setup.');
+      const ids = new Map();
+      r.clips.forEach((_, i) => {
+        const previous = links?.[i] || 'source:' + r.id + ':' + i;
+        if (ids.has(previous)) throw Error('Duplicate clip links in this setup.');
+        ids.set(previous, motionSpec(r, 'clip-' + i)?.id || previous);
+      });
+      for (const entry of [...tracks, ...records]) entry.id = ids.get(entry.id) || entry.id;
+      validateTracks(tracks);
+      validateRecords(records);
+    }
     const items = [];
     for (const x of input) {
       if (
@@ -459,7 +483,8 @@ export class Regions {
       });
     }
     this.lastBatch = null;
-    this.blendTracks = tracks;
+    this.blendTracks = associateTracks(r, tracks);
+    this.bakeRecords = records;
     this.animated = null;
     this.items = items;
     this.select(active);

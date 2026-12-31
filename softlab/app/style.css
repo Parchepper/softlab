@@ -2846,3 +2846,63 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   #rigStage #compareLabels span { font-size: 9px; white-space: nowrap; padding: 4px; }
 }
 
+
+/* Clip queue. A bounded list keeps progress and actions in view. */
+#bakeTabs { width: 100%; margin: 0 0 12px; }
+[data-layout="blender"] #bakeTabs { background: #242424; border-color: #1b1b1b; border-radius: 5px; padding: 2px; }
+[data-layout="blender"] #bakeTabs button[aria-pressed="true"] { color: #fff; background: var(--blue); box-shadow: none; }
+#bakeDialog.batchOpen { width: 712px; max-width: 94vw; max-height: 94dvh; }
+#batchPanel { font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+#batchIntro { margin: 10px 0 14px; font-size: 13px; }
+.batchBar, .batchBar label, .batchSource, .batchLoop, .batchOptions, .batchResult, #batchSaves {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 9px;
+}
+#batchPanel select {
+  appearance: auto; background: #141920; border: 1px solid #ffffff20; padding: 3px 5px;
+  min-width: 88px; max-width: 100%; height: 29px; border-radius: 5px; font-size: 13px;
+}
+#batchPanel button { min-height: 28px; font-size: 13px; flex: none; }
+#batchPanel input[type=checkbox] { appearance: auto; flex: none; height: 15px; width: 15px; margin: 0; accent-color: var(--accent); }
+.batchBar > label { color: var(--dim); margin-right: 6px; }
+.batchBar > label select { color: var(--fg); }
+.batchTools { margin: 16px 0 5px; gap: 4px; }
+#batchCount { margin-right: auto; color: var(--accent); font-weight: 600; }
+#batchList {
+  overflow-y: auto; max-height: clamp(145px, 34dvh, 420px); background: #04081038;
+  border: 1px solid #ffffff18; border-radius: 6px; overscroll-behavior: contain;
+}
+.batchRow { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px 12px; align-items: center; padding: 12px; }
+.batchRow + .batchRow { border-top: 1px solid #ffffff19; }
+.batchRow:has(.batchPick:checked) { background: #5e97c60c; box-shadow: inset 3px 0 var(--accent); }
+.batchSource { flex-wrap: nowrap; min-width: 0; cursor: pointer; }
+.batchTitle { min-width: 0; display: grid; gap: 1px; }
+.batchTitle strong { font-size: 14px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.batchDetail, #batchEstimate, #batchSize, .batchResult { font-size: 12px; color: var(--dim); }
+.batchOptions { gap: 12px; }
+.batchLoop { cursor: pointer; gap: 5px; }
+.batchLoop:has(:disabled) { opacity: .6; }
+.batchState { font-size: 12px; font-weight: 540; color: #f0c47f; }
+.batchState[data-kind=ok], .batchResult strong { color: #76e1b6; }
+.batchState[data-kind=blocked], .batchError { color: #ffb198; }
+.batchError:empty { display: none; }
+.batchError { overflow-wrap: anywhere; }
+.batchRow > button { justify-self: end; }
+.batchResult { grid-column: 1/-1; flex-wrap: nowrap; padding-left: 24px; }
+.batchResult span { overflow-wrap: anywhere; margin-right: auto; }
+#batchStatus { color: var(--fg); overflow-wrap: anywhere; }
+#batchStatus:not(:empty), #batchSaves:not([hidden]) { margin-top: 10px; }
+#batchEstimate { margin-top: 9px; }
+#batchProgress { display: block; width: 100%; height: 8px; margin-top: 12px; accent-color: var(--accent); }
+.batchActions { margin-top: 16px; border-top: 1px solid #ffffff16; padding-top: 13px; justify-content: flex-end; }
+#batchClose { margin-right: auto; }
+[data-layout="blender"] #batchPanel select { background-color: #474747; border: 1px solid #181818; border-radius: 4px; }
+[data-layout="blender"] #batchPanel .batchRow:has(.batchPick:checked) { background: #435c7738; }
+[data-layout="blender"] #batchList { background: #262626; border-color: #1e1e1e; }
+@media (max-width: 720px) {
+  .batchRow { grid-template-columns: minmax(0,1fr); }
+  .batchOptions { justify-content: space-between; gap: 5px; }
+  .batchResult { padding-left: 0; }
+  #batchCount { width: 100%; }
+  #batchPanel .batchTools button { padding-inline: 6px; }
+  #bakeDialog.batchOpen { padding: 14px; }
+}

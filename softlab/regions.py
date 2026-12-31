@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import secrets
 import weakref
 import zlib
@@ -104,6 +105,24 @@ def _metadata(data):
     out = dict(format=FORMAT, active=data['active'], enabled=data['enabled'], regions=result)
     if 'blendTracks' in data:
         out['blendTracks'] = _blend_tracks(data['blendTracks'])
+    if 'bakeRecords' in data:
+        records = data['bakeRecords']
+        _require(isinstance(records, list) and len(records) <= 256)
+        checked, ids = [], set()
+        for record in records:
+            _require(isinstance(record, dict))
+            key = record['id']
+            _require(isinstance(key, str) and 0 < len(key) <= 128 and key not in ids)
+            ids.add(key)
+            _require(isinstance(record['recipe'], str) and re.fullmatch(r'[a-f0-9]{16}', record['recipe']))
+            _require(type(record['loop']) is bool and type(record['fps']) is int
+                     and record['fps'] in (5, 10, 15, 24, 30, 60)
+                     and record['quality'] in ('auto', 'compressed', 'high', 'exact'))
+            _require(isinstance(record['result'], str) and
+                     re.fullmatch('[a-zA-Z0-9_.-]{1,200}', record['result']))
+            checked.append(dict(id=key, recipe=record['recipe'], loop=record['loop'],
+                                fps=record['fps'], quality=record['quality'], result=record['result']))
+        out['bakeRecords'] = checked
     return out
 
 
@@ -278,6 +297,7 @@ class RegionSync:
                                vertices=vertices, layers=packed))
         # Validate and encode the entire edit before touching the saved setup.
         serialized = _json(dict(version=1, blocks=blocks, **meta))
+        self.binding.save_links(rig, meta)
         for obj, key in tokens.items():
             obj.softlab_mesh_key = key
         if rig.softlab_region_store != serialized:

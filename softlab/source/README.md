@@ -1,4 +1,4 @@
-# SoftLab editor · Engine 1.18.0
+# SoftLab editor · Engine 1.19.0
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
@@ -15,6 +15,16 @@ In **Bake GLB**, review the filename or the Blender rig and clip. Expand **Estim
 Launch the editor from Blender to return a bake. The sidebar checks the destination again and asks before replacing a clip’s bake. **Import as New Copy** keeps the original untouched. Use **Save setup** to keep paint and settings for the next session.
 
 For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
+
+## Batch baking in 1.19 beta
+
+Try **Mica → Bake GLB → Batch**. Select **Wave** and **Hop**, leave **30 fps** and **Auto** selected, then click **Bake selected**. Each clip uses its own blend keys and a snapshot of the same painted regions. You can override quality and looping by row. A seamless loop needs matching poses and blend values at both ends. Use **Single clip** for test motions or a per-mesh estimate.
+
+SoftLab checks each clip first and skips blocked rows with an explanation. Jobs run one at a time. **Stop** keeps completed results. Click **Retry** on a failed row or **Retry failed** to run just the failed jobs. The original motion, playhead and selected region return after the batch.
+
+- **Blender** sends one result per clip to the sidebar. The next send for the same clip replaces its pending result. For a character sent from the scene with **Motion → Actions**, review the checked targets in **Returned clips** and choose **Apply Selected** in Object Mode. SoftLab checks the whole selection before writing. If staging one clip fails, its previous shape keys are kept and the other clips can finish. Save the .blend. Samples and files opened from disk use **Import as New Copy** individually.
+- **GLB file** creates a numbered file for each motion. Each file keeps the rig and source clips, with a new animated clip ending in `_Baked`. Use **Save GLB** or **Download ZIP** for all available results up to 128 MiB. Larger sets can pause between clips. Check that the current downloads are saved, then choose **Saved · Continue** to free their memory. Keep the page and character open until you have saved the results.
+- **Needs bake** selects new, changed and unverified clips. **Current** means the recipe matches a result the editor can identify. **Needs rebake** means the clip, active regions, blend curve or export settings changed. **Needs review** means SoftLab could not verify the previous result or its source. A setup JSON contains settings and recent batch records. Keep your baked files separately. After reloading a file, the editor cannot verify a previous browser download.
 
 ## Switch editor layouts
 
@@ -99,7 +109,7 @@ Without keys, the slider sets one blend for the entire animation. Your saved set
 
 **Use keys** applies the curve to all linked regions for preview and bake. Turn it off to compare or edit the shared static settings without deleting keys. Unlink a region to give it independent physics. Paint stays editable either way.
 
-Curves belong to the character and motion name. Renaming a clip creates a different match. Save the setup JSON, or wait for **Regions synced** and save the .blend, to keep the editable curves. The exported GLB carries the resulting movement. **Rest pose** and **Nudge** use static settings.
+Curves follow the original Blender action and slot through a rename. A copied action gets independent keys. GLBs use the source file and clip index, so duplicate names stay separate. Earlier name-based curves transfer automatically on a unique match. If prompted, choose a source number or cancel to keep those keys unassigned. Save the setup JSON, or wait for **Regions synced** and save the .blend, to keep the editable curves. The exported GLB carries the resulting movement. **Rest pose** and **Nudge** use static settings.
 
 ### Exaggerated motion from the promo
 
@@ -232,6 +242,6 @@ Use `npm run web` for UI changes that reuse the compiled character module. The e
 
 ## Verification
 
-Bone paint tests cover rig naming, remapped joint palettes, fractional and combined influences, bind-space estimates under animation, target isolation, manual selection, undo and setup restoration. The test suite checks the editor entry point and packaged assets, character import, animation, paint tools, multi-region settings, saved setups, full-detail picking and GLB baking. Symmetry tests cover centre crossings, mirrored falloff, separate pieces, undo, isolation, animation and older setups. Preset tests exercise the solver response, travel limits, region isolation, import and storage. The bake tests reconstruct the animation and compare every sample against a fresh run of the solver. The compression test includes an 82.5-second loop at 30 fps, cancellation, two affected meshes, both cache paths and an existing animated morph. The local test checks the Blender helper and the JavaScript client together.
+The batch tests cover a failed middle clip, successful retries, duplicate clip names, a cancelled queue, edit detection and ZIP output. Bone paint tests cover rig naming, remapped joint palettes, fractional and combined influences, bind-space estimates under animation, target isolation, manual selection, undo and setup restoration. The test suite checks the editor entry point and packaged assets, character import, animation, paint tools, multi-region settings, saved setups, full-detail picking and GLB baking. Symmetry tests cover centre crossings, mirrored falloff, separate pieces, undo, isolation, animation and older setups. Preset tests exercise the solver response, travel limits, region isolation, import and storage. The bake tests reconstruct the animation and compare every sample against a fresh run of the solver. The compression test includes an 82.5-second loop at 30 fps, cancellation, two affected meshes, both cache paths and an existing animated morph. The local test checks the Blender helper and the JavaScript client together.
 
 Third-party notices are in `dist/THIRD_PARTY.txt` and `../app/THIRD_PARTY.txt`.

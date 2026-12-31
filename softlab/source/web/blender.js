@@ -130,6 +130,7 @@ export async function openFromBlender(editor) {
     link.target = file.target;
     link.detached = !!file.detached;
     link.staged = file.staged || [];
+    link.receipts = file.receipts || {};
     loaded.blenderLink = link;
     showLocalState(loaded);
     if (saved) bindRegionSync(editor, link, saved, file);
@@ -144,6 +145,7 @@ export async function openFromBlender(editor) {
         const update = await link.info();
         link.detached = !!update.detached;
         link.staged = update.staged || [];
+        link.receipts = update.receipts || {};
         link.sync?.check(update);
         link.online = true;
       } catch {

@@ -236,6 +236,7 @@ class Request(BaseHTTPRequestHandler):
                 status['target'] = s.target
             if s.receipts:
                 status['staged'] = [key[1] for key in s.receipts]
+                status['receipts'] = {str(k[1]): v['id'] for k, v in s.receipts.items() if k[0] == 'clip'}
             # A customer's own file may have the same name as an example.
             if s.source == APP / 'Mica.glb':
                 status['sample'] = 'mica'
@@ -401,7 +402,7 @@ class Request(BaseHTTPRequestHandler):
             return self.reply(507, {'error': 'Check free space in your temporary folder.'})
         finally:
             s.upload.release()
-        self.reply(200, {'clip': receipt['clip']})
+        self.reply(200, {'clip': receipt['clip'], 'id': receipt['id']})
 
 
 def main():
