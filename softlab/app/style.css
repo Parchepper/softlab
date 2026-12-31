@@ -2950,3 +2950,31 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   #batchPanel .batchTools button { padding-inline: 6px; }
   #bakeDialog.batchOpen { padding: 14px; }
 }
+
+/* Shared file controls in both editor layouts. */
+#bakeTabs button { min-width: 0; padding-inline: 8px; }
+#bakeTabs #combinedTab { flex-grow: 1.45; }
+#bakeDialog.combinedOpen { width: 736px; }
+#combinedOptions { margin-top: 9px; }
+#combinedCap {
+  width: 78px; padding: 3px 6px; height: 29px; border: 1px solid #ffffff26;
+  border-radius: 5px; background: #141920; color: var(--fg);
+}
+[data-layout="blender"] #combinedCap { background: #474747; border-color: #181818; border-radius: 4px; }
+#combinedBudget, #combinedResult { padding: 9px 12px; margin-top: 8px; background: #0002; border-radius: 5px; }
+#combinedBudget summary, #combinedResult summary { font-size: 12px; color: var(--accent); cursor: pointer; }
+#combinedBudget p, #combinedMeshes, #combinedStats, #combinedNames {
+  margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--dim); overflow-wrap: anywhere;
+}
+#combinedStats { margin-bottom: 5px; }
+#combinedResult { border-left: 3px solid #76e1b6; }
+#combinedSize { margin-right: auto; overflow-wrap: anywhere; }
+#combinedResult[data-old=true] { border-color: #f0c47f; }
+#batchPanel :is(#batchEstimate,#batchStatus)[data-error=true] { color: #ffb198; }
+#bakeDialog.combinedOpen #batchList { max-height: clamp(128px, 26dvh, 362px); }
+@media(max-width: 520px) {
+  #bakeTabs button { font-size: 12px; padding-inline: 3px; white-space: normal; }
+  #combinedOptions label { justify-content: space-between; width: 100%; }
+  #batchPanel .batchActions { flex-wrap: wrap; }
+  #batchPanel #batchStart { padding-inline: 10px; }
+}

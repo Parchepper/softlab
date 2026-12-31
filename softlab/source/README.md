@@ -1,4 +1,4 @@
-# SoftLab editor · Engine 1.20.0
+# SoftLab editor · Engine 1.21.0
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
@@ -15,6 +15,21 @@ In **Bake GLB**, review the filename or the Blender rig and clip. Expand **Estim
 Launch the editor from Blender to return a bake. The sidebar checks the destination again and asks before replacing a clip’s bake. **Import as New Copy** keeps the original untouched. Use **Save project** to reopen the character with its paint and settings.
 
 For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
+
+## Export several animations in one Godot GLB in 1.21
+
+1. Open **Mica** to try it. For your own character, open a GLB or project with several clips. In Blender, use **Send Selected Character** with **Motion → Actions** to include assigned and stashed actions.
+2. Paint or enable at least one region. Open **Bake GLB → One GLB · Godot**, check the clips you want, and choose the sample rate. Try **Wave** and **Hop** at **30 fps** with **Auto**.
+3. Expand **Estimate** to see the shape counts and expanded memory. Choose **Export one GLB**. The browser downloads the file. Use **Download again** if the browser blocks the first download.
+4. Copy the GLB into a Godot project and open its imported scene. In **AnimationPlayer**, select **Wave_Baked** or **Hop_Baked**. Switch to **Wave** or **Hop** to compare with the original. For a repeating action, enable looping in Godot’s animation import settings. A closed bake matches the endpoints, while Godot controls playback.
+
+The file contains one copy of the character with all source clips plus one `_Baked` clip for each selection. SoftLab keeps the skin, textures, root motion, expression targets and each clip’s preset blend keys. It makes names unique, replaces unsupported punctuation and writes neutral physics weights on the original clips. Unchecked clips keep their original animation only.
+
+**New shapes per mesh** defaults to 64. Existing expressions stay outside this cap. **Max RMS error** defaults to 2% and checks the estimated relative error of the simulated displacements on each mesh for each clip. The result shows the worst pair. Expanded size covers the new positions and normals, excluding the rest of the scene and engine overhead.
+
+SoftLab tries separate shape ranges first. When they exceed the budget, eligible clips can share compressed shapes. Clips explicitly set to **Exact** keep their own shapes. If the cap, memory budget or error limit prevents the export, adjust the settings or use **Batch** for separate files. The editor keeps the requested sample rate and never exports a partial selection.
+
+**Save project** remembers the selection and export settings. Keep the downloaded GLB separately. To revise an animation, update the source clips in your project, export the set again, and replace the GLB at the same path in Godot. Keep clip names stable when other scenes refer to them. For **Apply to Original** in Blender, use **Batch → Blender**. The combined export always downloads a file.
 
 ## Save and reopen a project in 1.20
 

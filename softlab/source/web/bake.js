@@ -142,6 +142,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   const sourceName = clip ? clip.name || 'Animation_' + (idx + 1) : sway ? 'Sway' : kick ? 'Nudge' : 'Settle';
   return {
     idx,
+    motion,
     sourceName,
     outputName: unique(sourceName + '_Baked', new Set(r.clips.map(c => c.name))),
     meshStats: [...nodes.values()].map(node => ({ ...node, added: shapes })),
@@ -166,13 +167,13 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   };
 }
 
-function unique(base, existing) {
+export function unique(base, existing) {
   let name = base;
   for (let i = 2; existing.has(name); i++) name = base + '_' + i;
   existing.add(name);
   return name;
 }
-function channel(animation, node, path, input, output) {
+export function channel(animation, node, path, input, output) {
   const sampler = animation.samplers.push({ input, output, interpolation: 'LINEAR' }) - 1;
   animation.channels.push({ sampler, target: { node, path } });
 }
@@ -189,7 +190,7 @@ function stripChannels(anim, discard) {
 
 // Existing expression animations need zeros for the new targets, including
 // both tangent rows in CUBICSPLINE. Do not modify a shared source sampler.
-async function extendExisting(r, writer, groups) {
+export async function extendExisting(r, writer, groups) {
   let zeroTime;
   const defaults = new Map();
   for (const animation of writer.doc.animations) {
@@ -200,7 +201,7 @@ async function extendExisting(r, writer, groups) {
       if (!group || c.target.path !== 'weights') continue;
       animated.add(c.target.node);
       const { old, width } = group;
-      const key = c.sampler + '-' + width;
+      const key = c.sampler + '-' + old + '-' + width;
       if (!padded.has(key)) {
         const s = animation.samplers[c.sampler];
         const src = await r.sourceAccessor(s.output);
@@ -244,13 +245,17 @@ function prepareGroup(writer, r, id, plan) {
   }
   const mesh = doc.meshes[node.mesh],
     parts = r.parts.filter((x) => x.nodeIndex === id);
-  const old = mesh.primitives[0].targets?.length || 0;
+  // A later take appends its own range to the same mesh. Only targets
+  // present before the first bake are expressions on the source rig.
+  const offset = mesh.primitives[0].targets?.length || 0;
+  const old = plan.originalCounts?.get(id) ?? offset;
+  check(offset >= old, 'The source blend shape counts do not match the character.');
   const writers = mesh.primitives.map((primitive, i) => {
     const p = parts.find((q) => q.primitiveIndex === i);
     check(
       p &&
         doc.accessors[primitive.attributes.POSITION].count === p.v &&
-        (primitive.targets?.length || 0) === old &&
+        (primitive.targets?.length || 0) === offset &&
         [4, 5, 6].includes(primitive.mode ?? 4),
       'A selected mesh contains unsupported primitives. Export it as triangles with matching targets.',
     );
@@ -268,6 +273,7 @@ function prepareGroup(writer, r, id, plan) {
   };
   const group = {
     old,
+    offset,
     fit,
     width: 0,
     values: null,
@@ -275,11 +281,12 @@ function prepareGroup(writer, r, id, plan) {
       const width = (this.width = old + shapes);
       check(width * plan.samples <= 12000000, 'Too many existing shapes for this weight track.');
       mesh.extras ??= {};
-      const names = Array.from({ length: old }, (_, i) => mesh.extras.targetNames?.[i] ?? 'Shape_' + (i + 1));
+      const names = Array.from({ length: offset }, (_, i) => mesh.extras.targetNames?.[i] ?? 'Shape_' + (i + 1));
       const used = new Set(names);
-      for (let k = 0; k < shapes; k++) names.push(unique('SoftLab_' + String(k + 1).padStart(3, '0'), used));
+      for (let k = 0; k < shapes; k++)
+        names.push(unique('SoftLab_' + String(offset - old + k + 1).padStart(3, '0'), used));
       mesh.extras.targetNames = names;
-      const pad = (src) => Array.from({ length: width }, (_, i) => (i < old ? (src?.[i] ?? 0) : 0));
+      const pad = (src) => Array.from({ length: offset + shapes }, (_, i) => (i < old ? (src?.[i] ?? 0) : 0));
       mesh.weights = pad(mesh.weights);
       if (node.weights) node.weights = pad(node.weights);
       this.values = new Float32Array(width * plan.samples);
@@ -347,26 +354,11 @@ function swayTrack(r, doc, animation, writer, times, input) {
   }
 }
 
-// The editor pauses drawing during export. Re-simulate deterministically at
-// 120 Hz with the exact masks and materials, independent of preview quality,
-// playback speed or the machine's rendering rate.
-export async function bakeGLB(r, options = {}) {
-  const {
-    motion = r.motion,
-    fps = 30,
-    loop = false,
-    signal,
-    onProgress = () => {},
-    returnTime = 0,
-  } = options;
-  const checkAbort = () => {
-    if (signal?.aborted) throw new DOMException('Bake cancelled.', 'AbortError');
-  };
-  checkAbort();
-  const plan = bakePlan(r, { motion, fps, loop, compression: options.compression });
-  const { closed, duration, intervals, ticks, affected, idx } = plan;
-  const writer = new GLBWriter(r.source),
-    doc = writer.doc;
+// Sampling stays local to each take, even when several clips share one
+// compression basis. Keep the independent bake's exact clock and endpoint.
+function prepareTake(writer, plan, row) {
+  const { idx, duration, ticks, intervals, fps, affected } = plan;
+  const doc = writer.doc;
   const animation = idx >= 0 ? copy(doc.animations[idx]) : { channels: [], samplers: [] };
   animation.name = unique(plan.sourceName + '_Baked', new Set(doc.animations.map((a) => a.name)));
   stripChannels(animation, (c) => c.target.path === 'weights' && affected.has(c.target.node));
@@ -383,16 +375,22 @@ export async function bakeGLB(r, options = {}) {
     times[k] = plan.compressed && k !== intervals ? key / 120 : (key * duration) / ticks;
   }
   const input = writer.floats(times);
+  return { plan, row, animation, input, times, keyTicks };
+}
+
+// Simulate at 120 Hz. All takes in one call use the same new target
+// range. Separate calls with the same writer append disjoint ranges.
+export async function writeTakes(r, writer, plans, plan, options = {}) {
+  const { signal, onProgress = () => {}, returnTime = 0 } = options;
+  const checkAbort = () => {
+    if (signal?.aborted) throw new DOMException('Bake cancelled.', 'AbortError');
+  };
+  checkAbort();
+  const takes = plans.map((p, i) => prepareTake(writer, p, plan.ranges?.[i].start || 0));
   const groups = new Map();
-  for (const id of affected) groups.set(id, prepareGroup(writer, r, id, plan));
+  for (const id of plan.affected) groups.set(id, prepareGroup(writer, r, id, plan));
   const oldMotion = r.motion;
   const previewPercent = r.regions.animated?.percent ?? null;
-  const warm = closed ? Math.min(480, Math.max(150, ticks * 2)) : 0;
-  const normalized = (tick) => {
-    if (tick === ticks) return idx >= 0 ? duration * (1 - 1e-10) : duration;
-    const i = tick < 0 ? ((tick % ticks) + ticks) % ticks : tick;
-    return plan.compressed ? i / 120 : (i * duration) / ticks;
-  };
   const local = new Float32Array(r.e.memory.buffer, r.e.ch_ptr(19), r.n * 3);
   let last = performance.now(),
     stage = 'Preparing the bake',
@@ -405,19 +403,32 @@ export async function bakeGLB(r, options = {}) {
     checkAbort();
     last = performance.now();
   }
-  async function simulate(project, start, end) {
+  async function simulateOne(take, project, start, end) {
+    const { plan: clipPlan, keyTicks, row } = take;
+    const { motion, ticks, closed, duration, idx } = clipPlan;
+    const warm = closed ? Math.min(480, Math.max(150, ticks * 2)) : 0;
+    const normalized = (tick) => {
+      if (tick === ticks) return idx >= 0 ? duration * (1 - 1e-10) : duration;
+      const i = tick < 0 ? ((tick % ticks) + ticks) % ticks : tick;
+      return clipPlan.compressed ? i / 120 : (i * duration) / ticks;
+    };
     let key = 0;
-    r.changeMotion(plan.kick ? 'rest' : motion);
+    if (plan.ranges) {
+      stage = 'Sampling ' + clipPlan.sourceName;
+      ratio = start;
+      await pulse(true);
+    }
+    r.changeMotion(clipPlan.kick ? 'rest' : motion);
     r.poseAt(normalized(-warm));
     r.e.ch_reset();
     // Also clear a keyed preview when exporting an unkeyed motion.
-    if (!plan.blendTrack) driveBlend(r.regions, null);
-    if (plan.kick) r.e.ch_kick(1.12, 3.38, 0.45);
+    if (!clipPlan.blendTrack) driveBlend(r.regions, null);
+    if (clipPlan.kick) r.e.ch_kick(1.12, 3.38, 0.45);
     for (let tick = -warm; tick <= ticks; tick++) {
       // Both the initial simulation and any compression replay run this loop.
-      if (plan.blendTrack) {
+      if (clipPlan.blendTrack) {
         const phase = tick < 0 ? ((tick % ticks) + ticks) % ticks : tick;
-        driveBlend(r.regions, valueAt(plan.blendTrack, phase));
+        driveBlend(r.regions, valueAt(clipPlan.blendTrack, phase));
       }
       if (tick > -warm) {
         if (r.motion !== 'rest') r.poseAt(normalized(tick), true);
@@ -429,8 +440,11 @@ export async function bakeGLB(r, options = {}) {
           'A selected bone has a collapsed transform. Remove zero scales and bake again.',
         );
         for (const group of groups.values()) {
-          if (!project) group.append(key, local);
-          else if (key < plan.frames) group.fit.project(key, local);
+          // Shared fits store only unique rows. Copy the first row at
+          // each closed clip's endpoint when writing the final sampler.
+          if (plan.ranges && key === clipPlan.frames) continue;
+          if (!project) group.append(row + key, local);
+          else if (key < clipPlan.frames) group.fit.project(row + key, local);
         }
         key++;
       }
@@ -440,7 +454,13 @@ export async function bakeGLB(r, options = {}) {
         await pulse();
       }
     }
-    check(key === plan.samples, 'A simulation sample was missed.');
+    check(key === clipPlan.samples, 'A simulation sample was missed.');
+  }
+  async function simulate(project, start, end) {
+    for (const [i, take] of takes.entries()) {
+      const step = (end - start) / takes.length;
+      await simulateOne(take, project, start + i * step, start + (i + 1) * step);
+    }
   }
   try {
     const split = plan.cached ? 0.65 : 0.43;
@@ -479,19 +499,19 @@ export async function bakeGLB(r, options = {}) {
     stage = 'Writing GLB';
     ratio = 0.97;
     await pulse(true);
-    await extendExisting(r, writer, groups);
-    checkAbort();
-    if (plan.sway) swayTrack(r, doc, animation, writer, times, input);
-    for (const [id, g] of groups) channel(animation, id, 'weights', input, writer.floats(g.values));
-    doc.animations.unshift(animation);
-    for (const mesh of plan.meshStats) {
-      const g = groups.get(mesh.id);
-      mesh.added = g.width - g.old;
-      mesh.error = g.fit?.error;
+    // Keep the compact weights, not the simulation caches or primitive
+    // writers. The final track width depends on all the remaining clips.
+    for (const [i, take] of takes.entries()) {
+      take.tracks = new Map();
+      for (const mesh of take.plan.meshStats) {
+        const g = groups.get(mesh.id);
+        mesh.added = g.width - g.old;
+        mesh.error = g.fit?.errors?.[i] ?? g.fit?.error;
+        const { offset, old, width, values } = g;
+        take.tracks.set(mesh.id, { offset, old, width, values });
+      }
     }
-    const blob = writer.finish();
-    onProgress(1, 'Ready');
-    return { blob, clipName: animation.name, plan };
+    return takes;
   } finally {
     r.changeMotion(oldMotion);
     r.poseAt(returnTime);
@@ -499,4 +519,21 @@ export async function bakeGLB(r, options = {}) {
     driveBlend(r.regions, previewPercent);
     ++r.shapeVersion;
   }
+}
+
+export async function bakeGLB(r, options = {}) {
+  const { motion = r.motion, fps = 30, loop = false, signal } = options;
+  if (signal?.aborted) throw new DOMException('Bake cancelled.', 'AbortError');
+  const plan = bakePlan(r, { motion, fps, loop, compression: options.compression });
+  const writer = new GLBWriter(r.source);
+  const [take] = await writeTakes(r, writer, [plan], plan, options);
+  const { animation, input, times, tracks } = take;
+  await extendExisting(r, writer, tracks);
+  if (signal?.aborted) throw new DOMException('Bake cancelled.', 'AbortError');
+  if (plan.sway) swayTrack(r, writer.doc, animation, writer, times, input);
+  for (const [id, g] of tracks) channel(animation, id, 'weights', input, writer.floats(g.values));
+  writer.doc.animations.unshift(animation);
+  const blob = writer.finish();
+  options.onProgress?.(1, 'Ready');
+  return { blob, clipName: animation.name, plan };
 }

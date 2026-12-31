@@ -1,5 +1,6 @@
 import { inspectClips, makeJob, runBatch, batchName, statusOf } from './bake-queue.js';
 import { canZip, zipBakes, ZIP_LIMIT } from './bake-zip.js';
+import { bakeCombined, combinedDefaults, combinedEstimate, combinedName } from './combined.js';
 
 const $ = id => document.getElementById(id);
 const mb = bytes => (bytes / 1e6).toFixed(1) + ' MB';
@@ -23,6 +24,11 @@ export function bindBatch(editor, sending) {
   const rate = $('batchRate'), quality = $('batchQuality'), start = $('batchStart');
   const status = $('batchStatus'), progress = $('batchProgress'), close = $('batchClose');
   const retry = $('batchRetry'), resume = $('batchResume'), zip = $('batchZip');
+  const cap = $('combinedCap'), tolerance = $('combinedError'), combinedSave = $('combinedSave');
+  let combined = false, lastResult = null, savedCap = combinedDefaults.cap;
+  const settings = () => ({ cap: savedCap, error: +tolerance.value });
+  const selection = () => rows.filter(row => row.pick.checked);
+  const signature = jobs => JSON.stringify([settings(), jobs.map(j => [j.index, j.recipe])]);
   let rows = [], info, controller, packing, staged, lastTab = false;
   const outputs = new Map(), prefs = new Map(), failuresByClip = new Map();
   const files = () => [...outputs.values()].filter(o => o.blob);
@@ -34,9 +40,16 @@ export function bindBatch(editor, sending) {
     failuresByClip.clear();
     rate.value = '30';
     quality.value = 'auto';
+    combined = false;
+    savedCap = combinedDefaults.cap;
+    cap.value = String(savedCap);
+    tolerance.value = String(combinedDefaults.error);
   };
   editor.releaseBakes = () => {
     outputs.clear();
+    lastResult = null;
+    $('combinedResult').hidden = true;
+    $('combinedNames').replaceChildren();
     editor.resetBakePrefs();
     rows = [];
     info = null;
@@ -55,6 +68,8 @@ export function bindBatch(editor, sending) {
         batchTab: lastTab,
         batch: {
           fps: +rate.value, quality: quality.value,
+          ...((combined || savedCap !== combinedDefaults.cap || +tolerance.value !== combinedDefaults.error)
+            && { combined: { selected: combined, ...settings() } }),
           rows: prefs.size ? editor.rig.clips.map((_, i) => ({ ...prefs.get(i) })) : [],
         },
       };
@@ -63,6 +78,13 @@ export function bindBatch(editor, sending) {
       editor.resetBakePrefs();
       lastTab = !!data?.batchTab;
       if (!data) return;
+      if (data.batch.combined) {
+        const prefs = data.batch.combined;
+        combined = prefs.selected && lastTab;
+        savedCap = prefs.cap;
+        cap.value = String(savedCap);
+        tolerance.value = String(prefs.error);
+      }
       rate.value = String(data.batch.fps);
       quality.value = data.batch.quality;
       data.batch.rows.forEach((row, i) => prefs.set(i, { ...row }));
@@ -72,7 +94,7 @@ export function bindBatch(editor, sending) {
   function drawOutput(row) {
     const out = outputs.get(row.index);
     row.result.replaceChildren();
-    row.result.hidden = !out;
+    row.result.hidden = combined || !out;
     if (!out) return;
     const job = out.job;
     const name = out.receipt ? out.name : job.filename;
@@ -99,7 +121,7 @@ export function bindBatch(editor, sending) {
   function showFiles() {
     const available = files(), total = available.reduce((n, o) => n + o.size, 0);
     const small = canZip(available);
-    $('batchSaves').hidden = available.length === 0;
+    $('batchSaves').hidden = combined || available.length === 0;
     zip.hidden = available.length < 2 || !small;
     zip.disabled = !!packing || (!!controller && !staged);
     zip.textContent = packing ? 'Packing…' : 'Download ZIP (' + available.length + ')';
@@ -107,11 +129,48 @@ export function bindBatch(editor, sending) {
     resume.hidden = !staged;
     resume.disabled = !!packing || available.some(o => !o.saved);
   }
+  function budget(blocked) {
+    const picked = selection(), jobs = picked.map(row => row.job);
+    const estimate = $('batchEstimate');
+    $('combinedBudget').hidden = true;
+    start.textContent = 'Export one GLB (' + picked.length + ')';
+    start.disabled = true;
+    const current = lastResult && !blocked && lastResult.key === signature(jobs);
+    if (lastResult) {
+      $('combinedResult').dataset.old = String(!current);
+      $('combinedSize').textContent = (current ? 'Exported' : 'Previous export') + ' · ' +
+        lastResult.filename + ' · ' + mb(lastResult.blob.size);
+    }
+    if (!picked.length) { estimate.textContent = 'Select the source animations to bake.'; return; }
+    try {
+      if (blocked) throw Error('Fix or uncheck the blocked clips. This file needs every selected clip.');
+      if (!cap.validity.valid || !cap.value) throw Error('Choose 1–512 new shapes per mesh.');
+      const plan = combinedEstimate(editor.rig, jobs, settings(), info.geometry);
+      const limit = plan.limit < savedCap ? ' Memory limits the cap to ' + plan.limit + '.' : '';
+      estimate.textContent = plan.samples.toLocaleString() + ' samples · ' + plan.originalClips +
+        ' original + ' + picked.length + ' baked · ' + (plan.fit ? 'Shared compression needed.' :
+        plan.separate > plan.limit ? 'Shared compression if needed.' : 'Separate shape ranges.') + limit;
+      $('combinedTotals').textContent = 'Estimate · up to +' + plan.ceiling + ' shapes/mesh · ' +
+        mb(plan.expanded) + ' expanded · ' + plan.tracks.toLocaleString() + ' shape tracks';
+      $('combinedMeshes').replaceChildren(...plan.meshStats.map(m => element('div', '',
+        m.name + ' · ' + m.old + ' existing + up to ' + m.added + ' physics · ' +
+        mb(m.added * m.vertices * 24))));
+      $('combinedBudget').hidden = false;
+      start.disabled = false;
+    } catch (e) {
+      estimate.dataset.error = 'true';
+      estimate.textContent = e.message + ' Use Batch for individual files.';
+    }
+  }
   function refresh() {
     if (panel.hidden || !info || busy()) return;
     const r = editor.rig, link = r.blenderLink;
     let count = 0, blocked = 0, samples = 0, expanded = 0, failures = 0, pending = 0;
-    $('batchIntro').textContent = sending()
+    $('batchEstimate').dataset.error = 'false';
+    $('combinedResult').hidden = !combined || !lastResult;
+    $('batchIntro').textContent = combined
+      ? 'Download ' + combinedName(r.fileName) + ' with one rig, all source clips and a _Baked version of each checked clip. Play the baked clips in Godot’s AnimationPlayer.'
+      : sending()
       ? link?.canApply && !link.detached
         ? 'Each clip goes to the Blender sidebar. Review the targets there before choosing Apply Selected.'
         : 'Each clip goes to the Blender sidebar. Choose a result there to import as a new copy.'
@@ -132,20 +191,24 @@ export function bindBatch(editor, sending) {
       } catch (e) { problem = e.message; }
       if (clip.mismatch) meta.push('Once');
       if (clip.unassigned) meta.push('Unassigned older blend keys');
-      if (sending() && clip.dest) {
+      if (!combined && sending() && clip.dest) {
         if (clip.dest.kind === 'AMBIGUOUS') meta.push('Import copy only');
         else if (clip.dest.kind === 'ACTION') meta.push('Slot ' + clip.dest.slot);
         if (clip.dest.replacing) meta.push('Existing bake');
       }
-      if (sending() && link?.staged?.includes(index)) meta.push('Pending in Blender');
+      if (!combined && sending() && link?.staged?.includes(index)) meta.push('Pending in Blender');
       row.current = statusOf(clip, row.job, record, outputs.get(index), link);
-      state.textContent = problem ? 'Blocked' : row.failure ? 'Failed' : row.current;
-      state.dataset.kind = problem || row.failure ? 'blocked' : row.current === 'Current' ? 'ok' : '';
+      const included = row.job && lastResult?.recipes.get(index) === row.job.recipe;
+      if (combined) row.current = included ? 'Exported' : 'Ready';
+      row.result.hidden = combined || !outputs.has(index);
+      state.textContent = problem ? 'Blocked' : !combined && row.failure ? 'Failed' : row.current;
+      state.dataset.kind = problem || (!combined && row.failure) ? 'blocked' :
+        ['Current','Exported'].includes(row.current) ? 'ok' : '';
       state.title = row.current === 'Needs review' ?
         'The source or previous output could not be verified. Check this clip before baking.' : '';
       detail.textContent = meta.join(' · ');
-      error.textContent = problem || row.failure || '';
-      row.retry.hidden = !row.failure || !row.job;
+      error.textContent = problem || (!combined && row.failure) || '';
+      row.retry.hidden = combined || !row.failure || !row.job;
       if (row.failure && row.job) failures++;
       if (!pick.checked) continue;
       count++;
@@ -162,13 +225,15 @@ export function bindBatch(editor, sending) {
       (pending ? ' Sending replaces ' + pending + ' pending result(s).' : '');
     start.disabled = !ready;
     start.textContent = 'Bake selected (' + ready + ')';
-    retry.hidden = !failures;
+    retry.hidden = combined || !failures;
     retry.textContent = 'Retry failed (' + failures + ')';
+    if (combined) budget(blocked);
     showFiles();
   }
 
   function changed() {
     status.textContent = '';
+    status.dataset.error = 'false';
     progress.hidden = true;
     refresh();
   }
@@ -224,12 +289,21 @@ export function bindBatch(editor, sending) {
     });
     list.replaceChildren(...rows.map(row => row.el));
   }
-  function tab(batch) {
+  function tab(batch, one = false) {
     if (busy()) return;
     lastTab = batch;
+    combined = batch && one;
+    status.textContent = '';
+    status.dataset.error = 'false';
+    $('bakeDestination').hidden = combined || !editor.rig.blenderLink;
+    $('combinedOptions').hidden = !combined;
+    $('combinedBudget').hidden = true;
+    $('batchChanged').hidden = combined;
+    dialog.classList.toggle('combinedOpen', combined);
     dialog.classList.toggle('batchOpen', batch);
     $('singleTab').setAttribute('aria-pressed', String(!batch));
-    $('batchTab').setAttribute('aria-pressed', String(batch));
+    $('batchTab').setAttribute('aria-pressed', String(batch && !combined));
+    $('combinedTab').setAttribute('aria-pressed', String(combined));
     $('singleBake').hidden = dialog.querySelector('.bakeSummary').hidden = batch;
     panel.hidden = !batch;
     if (batch && !info) build();
@@ -237,6 +311,7 @@ export function bindBatch(editor, sending) {
   }
   function lock() {
     const running = busy();
+    $('combinedTab').disabled = combinedSave.disabled = cap.disabled = tolerance.disabled = running;
     for (const id of ['bakeToFile','bakeToBlender','singleTab','batchTab','batchAll','batchNone','batchChanged'])
       $(id).disabled = running;
     for (const row of rows) {
@@ -258,7 +333,7 @@ export function bindBatch(editor, sending) {
       return true;
     }
     controller?.abort();
-    status.textContent = 'Stopping… Completed results stay available.';
+    status.textContent = combined ? 'Cancelling the combined file…' : 'Stopping… Completed results stay available.';
     staged?.();
     return true;
   }
@@ -341,6 +416,59 @@ export function bindBatch(editor, sending) {
     }
   }
 
+  function showCombined(result) {
+    const { clips, meshStats, expanded, worst } = result;
+    $('combinedStats').textContent = clips.length + ' baked · ' + result.originalClips + ' original · ' +
+      (result.shared ? 'Shared compression' : 'Separate ranges') + ' · ' + mb(expanded) +
+      ' expanded · ' + result.tracks.toLocaleString() + ' shape tracks · ' +
+      (worst.error ? 'Largest RMS error ' + (100 * worst.error).toFixed(2) + '% on ' + worst.name + ' / ' + worst.mesh : 'No compression error');
+    $('combinedNames').replaceChildren(...clips.map(c => element('div', '',
+      c.name + ' · ' + c.fps + ' fps · ' + c.samples + ' samples · ' + (c.closed ? 'Loop' : 'Once'))),
+      ...meshStats.map(m => element('div', '', m.name + ' · ' + m.old + ' existing + ' + m.added + ' physics')));
+  }
+  async function runCombined() {
+    if (busy()) return;
+    refresh();
+    if (start.disabled) return;
+    const jobs = selection().map(row => row.job);
+    controller = new AbortController();
+    lock();
+    progress.value = 0;
+    status.dataset.error = 'false';
+    status.textContent = 'Preparing the selected clips…';
+    try {
+      const result = await bakeCombined(editor.rig, jobs, {
+        ...settings(), signal: controller.signal, returnTime: editor.time,
+        onProgress(value, stage) {
+          progress.value = value;
+          status.textContent = stage + ' · ' + Math.round(value * 100) + '%';
+        },
+      });
+      lastResult = { ...result, key: signature(jobs), recipes: new Map(jobs.map(j => [j.index, j.recipe])) };
+      showCombined(lastResult);
+      save(result.blob, result.filename);
+      status.textContent = 'Download requested. In Godot, play ' + result.clips[0].name + ' in AnimationPlayer.';
+    } catch (e) {
+      const stopped = e.name === 'AbortError';
+      status.dataset.error = String(!stopped);
+      if (!stopped) editor.lastError = 'BAKE';
+      status.textContent = stopped ? 'Export cancelled. No partial file was saved.' :
+        e.message + ' Choose Batch to export separate files.';
+    } finally {
+      controller = null;
+      lock();
+      editor.view.pickKey = null;
+      editor.view.dirty = true;
+      refresh();
+    }
+  }
+  combinedSave.onclick = () => { if (lastResult) save(lastResult.blob, lastResult.filename); };
+  cap.oninput = () => {
+    if (cap.validity.valid && cap.value) savedCap = +cap.value;
+    changed();
+  };
+  cap.onchange = () => { cap.value = String(savedCap); changed(); };
+  tolerance.onchange = changed;
   zip.onclick = async () => {
     if (zip.disabled || packing) return;
     const available = files(), previous = progress.value, message = status.textContent;
@@ -364,12 +492,13 @@ export function bindBatch(editor, sending) {
   };
   $('singleTab').onclick = () => tab(false);
   $('batchTab').onclick = () => tab(true);
+  $('combinedTab').onclick = () => tab(true, true);
   for (const id of ['batchAll', 'batchNone', 'batchChanged']) $(id).onclick = () => {
     for (const row of rows) row.pick.checked = id === 'batchAll' || (id === 'batchChanged' && row.current !== 'Current');
     changed();
   };
   rate.onchange = quality.onchange = changed;
-  start.onclick = () => run(rows.filter(row => row.pick.checked));
+  start.onclick = () => combined ? runCombined() : run(selection());
   retry.onclick = () => run(rows.filter(row => row.failure));
   close.onclick = () => { if (!stop()) dialog.close(); };
   return {
@@ -379,7 +508,7 @@ export function bindBatch(editor, sending) {
       $('bakeTabs').hidden = !count;
       $('batchTab').textContent = 'Batch (' + count + ')';
       status.textContent = '';
-      tab(lastTab && !!count);
+      tab(lastTab && !!count, combined);
     },
     close() {
       info = null;

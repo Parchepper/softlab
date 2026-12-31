@@ -19,7 +19,7 @@ export function batchName(file, index, clip) {
 // preview frame, brush, active layer or the currently animated preset value.
 export function inspectClips(r, enabled) {
   const layers = r.regions.items.filter(l => l.enabled && l.count);
-  const shared = fingerprint(['softlab-1.20.0', bindingDigest(r), ...layers.flatMap(l =>
+  const shared = fingerprint(['softlab-1.21.0', bindingDigest(r), ...layers.flatMap(l =>
     [l.values, physicsSliders.map(k => l.parameters[k]), pairFor(l)?.id || ''])]);
   let geometry, error;
   try {
@@ -70,7 +70,7 @@ export function statusOf(clip, job, record, output, link) {
 
 // One detached copy for the whole queue, with no per-job copies of masks,
 // brush history or the source geometry. The modal locks edits while running.
-function freezeSettings(live) {
+export function freezeSettings(live) {
   const items = live.items.map(layer => Object.freeze({
     ...layer, values: layer.enabled && layer.count ? layer.values.slice() : null,
     parameters: Object.freeze({ ...layer.parameters }), undo: [], redo: [],

@@ -241,7 +241,7 @@ export function bindBake(editor) {
   start.onclick = async () => {
     if (controller || start.disabled) return;
     controller = new AbortController();
-    $('batchTab').disabled = $('singleTab').disabled = true;
+    $('combinedTab').disabled = $('batchTab').disabled = $('singleTab').disabled = true;
     editor.baking = true;
     start.disabled =
       motion.disabled =
@@ -332,7 +332,7 @@ export function bindBake(editor) {
       }
     } finally {
       posting = false;
-      $('batchTab').disabled = $('singleTab').disabled = false;
+      $('combinedTab').disabled = $('batchTab').disabled = $('singleTab').disabled = false;
       cancel.disabled = toBlender.disabled = toFile.disabled = false;
       controller = null;
       editor.baking = false;

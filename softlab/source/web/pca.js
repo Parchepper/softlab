@@ -75,6 +75,10 @@ export class MotionBasis {
     this.count = plan.frames;
     this.limit = plan.modes;
     this.tolerance = plan.tolerance;
+    // If several takes share axes, keep a separate error budget for each.
+    // A long, energetic clip must not hide the error on a quiet one.
+    this.ranges = plan.ranges?.map(range => ({ ...range, energy: 0, retained: 0 }));
+    this.rangeIndex = 0;
     this.energy = 0;
     const width = this.ids.length * 3;
     const size = Math.min(width, this.count, plan.sketch);
@@ -100,7 +104,12 @@ export class MotionBasis {
     const x = this.gather(local),
       q = this.basis,
       n = q.length;
-    this.energy += norm2(x);
+    const energy = norm2(x);
+    this.energy += energy;
+    if (this.ranges) {
+      while (sample >= this.ranges[this.rangeIndex].end) this.rangeIndex++;
+      this.ranges[this.rangeIndex].energy += energy;
+    }
     if (this.cache) this.cache.set(x, sample * x.length);
     if (this.count === n) {
       q[sample].set(x);
@@ -178,7 +187,11 @@ export class MotionBasis {
       }
       if (hi > 0) modes.push({ axis, values, hi, lo });
       retained += energy;
-      if (retained >= this.energy * (1 - this.tolerance ** 2)) break;
+      if (this.ranges) {
+        for (const r of this.ranges)
+          r.retained += norm2(values.subarray(r.start, r.end));
+        if (this.ranges.every(r => r.retained >= r.energy * (1 - r.tolerance ** 2))) break;
+      } else if (retained >= this.energy * (1 - this.tolerance ** 2)) break;
       await pulse();
     }
     this.scores = null;
@@ -192,6 +205,8 @@ export class MotionBasis {
     }
     // Projected energy excludes both sketch loss and discarded components.
     this.error = this.energy > 0 ? Math.sqrt(Math.max(0, 1 - retained / this.energy)) : 0;
+    this.errors = this.ranges?.map(r =>
+      r.energy > 0 ? Math.sqrt(Math.max(0, 1 - r.retained / r.energy)) : 0);
   }
 
   async emit(local, write, weights, width, old, pulse) {

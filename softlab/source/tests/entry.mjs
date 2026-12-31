@@ -19,6 +19,7 @@ for (const id of [
   'compareView', 'holdOriginal', 'splitHandle', 'originalBadge', 'physicsBadge',
   'bakeChecks', 'bakeTarget', 'bakeTotals', 'bakeMeshes', 'copyReport', 'supportText',
   'batchTab', 'batchStart', 'batchList', 'batchResume', 'batchZip', 'batchRetry',
+  'combinedTab', 'combinedOptions', 'combinedCap', 'combinedError', 'combinedBudget', 'combinedResult', 'combinedSave',
   'switchView',
   'axisNav',
   'floorGrid',

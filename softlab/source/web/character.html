@@ -241,6 +241,7 @@
   <div class="segments" id="bakeTabs" role="group" aria-label="Bake mode">
     <button type="button" id="singleTab" aria-pressed="true">Single clip</button>
     <button type="button" id="batchTab" aria-pressed="false">Batch</button>
+    <button type="button" id="combinedTab" aria-pressed="false" title="One character and multiple animations in a single GLB download">One GLB · Godot</button>
   </div>
   <p class="bakeSummary">Export a new GLB with animated blend shapes. The rig and original clips stay in the file.</p>
   <div class="row" id="bakeDestination" hidden>
@@ -294,6 +295,14 @@
       <label>Sample rate <select id="batchRate"></select></label>
       <label>Default quality <select id="batchQuality"></select></label>
     </div>
+    <div class="batchBar" id="combinedOptions" hidden>
+      <label title="Maximum new physics targets on each mesh. Existing facial shapes are kept.">New shapes per mesh
+        <input id="combinedCap" type="number" min="1" max="512" step="1" value="64" inputmode="numeric">
+      </label>
+      <label title="Maximum relative RMS displacement error for any clip and mesh">Max RMS error
+        <select id="combinedError"><option value="1">1%</option><option value="2" selected>2%</option><option value="5">5%</option></select>
+      </label>
+    </div>
     <div class="batchBar batchTools">
       <strong id="batchCount"></strong>
       <button type="button" id="batchAll">Select all</button>
@@ -302,8 +311,20 @@
     </div>
     <div id="batchList" role="group" aria-label="Source animations"></div>
     <div id="batchEstimate"></div>
+    <details id="combinedBudget" hidden>
+      <summary id="combinedTotals"></summary>
+      <div id="combinedMeshes"></div>
+      <p>Counts include existing shapes on affected meshes. Expanded size estimates added positions and normals. Auto may share compressed shapes to fit. Exact stays exact.</p>
+    </details>
     <progress id="batchProgress" value="0" max="1" hidden aria-label="Overall progress"></progress>
     <div id="batchStatus" role="status"></div>
+    <div id="combinedResult" hidden>
+      <div class="batchBar"><strong id="combinedSize"></strong>
+        <button type="button" class="secondary" id="combinedSave">Download again</button>
+      </div>
+      <div id="combinedStats"></div>
+      <details><summary>Clips and mesh counts</summary><div id="combinedNames"></div></details>
+    </div>
     <div id="batchSaves" hidden>
       <button type="button" class="secondary" id="batchZip">Download ZIP</button>
       <span id="batchSize"></span>
@@ -436,6 +457,9 @@
   <p><strong>Save setup</strong> downloads just the settings, keys, weights and bake history as JSON. Import the same GLB and choose <strong>Load setup</strong> to reuse it. Older single-region setups open as Region 1.</p>
   <h3>Bake several animations · 1.19</h3>
   <p>Choose <strong>Bake GLB → Batch</strong> on a character with animation clips. Try Mica’s Wave and Hop at 30 fps. Set a default quality, then change the loop or quality for any clip. Loop needs matching poses and preset blend values at both ends. Choose <strong>Bake selected</strong> to process the checked clips in order. Blocked clips show what to fix. Stop keeps completed results. Use Retry for a failed clip.</p>
+  <h3>One GLB for Godot</h3>
+  <p>In <strong>Bake GLB → One GLB · Godot</strong>, check the clips to bake. Choose <strong>Export one GLB</strong> and copy the download into your Godot project. On the imported scene’s AnimationPlayer, play <strong>Wave_Baked</strong> or <strong>Hop_Baked</strong>. The original clips stay available. Set loop playback for looping clips in Godot’s animation import settings.</p>
+  <p>The shape cap applies to new targets on each affected mesh. Auto can share compressed targets across motions. Max RMS error limits the relative displacement error on each affected mesh for each clip. If the selection cannot fit, adjust the settings or use Batch for separate files. The combined file downloads locally. Use Batch to apply separate action bakes to your Blender character.</p>
   <p>Use <strong>Needs bake</strong> to select new, changed and unverified clips. Editing one blend curve affects that clip. Painting a shared region can affect every clip. Save setup keeps the settings and bake history. Keep the actual GLBs separately.</p>
   <p>With GLB file output, save individual results or download a ZIP of all available files up to 128 MiB. For large sets, save the available files, check the downloads, then choose <strong>Saved · Continue</strong> to release them and keep baking. Download your results before closing the page or changing characters.</p>
   <h3>Return a bake to Blender</h3>

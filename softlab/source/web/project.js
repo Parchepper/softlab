@@ -61,6 +61,10 @@ export function validateSettings(project) {
     Array.isArray(batch.rows) && (batch.rows.length === n || !batch.rows.length));
   for (const row of batch.rows) check(row && bool(row.checked) && bool(row.loop) &&
     (row.mode === '' || qualities.includes(row.mode)));
+  const combined = batch.combined;
+  if (combined !== undefined) check(combined && bool(combined.selected) &&
+    Number.isInteger(combined.cap) && between(combined.cap, 1, 512) && [1,2,5].includes(combined.error),
+    'Invalid combined export settings.');
   return project;
 }
 
