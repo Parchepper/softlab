@@ -6,6 +6,7 @@ import { bindReport,FrameWindow } from './diagnostics.js';
 import { bindTimeline } from './blend-timeline.js';
 import { bindPlayback } from './playback.js';
 import { bindOverrides } from './override-ui.js';
+import { fabricActive } from './surface.js';
 import { bindClothing } from './surface-ui.js';
 import { motionSpec, trackFor } from './blend-keys.js';
 import { pairFor } from './preset-pairs.js';
@@ -562,7 +563,7 @@ export class CharacterEditor {
     if (!this.timeline.advance(steps, enabled)) {
       // Live cloth edits and manual tests use the same fixed integration
       // interval as cached scrubbing and export, even on a slow display.
-      if (enabled && !this.regions.surface?.muted && (this.regions.surfaceStats?.loose || (this.regions.surface?.contact?.swept && this.regions.surface.contact.mode!=='off')) && steps>1) {
+      if (enabled && !this.regions.surface?.muted && (fabricActive(this.regions) || this.regions.surfaceStats?.loose || (this.regions.surface?.contact?.swept && this.regions.surface.contact.mode!=='off')) && steps>1) {
         for (let n=1;n<steps;++n) {
           this.time+=1/120;
           if (this.rig.motion!=='rest') this.rig.poseAt(this.time,true);

@@ -223,6 +223,7 @@ async function assemble(r, estimate, shared, options) {
   check(blob.size <= 384 * MiB, 'The combined file exceeds 384 MiB. Export separate GLBs.');
   const clips = takes.map(({plan, animation, tracks}) => ({
     ...(plan.sweep && {sweep:plan.sweep}),
+    ...(plan.fabric && {fabric:plan.fabric}),
     index: plan.idx, name: animation.name, samples: plan.samples, closed: plan.closed, fps: plan.fps,
     duration: plan.duration, shared: shared && !plan.exact,
     meshes: plan.meshStats.map(m => ({ ...m, offset: tracks.get(m.id).offset })),

@@ -1,0 +1,478 @@
+#pragma once
+// Two-sided fabric contacts. A garment is one bound mesh primitive. This
+// hierarchy owns only fabric triangles, separate from the body contact BVH.
+namespace fabric {
+using sweep::low;
+using sweep::high;
+struct Point {
+    V base,shift,sum;
+    float votes,free;
+    int part,layer,row,flags;
+    uint32_t neighbours;
+};
+struct Report {
+    int self,between,blocked,capped,crossed,moved;
+    float peak;
+};
+struct Box {V lo,hi;};
+struct Face {Box bounds; V normal; unsigned char features;};
+Face *geometry;
+struct Range {int part,highest;};
+Range *rangeInfo;
+Box *garmentBounds;
+V drift;
+Point *points;
+V *last;
+surface::Node *nodes;
+int *faces;
+int used,total,mode,passes;
+float gap,cap,minimum;
+bool self,between,ready,seed;
+Report report;
+inline int rows() { return mode ? panelLinks+cloth::size : 0; }
+inline int target(int k) { return surfaceLinks[k].target; }
+inline V delta(int i) { return points[rep[i]].shift; }
+void layout() {
+    mode=0;points=nullptr;
+    const int n=nf/2+2;
+    const size_t cost=nv*(sizeof(Point)+sizeof(V))+(sizeof(surface::Node)+sizeof(Range))*n+
+        nf*(sizeof(int)+sizeof(Face))+np*sizeof(Box)+112;
+    if(!cloth::tags || !gaps || top+cost>510u*1024*1024) return;
+    points=reserve<Point>(55,nv);
+    last=reserve<V>(56,nv);
+    faces=reserve<int>(57,nf);
+    nodes=reserve<surface::Node>(58,n);
+    geometry=reserve<Face>(59,nf);
+    rangeInfo=reserve<Range>(60,n);
+    garmentBounds=reserve<Box>(61,np);
+}
+void reset() {
+    ready=seed=false;report={};
+}
+void build() {
+    for(int i=0;i<nv;i++) {points[i].row=-1;points[i].shift={};points[i].flags=0;}
+    for(int k=0;k<rows();k++) {
+        const int i=target(k);
+        points[i].row=k;
+        points[i].neighbours=0;
+        for(int j=start[i];j<start[i+1];++j) points[i].neighbours|=1u<<(link[j]&31);
+        points[i].flags=0;
+        points[i].shift={};
+    }
+    // Give each welded vertex and each undirected edge exactly one owner.
+    // The BVH has not yet been built. Its storage fits one byte for each
+    // adjacency slot, so no second edge table needs to stay resident.
+    auto *seen=reinterpret_cast<unsigned char *>(nodes);
+    std::fill_n(seen,start[nv],0);
+    std::fill_n(temp,nv,0);
+    used=total=0;
+    for(int f=0;f<nf;f++) {
+        const int *t=indexBuffer+3*f;
+        const auto &a=points[t[0]],&b=points[t[1]],&c=points[t[2]];
+        if(!a.layer || a.row<0 || b.row<0 || c.row<0 ||
+            points[rep[t[0]]].row<0 || points[rep[t[1]]].row<0 || points[rep[t[2]]].row<0 ||
+            a.part!=b.part || a.part!=c.part ||
+            rep[t[0]]==rep[t[1]] || rep[t[1]]==rep[t[2]] || rep[t[2]]==rep[t[0]]) continue;
+        unsigned char mask=0;
+        for(int h=0;h<3;h++) {
+            int i=rep[t[h]],j=rep[t[(h+1)%3]];
+            if(!temp[i]) {temp[i]=1;mask|=1<<h;}
+            if(i>j) std::swap(i,j);
+            for(int k=start[i];k<start[i+1];k++) if(link[k]==j) {
+                if(!seen[k]) {seen[k]=1;mask|=8<<h;}
+                break;
+            }
+        }
+        geometry[f].features=mask;
+        faces[total++]=f;
+    }
+    std::fill_n(temp,nv,0);
+    if(!total) return;
+    surface::indices=indexBuffer;surface::points=world;
+    std::swap(surface::order,faces);std::swap(surface::nodes,nodes);
+    used=1;
+    std::swap(surface::used,used);
+    surface::build(0,0,total);
+    std::swap(surface::used,used);
+    std::swap(surface::nodes,nodes);std::swap(surface::order,faces);
+    // Static subtree metadata lets us skip entire ranges of duplicate
+    // pairs and single-part branches that the chosen tests cannot touch.
+    for(int j=used-1;j>=0;--j) {
+        const auto &n=nodes[j];
+        if(n.size) {
+            int part=points[indexBuffer[3*faces[n.first]]].part,highest=-1;
+            for(int h=n.first;h<n.first+n.size;++h) {
+                const int g=faces[h];
+                if(part!=points[indexBuffer[3*g]].part) part=-1;
+                highest=max(highest,g);
+            }
+            rangeInfo[j]={part,highest};
+        } else {
+            const auto &a=rangeInfo[n.first],&b=rangeInfo[n.first+1];
+            rangeInfo[j]={a.part==b.part?a.part:-1,max(a.highest,b.highest)};
+        }
+    }
+}
+inline Box box(int f,bool moving) {
+    const int *t=indexBuffer+3*f;
+    V a=world[t[0]],b=world[t[1]],c=world[t[2]];
+    V lo=low(a,low(b,c)),hi=high(a,high(b,c));
+    if(moving) {
+        lo=low(lo,low(last[t[0]],low(last[t[1]],last[t[2]]))+drift);
+        hi=high(hi,high(last[t[0]],high(last[t[1]],last[t[2]]))+drift);
+    }
+    return {lo,hi};
+}
+inline bool overlaps(Box b,V lo,V hi) {
+    return b.lo.x<=hi.x && b.lo.y<=hi.y && b.lo.z<=hi.z &&
+           b.hi.x>=lo.x && b.hi.y>=lo.y && b.hi.z>=lo.z;
+}
+void refit(bool moving) {
+    for(int j=0;j<total;++j) {
+        const int f=faces[j],*t=indexBuffer+3*f;
+        auto &g=geometry[f];
+        g.bounds=box(f,moving);
+        const V n=cross(world[t[1]]-world[t[0]],world[t[2]]-world[t[0]]);
+        g.normal=dot(n,n)>1.e-24f ? n*(1.f/norm(n)) : V{};
+    }
+    for(int j=used-1;j>=0;--j) {
+        auto &n=nodes[j];
+        if(!n.size) {
+            auto &a=nodes[n.first],&b=nodes[n.first+1];
+            n.lo=low(a.lo,b.lo);n.hi=high(a.hi,b.hi);
+        } else {
+            Box q=geometry[faces[n.first]].bounds;
+            for(int h=1;h<n.size;++h) {
+                const auto a=geometry[faces[n.first+h]].bounds;
+                q.lo=low(q.lo,a.lo);q.hi=high(q.hi,a.hi);
+            }
+            n.lo=q.lo;n.hi=q.hi;
+        }
+    }
+}
+// A contact acts on two material points. Its signed coefficients are
+// barycentric coordinates on one side and their negatives on the other.
+// Equal layers split the lift by inverse mass. A lower layer is a collider.
+void constrain(const int *ids,const float *coeff,int n,V axis,float need,bool crossed=false) {
+    if(!(need>mm*.0005f) || !std::isfinite(need)) return;
+    minimum=min(minimum,max(0.f,gap-need));
+    const auto &first=points[ids[0]],&other=points[ids[n-1]];
+    const int level=max(first.layer,other.layer);
+    const int flag=(first.part==other.part?1:2)|(crossed?16:0);
+    float denom=0;
+    for(int j=0;j<n;++j) {
+        const auto &p=points[rep[ids[j]]];
+        if(p.layer==level) denom+=coeff[j]*coeff[j]*p.free;
+    }
+    for(int j=0;j<n;++j) {
+        auto &p=points[rep[ids[j]]];
+        if(std::abs(coeff[j])<1.e-5f) continue;
+        p.flags|=flag;
+        if(denom<1.e-7f) {p.flags|=4;continue;}
+        if(mode!=2 || p.layer!=level || !p.free) continue;
+        const float scale=coeff[j]*p.free*need/denom;
+        // A nearly zero barycentric weight has little authority over
+        // this endpoint. Weight its vote accordingly at triangle edges.
+        const float vote=std::abs(coeff[j]);
+        p.sum+=axis*(clamp(scale,-cap,cap)*vote);
+        p.votes+=vote;
+        if(std::abs(scale)>cap && vote>.25f) p.flags|=8;
+    }
+}
+inline bool adjacent(int a,int b) {
+    a=rep[a];b=rep[b];
+    if(a==b) return true;
+    if(!(points[a].neighbours & (1u<<(b&31)))) return false;
+    for(int j=start[a];j<start[a+1];++j) if(link[j]==b) return true;
+    return false;
+}
+// Choose a consistent side for exactly coincident surfaces. Away from
+// coincidence, direction comes from separation or from time of impact.
+inline float side(int a,int b) {
+    const auto &p=points[a],&q=points[b];
+    if(p.layer!=q.layer) return p.layer>q.layer ? 1.f:-1.f;
+    if(p.part!=q.part) return p.part>q.part ? 1.f:-1.f;
+    return a>b ? 1.f:-1.f;
+}
+void pointFace(int i,int f,const int *t,V axis,bool moving,bool same) {
+    const V at=world[i],priorPos=moving ? last[i]+drift : at,pad={gap,gap,gap};
+    if(!overlaps(geometry[f].bounds,low(at,priorPos)-pad,high(at,priorPos)+pad)) return;
+    if(same && (adjacent(i,t[0]) || adjacent(i,t[1]) || adjacent(i,t[2]))) return;
+    const V p=world[i];
+    const int ids[4]={i,t[0],t[1],t[2]};
+    if(moving) {
+        const V va=last[t[0]],u=last[t[1]]-va,v=last[t[2]]-va;
+        const float prior=dot(last[i]-va,cross(u,v)),now=dot(p-world[t[0]],axis);
+        const V vel=p-last[i];
+        // Rigid or almost rigid motion can reject a same-side pair here.
+        const V du=(world[t[1]]-world[t[0]])-u,dv=(world[t[2]]-world[t[0]])-v;
+        if(prior*now<=0 || dot(du,du)+dot(dv,dv)>1.e-18f) {
+            sweep::Query q={last[i],p,vel,low(last[i],p),high(last[i],p),norm(vel),2,-1,{},0};
+            float uv[2];
+            sweep::crossing(f,q,last,0,uv);
+            if(q.face>=0) {
+                const float c[4]={1,uv[0]+uv[1]-1,-uv[0],-uv[1]};
+                constrain(ids,c,4,q.normal,gap+q.depth,true);
+                return;
+            }
+        }
+    }
+    float d2=gap*gap;
+    surface::Link hit={i,-1,0,0};
+    surface::candidate(f,p,hit,d2);
+    if(hit.face<0) return;
+    const float d=std::sqrt(d2),a=1-hit.b-hit.c;
+    const V separation=p-world[t[0]]*a-world[t[1]]*hit.b-world[t[2]]*hit.c;
+    V direction=d>mm*.0005f ? normalized(separation) : axis*side(i,t[0]);
+    if(d<=mm*.0005f && moving) {
+        const V old=last[i]-last[t[0]]*a-last[t[1]]*hit.b-last[t[2]]*hit.c;
+        if(dot(old,old)>mm*mm*1.e-6f) direction=normalized(old);
+    }
+    const float c[4]={1,-a,-hit.b,-hit.c};
+    constrain(ids,c,4,direction,gap-d);
+}
+// Interior segment contacts cover narrow crossed strips whose corners are
+// outside each other's faces. Endpoints are already handled by pointFace.
+void edges(int a,int b,int c,int d,bool same,bool moving) {
+    const V u=world[b]-world[a],v=world[d]-world[c],w=world[a]-world[c];
+    const V n=cross(u,v);
+    const float det=dot(n,n);
+    const float signedDistance=dot(w,n);
+    if(det<=1.e-22f || signedDistance*signedDistance>gap*gap*det*1.002f) return;
+    const float s=dot(cross(v,w),n)/det,t=dot(cross(u,w),n)/det;
+    if(!(s>0 && s<1 && t>0 && t<1)) return;
+    const V diff=w+u*s-v*t;
+    const float d2=dot(diff,diff);
+    if(d2>=gap*gap) return;
+    if(same && (adjacent(a,c)||adjacent(a,d)||adjacent(b,c)||adjacent(b,d))) return;
+    const int ids[4]={a,b,c,d};
+    const float q[4]={1-s,s,t-1,-t};
+    V axis=normalized(n)*side(a,c);
+    if(d2>mm*mm*2.5e-7f) axis=normalized(diff);
+    else if(moving) {
+        const V old=(last[a]-last[c])+(last[b]-last[a])*s-(last[d]-last[c])*t;
+        if(dot(old,old)>mm*mm*1.e-6f) axis=normalized(old);
+    }
+    constrain(ids,q,4,axis,gap-std::sqrt(d2));
+}
+
+// A pre-existing edge through the interior of a large triangle may have
+// neither close corners nor close edges. Bias towards its nearer exit.
+void pierce(int a,int b,const int *t,V axis,bool same) {
+    const V p=world[t[0]],u=world[t[1]]-p,v=world[t[2]]-p;
+    const float x=dot(world[a]-p,axis),y=dot(world[b]-p,axis);
+    if(!(x*y<0)) return;
+    const float s=x/(x-y);
+    const V w=(world[a]-p)+(world[b]-world[a])*s,n=cross(u,v);
+    const float j=dot(cross(w,v),n)/dot(n,n),k=dot(cross(u,w),n)/dot(n,n);
+    if(!(j>0 && k>0 && j+k<1)) return;
+    if(same) for(int l=0;l<3;++l) if(adjacent(a,t[l])||adjacent(b,t[l])) return;
+    const int ids[5]={a,b,t[0],t[1],t[2]};
+    const float coeff[5]={1-s,s,j+k-1,-j,-k};
+    constrain(ids,coeff,5,axis*(x+y<0 ? -1.f:1.f),gap+min(std::abs(x),std::abs(y)));
+}
+void pair(int f,int g,bool moving,bool same) {
+    const int *a=indexBuffer+3*f,*b=indexBuffer+3*g;
+    if(same) for(int h=0;h<3;h++) for(int j=0;j<3;j++)
+        if(rep[a[h]]==rep[b[j]]) return;
+    const V na=geometry[f].normal,nb=geometry[g].normal;
+    if(!dot(na,na) || !dot(nb,nb)) return;
+    const int ma=geometry[f].features,mb=geometry[g].features;
+    for(int h=0;h<3;h++) {
+        if(ma&(1<<h)) pointFace(a[h],g,b,nb,moving,same);
+        if(mb&(1<<h)) pointFace(b[h],f,a,na,moving,same);
+        const int r=(h+1)%3;
+        if(mb&(8<<h)) pierce(b[h],b[r],a,na,same);
+        if(!(ma&(8<<h))) continue;
+        pierce(a[h],a[r],b,nb,same);
+        for(int j=0;j<3;j++) if(mb&(8<<j))
+            edges(a[h],a[r],b[j],b[(j+1)%3],same,moving);
+    }
+}
+void visit(int node,int f,int part,const Box &range,bool moving) {
+    const auto &info=rangeInfo[node];
+    if(info.highest<=f || (info.part>=0 && (info.part==part ? !self : !between))) return;
+    const auto &n=nodes[node];
+    if(!overlaps(range,n.lo,n.hi)) return;
+    if(!n.size) {
+        visit(n.first,f,part,range,moving);visit(n.first+1,f,part,range,moving);
+        return;
+    }
+    for(int k=n.first;k<n.first+n.size;++k) {
+        const int g=faces[k];
+        if(g<=f) continue;
+        const bool same=part==points[indexBuffer[g*3]].part;
+        if(same ? !self : !between) continue;
+        const Box b=geometry[g].bounds;
+        if(overlaps(range,b.lo,b.hi)) pair(f,g,moving,same);
+    }
+}
+// Respect the skin-facing side of an existing body constraint. Fabric
+// pushes have a separate budget and cannot spend the body's clearance.
+V protect(int i,V d) {
+    auto &p=points[i];
+    if(contactMode!=2 || !dot(d,d)) return d;
+    V n={};
+    float before;
+    if(p.row<panelLinks) {
+        const auto &l=surfaceLinks[p.row];
+        const int *t=indexBuffer+3*faceOf(l);
+        const V a=world[t[0]],axis=cross(world[t[1]]-a,world[t[2]]-a);
+        if(dot(axis,axis)<=1.e-24f) return d;
+        n=axis*((l.face<0?-1.f:1.f)/norm(axis));
+        before=dot(p.base-a,n);
+    } else {
+        before=cloth::distance(p.base,n);
+    }
+    const float room=max(0.f,before-goalGap(i)),in=-dot(d,n);
+    if(in>room) {
+        d+=n*(in-room);
+        p.flags|=4;
+    }
+    return d;
+}
+// A common translation of the start positions preserves all relative
+// trajectories. Tighten swept boxes when the whole rig moves together.
+// The exact hit test still uses unmodified full-resolution positions.
+bool possible(bool moving) {
+    drift={};
+    if(!total) return false;
+    const int count=rows();
+    if(moving) {
+        for(int k=0;k<count;++k) {
+            const int i=target(k);
+            drift+=world[i]-last[i];
+        }
+        drift=drift*(1.f/count);
+    }
+    if(self || np>128) return true;
+    const V inf={1.e30f,1.e30f,1.e30f},pad={gap,gap,gap};
+    std::fill_n(garmentBounds,np,Box{inf,inf*(-1.f)});
+    for(int k=0;k<count;++k) {
+        const int i=target(k);
+        if(!points[i].layer) continue;
+        auto &b=garmentBounds[points[i].part];
+        const V a=world[i],prior=moving ? last[i]+drift : a;
+        b.lo=low(b.lo,low(a,prior));b.hi=high(b.hi,high(a,prior));
+    }
+    for(int i=0;i<np;i++) {
+        const Box &b=garmentBounds[i];
+        if(b.lo.x>b.hi.x) continue;
+        for(int j=0;j<i;j++) if(overlaps(garmentBounds[j],b.lo-pad,b.hi+pad)) return true;
+    }
+    return false;
+}
+void solve(bool moving) {
+    minimum=gap;
+    const int count=rows();
+    for(int k=0;k<count;++k) {
+        const int i=target(k);
+        auto &p=points[i];
+        p.flags=0;p.base=world[i];p.shift={};
+        p.free=k<panelLinks ? mobility(i) : cloth::points[cloth::root(k-panelLinks)].free;
+    }
+    if(!possible(moving)) return;
+    const V pad={gap,gap,gap};
+    for(int pass=0;pass<passes && total;++pass) {
+        for(int k=0;k<count;++k) {
+            auto &p=points[target(k)];
+            p.sum={};p.votes=0;
+        }
+        refit(moving);
+        for(int j=0;j<total;++j) {
+            const int f=faces[j];
+            const Box b=geometry[f].bounds;
+            visit(0,f,points[indexBuffer[3*f]].part,{b.lo-pad,b.hi+pad},moving);
+        }
+        if(mode!=2) break;
+        bool changed=false;
+        for(int k=0;k<count;++k) {
+            const int i=target(k);
+            auto &p=points[i];
+            if(p.votes<=0) continue;
+            const V candidate=p.shift+p.sum*(1.f/p.votes);
+            const float maxPush=cap*p.free;
+            if(dot(candidate,candidate)>maxPush*maxPush) p.flags|=8;
+            const V d=protect(i,limit(candidate,maxPush));
+            changed|=dot(d-p.shift,d-p.shift)>0;
+            p.shift=d;
+        }
+        if(!changed) break;
+        for(int k=0;k<count;++k) {
+            const int i=target(k);
+            world[i]=points[i].base+delta(i);
+        }
+    }
+}
+void apply(bool tick) {
+    if(!mode) return;
+    const bool run=tick || !ready;
+    if(run) solve(tick && ready);
+    report={};
+    for(int k=0;k<rows();++k) {
+        const int i=target(k);
+        auto &p=points[rep[i]];
+        if(!run) world[i]+=p.shift;
+        if(run || seed) last[i]=world[i];
+        if(contactMode && dot(p.shift,p.shift)>0) {
+            if(k<panelLinks) sweep::remeasure=true;
+            else {
+                V n={};
+                gaps[i].after=cloth::distance(world[i],n);
+            }
+        }
+        if(rep[i]!=i) continue;
+        if(tick && mode==2 && k>=panelLinks) cloth::points[k-panelLinks].lift+=p.shift;
+        if(p.flags&1) ++report.self;
+        if(p.flags&2) ++report.between;
+        if(p.flags&4) ++report.blocked;
+        if(p.flags&8) ++report.capped;
+        if(p.flags&16) ++report.crossed;
+        if(dot(p.shift,p.shift)>0) {
+            ++report.moved;
+            report.peak=max(report.peak,norm(p.shift));
+        }
+    }
+    seed=false;ready=true;
+}
+}
+extern "C" {
+EMSCRIPTEN_KEEPALIVE int ch_fabric_available() {return fabric::points!=nullptr;}
+EMSCRIPTEN_KEEPALIVE void ch_fabric_part(int first,int end,int part,int layer) {
+    if(!fabric::points || first<0 || end>nv || part<0 || part>=np || layer<0 || layer>4) return;
+    for(int i=first;i<end;++i) {
+        auto &p=fabric::points[i];
+        p.part=part;p.layer=layer;
+    }
+}
+EMSCRIPTEN_KEEPALIVE void ch_fabric_set(int action,int folds,int layers,float spacing,int iterations,float maximum,int restart) {
+    if(!fabric::points || !(folds || layers) || action<1 || action>2 || !totalLinks ||
+       !(mm>0 && spacing>=.5f && spacing<=20 && iterations>=1 && iterations<=5 && maximum>=1 && maximum<=60)) action=0;
+    if(!restart && action==fabric::mode && bool(folds)==fabric::self && bool(layers)==fabric::between &&
+       spacing*mm==fabric::gap && maximum*mm==fabric::cap && iterations==fabric::passes) return;
+    fabric::mode=action;
+    fabric::self=folds;fabric::between=layers;
+    fabric::gap=spacing*mm;fabric::cap=maximum*mm;fabric::passes=iterations;
+    fabric::reset();
+    if(action) fabric::build();
+}
+EMSCRIPTEN_KEEPALIVE void ch_fabric_inspect() {
+    if(fabric::mode==1) fabric::reset();
+}
+EMSCRIPTEN_KEEPALIVE float ch_fabric_info(int field) {
+    if(!fabric::mode) return 0;
+    const auto &r=fabric::report;
+    switch(field) {
+        case 0:return r.self;
+        case 1:return r.between;
+        case 2:return r.blocked;
+        case 3:return r.capped;
+        case 4:return r.crossed;
+        case 5:return r.moved;
+        case 6:return r.peak/mm;
+        case 7:return fabric::total;
+        case 8:return fabric::minimum/mm;
+        default:return 0;
+    }
+}
+}

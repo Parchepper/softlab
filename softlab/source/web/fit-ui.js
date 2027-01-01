@@ -21,6 +21,13 @@ export function showFit(report) {
   for(const c of report.clips) {
     add(c.name+(c.muted?' · Clothing muted, check skipped':' · '+c.keys+' keys + '+c.midpoints+' midpoints'),'strong');
     if(c.muted) continue;
+    if(c.fabric) {
+      const f=c.fabric,issue=!!(f.keys || f.midpoints);
+      add('Fabric below '+f.gap+' mm at '+f.keys+' keys and '+f.midpoints+' midpoints · '+f.self+
+        ' poses within a part · '+f.between+' between garments'+
+        (f.minimum===null?'':' · Smallest gap '+gap(f.minimum)+' at '+f.at.toFixed(3)+' s'),'p',issue);
+      if(issue) ++warnings;
+    }
     if(c.invalid || c.inside) add(c.inside+' poses with detected intersections · '+c.invalid+' checks skipped','p',true);
     if(c.inside || c.invalid || c.parts.some(p=>p.below)) ++warnings;
     for(const p of c.parts) {

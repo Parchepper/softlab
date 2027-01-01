@@ -1,7 +1,7 @@
 import { driveBlend, pairFor } from './preset-pairs.js';
 import { verifyBaked,captureClearance } from './bake-fit.js';
 import { motionSpec, trackFor, valueAt } from './blend-keys.js';
-import { includeFollowers, correcting, clothActive, sweepActive, contactReport } from './surface.js';
+import { includeFollowers, correcting, clothActive, sweepActive, contactReport, fabricActive, fabricCorrecting, fabricReport } from './surface.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MotionBasis, axesPerBlock } from './pca.js';
 import { GLBWriter, shapeWriter } from './glb-writer.js';
@@ -97,7 +97,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   const layers = exportLayers(r, motion);
   const surface=r.regions.clothingFor(motion);
   const profile={surface,surfaceStats:r.regions.surfaceStats};
-  check(layers.length || correcting(profile) || clothActive(profile) || surface?.muted || r.regions.garments.size,
+  check(layers.length || fabricCorrecting(profile) || correcting(profile) || clothActive(profile) || surface?.muted || r.regions.garments.size,
     'Paint a region, bind loose fabric or enable collision correction before baking.');
   check([5, 10, 15, 24, 30, 60].includes(fps), 'Choose an available sample rate.');
   const idx = /^clip-\d+$/.test(motion) ? Number(motion.slice(5)) : -1;
@@ -116,7 +116,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   const ticks = Math.round(duration * 120);
   const { affected, active, expanded, previous, nodes, old, coverage } = geometry ||
     bakeGeometry(r, r.regions.profiles.entries.size ? layers : null);
-  const cloth=clothActive(profile) || (correcting(profile) && sweepActive(profile));
+  const cloth=fabricCorrecting(profile) || clothActive(profile) || (correcting(profile) && sweepActive(profile));
   const fixedIntervals=Math.min(ticks,Math.max(1,Math.ceil(duration*fps-Math.max(.0001,duration*fps*1e-7))));
   const fullIntervals = cloth ? fixedIntervals : Math.min(ticks, Math.max(1, Math.round(duration * fps)));
   const full = fullIntervals + (closed ? 0 : 1);
@@ -456,6 +456,8 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
     }
     r.changeMotion(clipPlan.kick ? 'rest' : motion);
     const logSweeps=!project && sweepActive(r.regions);
+    const logFabric=!project && fabricActive(r.regions);
+    if(logFabric) clipPlan.fabric={self:0,between:0,blocked:0,capped:0,peak:0};
     if(logSweeps) clipPlan.sweep={ticks:0,crossings:0,capped:0};
     const capture=!project && options.verifyClothing ? captureClearance(r,take) : null;
     if (plan.coverage) local.fill(0);
@@ -479,6 +481,11 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
           clipPlan.sweep.crossings+=n;
           clipPlan.sweep.capped+=r.e.ch_sweep_info(6);
         }
+      }
+      if(logFabric && tick>=0) {
+        const q=fabricReport(r),stats=clipPlan.fabric;
+        for(const field of ['self','between','blocked','capped']) if(q[field]) ++stats[field];
+        stats.peak=Math.max(stats.peak,q.peak);
       }
       if (tick === keyTicks[key]) {
         check(

@@ -167,9 +167,9 @@ export class RigView extends Viewer {
     const checking=opts?.contact && opts.contact.mode!=='off';
     const channel=inspect && $('contactDisplay').value;
     this.fabricHeat=null;
-    if (channel && channel!=='points' && (channel==='pins' ? r.e.ch_ptr(51) || r.regions.surfaceStats.loose : checking) && r.e.ch_ptr(50)) {
+    if (channel && channel!=='points' && (channel==='pins' ? r.e.ch_ptr(51) || r.regions.surfaceStats.loose : channel==='fabric' || checking) && r.e.ch_ptr(50)) {
       const part=$('fabricOnly').checked && r.parts[+$('fabricPart').value];
-      r.e.ch_heatmap(channel==='sweeps'?4:channel==='pins'?3:channel==='after'?2:1,part?part.begin:0,part?part.begin+part.v:r.n);
+      r.e.ch_heatmap(channel==='fabric'?5:channel==='sweeps'?4:channel==='pins'?3:channel==='after'?2:1,part?part.begin:0,part?part.begin+part.v:r.n);
       this.fabricHeat=new Uint32Array(r.e.memory.buffer,r.e.ch_ptr(50),r.n);
     }
     const screenPixels = w * h;

@@ -12,19 +12,41 @@ export const clothRanges = {
 };
 export const looseRole=role=>Object.hasOwn(clothDefaults,role);
 export const sweepActive=layers=>!!layers?.surface?.contact?.swept && layers.surface.contact.mode!=='off' && !layers.surface.muted;
+export const fabricDefaults=Object.freeze({mode:'off',self:true,between:true,gap:4,passes:3,limit:20});
+export function fabricActive(layers) {
+  const f=layers?.surface?.contact?.fabric;
+  return !!f && f.mode!=='off' && (f.self || f.between) && !layers.surface.muted;
+}
+export const fabricCorrecting=layers=>fabricActive(layers) && layers.surface.contact.fabric.mode==='correct';
+export function fabricReport(r) {
+  const read=r.e.ch_fabric_info;
+  return {self:read(0),between:read(1),blocked:read(2),capped:read(3),crossed:read(4),
+    moved:read(5),peak:read(6),faces:read(7)};
+}
+function fabricContacts(f) {
+  check(f && typeof f==='object' && !Array.isArray(f) && ['off','detect','correct'].includes(f.mode) &&
+    typeof f.self==='boolean' && typeof f.between==='boolean' && validGap(f.gap) && f.gap>=.5 && f.gap<=20 &&
+    Number.isInteger(f.passes) && f.passes>=1 && f.passes<=5 &&
+    Number.isInteger(f.limit) && f.limit>=1 && f.limit<=60,'Invalid fabric collision settings.');
+  return {mode:f.mode,self:f.self,between:f.between,gap:f.gap,passes:f.passes,limit:f.limit};
+}
 export const clothActive=layers=>!!layers?.surfaceStats?.loose && !layers.surface?.muted;
 const validGap=x=>typeof x==='number' && Number.isInteger(x*2) && x>=0 && x<=30;
 export function fabricSettings(role,raw) {
   const loose=looseRole(role);
   if (raw===undefined) return loose ? {...clothDefaults[role]} : undefined;
   check((loose || role==='garment') && raw && typeof raw==='object' && !Array.isArray(raw) &&
-    Object.keys(raw).every(k=>k==='clearance'||(loose && Object.hasOwn(clothRanges,k))),
+    Object.keys(raw).every(k=>k==='clearance'||k==='layer'||(loose && Object.hasOwn(clothRanges,k))),
     'Invalid fabric settings.');
   const style={};
   if (loose) for (const [k,[,min,max]] of Object.entries(clothRanges)) {
     const x=raw[k]===undefined ? clothDefaults[role][k] : raw[k];
     check(Number.isInteger(x) && x>=min && x<=max,'Invalid fabric setting for '+k+'.');
     style[k]=x;
+  }
+  if (raw.layer!==undefined) {
+    check(Number.isInteger(raw.layer) && raw.layer>=0 && raw.layer<=4,'Choose a collision layer from 0 to 4.');
+    style.layer=raw.layer;
   }
   if (raw.clearance!==undefined) {
     check(validGap(raw.clearance),'Surface clearance must be 0–30 mm in half millimetres.');
@@ -45,7 +67,8 @@ export function contactSettings(options) {
   check(options.threshold===undefined || (Number.isInteger(options.threshold) && options.threshold>=0 && options.threshold<=30),
     'Choose a sweep threshold from 0 to 30 mm per solver tick.');
   return {mode:options.mode,clearance:options.clearance,limit:options.limit,
-    ...(options.swept && {swept:true,threshold:options.threshold ?? 4})};
+    ...(options.swept && {swept:true,threshold:options.threshold ?? 4}),
+    ...(options.fabric!==undefined && {fabric:fabricContacts(options.fabric)})};
 }
 export function sweepReport(r) {
   const read=r.e.ch_sweep_info;
@@ -62,6 +85,16 @@ export function surfaceRecipe(layers) {
   const opts=layers.surface;
   if(opts?.muted) return ['clothing-muted',opts.parts.map(p=>p.slice(0,3))];
   if(layers.pinKey) return ['pins-1',layers.pinKey,...surfaceRecipe({...layers,pinKey:''})];
+  if(opts?.contact?.fabric || opts?.parts?.some(p=>p[3]?.layer!==undefined)) {
+    const {fabric,...body}=opts.contact || {};
+    const parts=opts.parts.map(p=>{
+      if(p[3]?.layer===undefined) return p;
+      const {layer,...style}=p[3];
+      return Object.keys(style).length?[...p.slice(0,3),style]:p.slice(0,3);
+    });
+    const base=surfaceRecipe({...layers,surface:{...opts,parts,contact:opts.contact && body}});
+    return fabricCorrecting(layers) ? ['fabric-1',fabric,opts.parts,opts.binding,opts.gap,...base] : base;
+  }
   if(opts?.binding && (clothActive(layers) || correcting(layers) || activeSurface(layers))) {
     const {binding,...surface}=opts;
     return ['binding-1',binding,...surfaceRecipe({...layers,surface})];
@@ -144,6 +177,7 @@ export function prepareSurface(r, source) {
   tmp._initialize?.();
   let end = tmp.sl_bind_layout(r.n,r.f);
   if(end && settings.binding) end=tmp.sl_bind_weights(settings.binding==='strict' ? 2 : 1,r.fit.elements[0]*.001);
+  check(!fabricActive({surface:settings}) || r.e.ch_fabric_available(),'Reduce mesh size to enable fabric collisions.');
   check(!settings.contact?.swept || r.e.ch_sweep_available(),'Reduce mesh size to enable swept collisions.');
   check(end > 0);
   const pages = Math.ceil((end - tmp.memory.buffer.byteLength) / 65536);
@@ -200,7 +234,7 @@ export function prepareSurface(r, source) {
     for (let j=1;j<rows.length;j+=4) if (reversed[rows[j]]) rows[j]=~rows[j];
   }
   let tags;
-  if (loose || r.e.ch_sweep_available()) {
+  if (loose || r.e.ch_sweep_available() || r.e.ch_fabric_available()) {
     tags=new Uint8Array(r.n);
     const rows=new Float32Array(mem,start,count*4);
     let k=fitted;
@@ -245,7 +279,13 @@ export function showSurface(layers,bind=false) {
   const sweepKey=swept ? JSON.stringify([layers.surface,layers.pinKey]) : '';
   const restart=bind || sweepKey!==layers.sweepKey;
   layers.sweepKey=sweepKey;
+  const useFabric=fabricActive(layers),f=action?.fabric || fabricDefaults;
+  const fabricKey=useFabric ? JSON.stringify([layers.surface,layers.pinKey]) : '';
+  const restartFabric=bind || fabricKey!==layers.fabricKey;
+  if(restartFabric && (useFabric || layers.fabricKey)) layers.clothRevision=(layers.clothRevision || 0)+1;
+  layers.fabricKey=fabricKey;
   if(layers.surface?.muted) {
+    r.e.ch_fabric_set(0,0,0,0,0,0,1);
     r.e.ch_sweep_set(0,0,1);
     r.e.ch_surface(0,0,0,mm);
     r.e.ch_cloth_install(0);
@@ -253,7 +293,7 @@ export function showSurface(layers,bind=false) {
     ++r.shapeVersion;
     return;
   }
-  if((bind && stats?.loose) || (swept && restart && !stats.loose)) new Float32Array(r.e.memory.buffer,r.e.ch_ptr(11),3*r.n).set(r.restPose);
+  if((useFabric && restartFabric) || (bind && stats?.loose) || (swept && restart && !stats.loose)) new Float32Array(r.e.memory.buffer,r.e.ch_ptr(11),3*r.n).set(r.restPose);
   r.e.ch_surface(stats?.fitted || 0,stats?.total || 0,(activeSurface(layers)?.strength || 0) / 100,mm);
   if(bind) {
     r.e.ch_cloth_install(stats?.loose || 0);
@@ -262,8 +302,10 @@ export function showSurface(layers,bind=false) {
   }
   if(stats) for(const [i,p] of r.parts.entries()) {
     const s=stats.styles[i];
-    if (stats.roles[i]==='garment' || looseRole(stats.roles[i]))
+    if (stats.roles[i]==='garment' || looseRole(stats.roles[i])) {
       r.e.ch_clearance(p.begin,p.begin+p.v,s?.clearance ?? -1);
+      if(useFabric && restartFabric) r.e.ch_fabric_part(p.begin,p.begin+p.v,i,s?.layer ?? 1);
+    }
     if(looseRole(stats.roles[i])) r.e.ch_style(i,s.pin*.01,s.stiffness*.01,s.damping*.01,
       s.gravity*.01,s.inertia*.01,s.travel,s.wind*.01);
   }
@@ -272,6 +314,7 @@ export function showSurface(layers,bind=false) {
   if (c && c.mode!=='off')
     r.e.ch_contacts(c.mode==='detect' ? 1 : 2, stats.probes, r.fit.elements[0]*.001, c.clearance, c.limit);
   r.e.ch_sweep_set(+swept,action?.threshold ?? 4,+restart);
+  r.e.ch_fabric_set(useFabric ? (f.mode==='correct'?2:1) : 0,+f.self,+f.between,f.gap,f.passes,f.limit,+restartFabric);
   if(swept && restart) layers.clothRevision=(layers.clothRevision || 0)+1;
   r.e.ch_cache_show();
   ++r.shapeVersion;
@@ -280,7 +323,7 @@ export function showSurface(layers,bind=false) {
 // Bake masks need unpainted follower vertices, including secondary details.
 // Use the same two stages as the solver, with no per-tick JS traversal.
 export function includeFollowers(r, coverage) {
-  const includeAll=correcting(r.regions) || clothActive(r.regions) || !!r.regions.garments?.size || !!r.regions.pins || r.regions.surface?.muted;
+  const includeAll=fabricCorrecting(r.regions) || correcting(r.regions) || clothActive(r.regions) || !!r.regions.garments?.size || !!r.regions.pins || r.regions.surface?.muted;
   if (!includeAll && !activeSurface(r.regions)) return coverage;
   const { total, panels }=r.regions.surfaceStats;
   const mask=coverage || Uint8Array.from(r.strength, x=>+(x>.001));

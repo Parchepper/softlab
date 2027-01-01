@@ -1,6 +1,6 @@
 // Deterministic preview from tick zero. The solver runs forward at 120 Hz
 // even when the user drags backwards or changes display speed.
-import { sweepActive } from './surface.js';
+import { sweepActive, fabricActive } from './surface.js';
 import { motionSpec, trackFor, valueAt } from './blend-keys.js';
 import { pairFor, driveBlend } from './preset-pairs.js';
 import { physicsSliders } from './regions.js';
@@ -85,7 +85,7 @@ export class PlaybackCache {
     if (!different && this.revision === layers.editRevision &&
         this.link === r.blenderLink && this.projectIds === r.projectIds) return false;
     const spec = motionSpec(r);
-    const key = recipe(layers)+(layers.surfaceStats?.loose || sweepActive(layers) ? JSON.stringify(layers.surface)+(layers.pinKey || '') : '');
+    const key = recipe(layers)+(layers.surfaceStats?.loose || sweepActive(layers) || fabricActive(layers) ? JSON.stringify(layers.surface)+(layers.pinKey || '') : '');
     // Key edits replace immutable track objects, including undo and clear.
     const curve = trackFor(r);
     const changed = different || key !== this.key || curve !== this.curve || spec?.id !== this.spec?.id;
@@ -165,7 +165,7 @@ export class PlaybackCache {
     const until = milliseconds === Infinity ? Infinity : performance.now() + milliseconds;
     if (!this.count) {
       this.pose(goal, false);
-      if (this.layers.surface?.contact && this.layers.surface.contact.mode!=='off') e.ch_cache_show();
+      if (fabricActive(this.layers) || this.layers.surface?.contact && this.layers.surface.contact.mode!=='off') e.ch_cache_show();
       else e.ch_follow();
       this.cursor = goal;
     } else {

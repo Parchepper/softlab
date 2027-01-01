@@ -55,6 +55,11 @@ function showChecks(plan, size) {
         sum('ticks')+' solver ticks. '+sum('capped')+' at the push limit. Check fast motion at the export frame rate.';
     }
   }
+  if(result && plan.fabric) {
+    const f=plan.fabric;
+    $('bakeFootnote').textContent+=' Fabric contact in '+f.self+' solver ticks within parts and '+f.between+
+      ' between garments. Peak push '+f.peak.toFixed(1)+' mm. '+f.blocked+' ticks blocked, '+f.capped+' at the limit.';
+  }
   if (result && plan.contact) {
     const c=plan.contact;
     $('bakeFootnote').textContent+=' Clothing moved in '+c.active+' samples. Peak push '+c.peak.toFixed(1)+

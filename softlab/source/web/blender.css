@@ -946,11 +946,11 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
 #surfacePanel .contactMode label { font-size:12px; font-weight:550; }
 #surfacePanel .contactMode .selectbox { width:135px; min-width:0; max-width:55%; }
 #surfacePanel .contactMode select { width:100%; font-size:12px; }
-#contactPanel { display:grid; gap:6px; }
-#contactStatus,#contactNote { font-size:11.5px; line-height:1.4; font-variant-numeric:tabular-nums; }
-#contactStatus { color:var(--fg); }
-#contactNote { color:var(--dim); margin-top:-4px; }
-#contactNote.warning { color:#ffc68c; }
+#contactPanel, #fabricContactPanel { display:grid; gap:6px; }
+#contactStatus,#contactNote,#fabricStatus,#fabricNote { font-size:11.5px; line-height:1.4; font-variant-numeric:tabular-nums; }
+#contactStatus,#fabricStatus { color:var(--fg); }
+#contactNote,#fabricNote { color:var(--dim); margin-top:-4px; }
+#contactNote.warning,#fabricNote.warning { color:#ffc68c; }
 #contactLegend { display:flex; flex-wrap:wrap; gap:6px 12px; font-size:11.5px; color:var(--dim); }
 #contactLegend span::before { content:""; display:inline-block; width:8px; height:8px; background:#ffcc54; margin-right:4px; border-radius:50%; }
 #contactLegend span:nth-child(2)::before { background:#ff524e; }

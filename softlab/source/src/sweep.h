@@ -66,7 +66,7 @@ struct Query {
 };
 // Signed volume is cubic when all four points move. Split it at both
 // derivative roots so even an enter-and-exit within a tick can be found.
-void crossing(int f,Query &q) {
+void crossing(int f,Query &q,const V *previous=sweep::previous,float threshold=sweep::threshold,float *bary=nullptr) {
     const int *tri=indexBuffer+3*f;
     const int a=tri[0],b=tri[1],c=tri[2];
     const V a0=previous[a],b0=previous[b],c0=previous[c];
@@ -78,10 +78,13 @@ void crossing(int f,Query &q) {
     const V r=q.start-a0,dr=q.velocity-va,u=b0-a0,v=c0-a0,du=vb-va,dv=vc-va;
     const V db=q.velocity-vb,dc=q.velocity-vc;
     if(max(dot(dr,dr),max(dot(db,db),dot(dc,dc)))<threshold*threshold) return;
-    const float sign=cloth::tags[a]==65 ? -1.f : 1.f;
+    const float sign=bary ? (dot(r,cross(u,v))<0 ? -1.f : 1.f) : (cloth::tags[a]==65 ? -1.f : 1.f);
     const V n0=cross(u,v)*sign, n1=(cross(du,v)+cross(u,dv))*sign, n2=cross(du,dv)*sign;
     const double A=surface::dp(dr,n2), B=surface::dp(r,n2)+surface::dp(dr,n1);
     const double C=surface::dp(r,n1)+surface::dp(dr,n0), D=surface::dp(r,n0);
+    // Positive Bernstein control values bound the entire cubic above
+    // the plane. Skip root isolation for obvious same-side fabric motion.
+    if(bary && D>0 && 3*D+C>0 && 3*D+2*C+B>0 && A+B+C+D>0) return;
     const auto poly=[&](double t){return ((A*t+B)*t+C)*t+D;};
     double stops[3];
     int count=0;
@@ -118,6 +121,7 @@ void crossing(int f,Query &q) {
         if(approach<=mm*.0001f || dot(relative,relative)<threshold*threshold) continue;
         // Transport the hit point with its triangle. Only the component
         // normal to the surface blocks motion, leaving tangential slip free.
+        if(bary) {bary[0]=y;bary[1]=z;}
         q.face=f;q.time=t;q.normal=axis;q.depth=approach*(1-t);
         return;
     }
@@ -254,7 +258,7 @@ void apply() {
 // Re-evaluate the reverse probes against the final triangles. A changed
 // corner can change the measured clearance of its two unmoved neighbours.
 void finishGaps() {
-    if(!remeasure || !reverseCount) return;
+    if(!remeasure) return;
     for(int k=0;k<panelLinks;++k) {
         const auto &l=surfaceLinks[k];
         const int i=l.target,*t=indexBuffer+3*faceOf(l);

@@ -4,7 +4,7 @@ import { motionSpec, validateTracks } from './blend-keys.js';
 import { bindingDigest, clipDigest, fingerprint, remember } from './bake-history.js';
 import { pairFor } from './preset-pairs.js';
 import { physicsSliders } from './regions.js';
-import { surfaceRecipe, correcting, clothActive } from './surface.js';
+import { surfaceRecipe, correcting, clothActive, fabricCorrecting } from './surface.js';
 
 function safe(text) {
   return text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '-')
@@ -26,7 +26,7 @@ export function inspectClips(r, enabled) {
   let geometry, error;
   try {
     if (!enabled) throw Error('Turn on All physics in Regions before baking.');
-    if (!correcting(r.regions) && !clothActive(r.regions) && !r.regions.garments.size && !r.regions.surface?.muted &&
+    if (!fabricCorrecting(r.regions) && !correcting(r.regions) && !clothActive(r.regions) && !r.regions.garments.size && !r.regions.surface?.muted &&
         !r.regions.items.some(l => l.count && (l.enabled || r.regions.profiles.entries.size)))
       throw Error('Paint or enable at least one region before baking.');
     if (!r.regions.profiles.entries.size) geometry = bakeGeometry(r);
@@ -130,7 +130,7 @@ export async function runBatch(r, selection, {
     progress(0, 'Preparing');
     const { blob, plan, clipName } = await bake(r, { ...job.options, returnTime, signal, onProgress: progress, verifyClothing });
     const result = { job, size: blob.size, name: clipName, shapes: plan.totalShapes ??
-      plan.meshStats.reduce((n,m) => n + m.added, 0), rms: plan.error, blob, fit:plan.fit, ...(plan.sweep && {sweep:plan.sweep}) };
+      plan.meshStats.reduce((n,m) => n + m.added, 0), rms: plan.error, blob, fit:plan.fit, ...(plan.sweep && {sweep:plan.sweep}), ...(plan.fabric && {fabric:plan.fabric}) };
     let reference = job.filename;
     if (send && !signal?.aborted) {
       progress(1, 'Sending to Blender');

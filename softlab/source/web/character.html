@@ -153,9 +153,42 @@
             <div id="contactStatus" title="Local contact samples before correction. Counts include skin points tested against panel interiors."></div>
             <div id="contactNote"></div>
           </div>
+          <div class="row contactMode">
+            <label for="fabricMode">Fabric collisions</label>
+            <div class="selectbox"><select id="fabricMode">
+              <option value="off">Off</option>
+              <option value="detect">Detect only</option>
+              <option value="correct">Auto correct</option>
+            </select><i data-i="chev"></i></div>
+          </div>
+          <div id="fabricContactPanel" hidden>
+            <label class="toggle" title="Check non-neighbouring folds within each fabric part."><input id="fabricSelf" type="checkbox" role="switch"><span class="track"></span>Self-collision</label>
+            <label class="toggle" title="Check contact between separate bound clothing parts."><input id="fabricBetween" type="checkbox" role="switch"><span class="track"></span>Between garments</label>
+            <label class="slider" title="Target distance between the two fabric surfaces.">
+              <span class="row"><span>Fabric gap</span><output id="fabricGapValue" for="fabricGap"></output></span>
+              <input id="fabricGap" aria-label="Fabric gap in millimetres" type="range" min="0.5" max="20" step="0.5" value="4">
+            </label>
+            <label class="slider" id="fabricPassesRow" title="More passes can help close folds and cost more time per tick.">
+              <span class="row"><span>Solver passes</span><output id="fabricPassesValue" for="fabricPasses"></output></span>
+              <input id="fabricPasses" aria-label="Fabric collision solver passes" type="range" min="1" max="5" step="1" value="3">
+            </label>
+            <label class="slider" id="fabricLimitRow" title="Maximum fabric displacement per vertex at a solver tick.">
+              <span class="row"><span>Max fabric push</span><output id="fabricLimitValue" for="fabricLimit"></output></span>
+              <input id="fabricLimit" aria-label="Maximum fabric push in millimetres" type="range" min="1" max="60" step="1" value="20">
+            </label>
+            <div id="fabricStatus"></div>
+            <div id="fabricNote"></div>
+          </div>
           <div id="fabricSettings">
             <label for="fabricPart">Fabric part</label>
             <div class="selectbox"><select id="fabricPart"></select><i data-i="chev"></i></div>
+            <div class="row contactMode" id="fabricLayerRow" title="Equal layers share the push. Higher layers yield to lower ones. Exclude skips both fabric tests for this part.">
+              <label for="fabricLayer">Collision layer</label>
+              <div class="selectbox"><select id="fabricLayer">
+                <option value="0">Exclude</option><option value="1">1 · Inner</option>
+                <option value="2">2</option><option value="3">3</option><option value="4">4 · Outer</option>
+              </select><i data-i="chev"></i></div>
+            </div>
             <div id="partClearance">
               <label class="toggle"><input type="checkbox" role="switch" id="partOverride"><span class="track"></span>Custom clearance</label>
               <label class="slider" id="partGapRow"><span class="row"><span>Part clearance</span><output id="partGapValue" for="partGap"></output></span>
@@ -195,6 +228,7 @@
               <option value="points">Contact points</option>
               <option value="before">Clearance · Before</option>
               <option value="after">Clearance · After</option>
+              <option value="fabric">Fabric contacts</option>
               <option value="sweeps">Swept contacts · Last 50 ms</option>
               <option value="pins">Pins and free fabric</option>
             </select><i data-i="chev"></i></div>
@@ -563,7 +597,7 @@
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
     <h2 id="surfaceTitle">Bind clothing</h2>
-    <span class="surfaceTag">2.0.0 · Alpha 5</span>
+    <span class="surfaceTag">2.0.0 · Alpha 6</span>
   </div>
   <p>Assign <strong>Body</strong> to skin and <strong>Garment</strong> to fitted clothing. Choose <strong>Skirt</strong>, <strong>Dress</strong> or <strong>Cape</strong> for loose fabric. The top stays attached to the rig. Use <strong>Detail</strong> for trim.</p>
   <div class="surfaceTools">
@@ -613,10 +647,14 @@
   <p>Turn on <strong>Show visualization</strong>. Compare <strong>Clearance · Before</strong> and <strong>Clearance · After</strong> on the physics side. Red is inside the skin, yellow is below target, green meets it and blue is farther away. Contact points show through the mesh. Violet dots have reached the push limit. Global counts include pre-correction samples inside fitted triangles. The selected part reports the remaining gap.</p>
   <p>For a kick or fast arm swing, include the limb as Body and enable <strong>Swept collisions</strong> on that clip. Play or scrub into the movement. <strong>Min. travel per tick</strong> filters relative motion over 1/120 second. Lower it to catch slower crossings. Testing every tick costs more on dense meshes.</p>
   <p>Choose <strong>Show visualization → Swept contacts</strong> for the last 50 ms. Turquoise marks crossings, orange marks capped pushes and yellow marks full pins. The bake counts individual crossing events. A brief impact can fall between exported samples. Inspect playback and try 60 fps for fast shots.</p>
+  <h3>Fabric collisions</h3>
+  <p>Start with <strong>Detect only</strong> and turn on <strong>Show visualization → Fabric contacts</strong>. Violet marks a fold within one part. Turquoise marks different parts touching. Yellow means motion was blocked by pins or skin. Orange marks the push limit. Counts refer to vertices contacted during the current solver tick.</p>
+  <p>Choose <strong>Auto correct</strong> to separate the surfaces. Use Self-collision for folds and Between garments for separate mesh parts. Select a Fabric part and give a coat a higher Collision layer than its lining. Equal layers share the push. Exclude skips both fabric checks on that part. Layers decide which piece moves. Start with the clothing on the correct side.</p>
+  <p>Start at a 4 mm gap. Use fewer passes for playback or more to settle crowded folds. Reduce the gap on fine meshes. Inspect the exported motion with Check baked clothing.</p>
   <h3>Skirts, dresses and capes</h3>
   <p>Choose <strong>Pins and free fabric</strong> and adjust <strong>Pinned from top</strong> so blue covers the waistband, bodice or collar. Green swings freely. Each piece uses its upright rest height. Increase stiffness to resist stretching, damping to settle faster or inertia to swing farther behind the rig. Adjust gravity, travel and side wind for the shot.</p>
   <p>Loose motion works without paint and with body collisions off. Save your project or setup to keep these settings for all clips. Bakes include the motion and any automatic correction. Visualization stays in the editor.</p>
-  <p>Keep skin beneath the fabric. Check fast motion, deep overlaps and edges from different angles. Local contact samples can miss crossings. Separate garments can pass through each other and fabric can fold through itself. Start with a low-resolution garment.</p>
+  <p>Keep skin beneath the fabric. Check fast motion, deep overlaps and edges from different angles. Local contact samples can miss crossings. Deep tangles, very fast edges and locked folds may still intersect. Start with a low-resolution garment.</p>
   <h3>Set up regions</h3>
   <p>Select one of up to 16 regions and use Paint, or choose a mesh or bone. Use Add region for each area that needs its own settings. Click a name to switch regions, the pencil to rename one, or its switch to mute it. A muted region keeps its weights.</p>
   <p><strong>Falloff</strong> controls how much of the brush radius fades. At 0% the edge is hard. At 100% the fade starts at the centre. The dashed circle shows where the fade begins. Try 80% for a soft transition. Paint, Erase and Smooth share this setting for each region. It affects new strokes only.</p>

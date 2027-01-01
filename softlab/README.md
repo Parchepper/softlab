@@ -1,4 +1,4 @@
-# SoftLab 2.0.0 Alpha 5 for Blender
+# SoftLab 2.0.0 Alpha 6 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -8,9 +8,27 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
-## Clothing in 2.0.0 Alpha 5
+## Clothing in 2.0.0 Alpha 6
 
-### New in Alpha 5
+### New in Alpha 6
+
+Use **Clothing → Fabric collisions** to keep a fold apart or to separate a jacket from a shirt. These checks start **Off**, including in projects saved with older versions. They work independently of **Body collisions** and **Follow Surface**.
+
+1. Bind the skin as **Body**. Assign **Garment** to fitted pieces and **Skirt**, **Dress** or **Cape** to loose pieces. Make sure the fabric starts on the correct side of the other layers.
+2. Set **Fabric collisions** to **Detect only**. Enable **Self-collision** to test folds within a fabric part. Use **Between garments** for separate parts. A part is one glTF mesh primitive, so two materials on the same object can count as two parts. Only triangles with all three corners linked participate. Edging assigned **Detail** follows its parent.
+3. Under **Show visualization**, choose **Fabric contacts**. Violet marks self-contact, turquoise marks contact between parts, yellow marks blocked motion and orange marks the push limit. The readout counts unique welded vertices that participated in the current tick. A colored point can already have been corrected.
+4. Choose **Auto correct**. In **Fabric part**, choose the lining and set **Collision layer** to 1. Give the outer coat layer 2. The higher layer moves and the lower layer keeps its position during that pair’s correction. Equal layers share the push according to their freedom of movement. **Exclude** skips the part in both fabric checks. Body contact and the part’s own motion still work.
+5. Play or scrub the clip. Start with a **Fabric gap** of 4 mm, **3 solver passes** and a **Max fabric push** of 20 mm. Use more passes for crowded folds. Reduce the gap for finely pleated fabric. With slow playback, try one pass, exclude unrelated parts or use a coarser mesh. Fully locked pins stay on their rig. A tight pin band can prevent separation.
+
+For dense clothing, the controls remain visible while checks are off. Set unwanted layers to **Exclude** and choose the tests to run before enabling them. Self-collision on a finely subdivided or double-walled garment can be very slow.
+
+**Override clothing for this clip** stores the mode, switches, gap, passes, push limit and layers for one animation. These choices persist in projects, setup files and synced character settings in Blender. The playback cache stores the corrected motion. Single, batch and combined bakes include the correction in the exported shape keys. The contact colors stay in the editor.
+
+Use **Check baked clothing** to inspect the reopened GLB at each key and midpoint with fresh corrections disabled. If fabric falls below the requested gap, the report includes the smallest detected gap and its time. A small positive gap means the surfaces are close. A zero gap warrants checking for a crossing. Use a higher sample rate or lighter compression if the baked motion loses clearance.
+
+The solver uses a refitted triangle hierarchy, swept vertex-to-face checks, edge proximity and edge-through-face checks. It skips welded neighbours on the same piece. The gap is a target. Tight creases, deeply intersecting starting poses, opposing constraints and very fast edge crossings can still clip. There is no friction or stitching. A layer number controls which surface moves and cannot untangle a garment already on the wrong side.
+
+### Binding and body sweeps from Alpha 5
 
 **Bone-aware binding.** If a sleeve sits against the torso in the rest pose, mark both the arm and the torso as **Body**. Set the sleeve to **Garment**. Under **Fitted fabric & trim**, choose a binding mode, run **Auto bind** and review the counts before applying.
 
@@ -29,7 +47,7 @@ The comparison uses actual shared joints, even when two skins list them in a dif
 - **Auto correct** pushes along the impacting surface normal. Loose fabric carries that movement into the next step. Fitted fabric shares the push budget with regular contact correction. Attached trim follows the result. Full painted pins remain fixed to the rig. If many points hit **Max push**, check fit and scale before increasing it.
 - The sweep switch and threshold follow the clip’s collision override. Cached playback, projects, Blender region sync and single, batch and combined bakes use the saved choices. For a brief hit, compare the exported animation at 30 and 60 fps. Compression and sampling can soften or miss a short movement.
 
-The sweep tests fabric vertices against outward-facing body triangles moving linearly between solver ticks. It does not test every edge crossing, cloth against cloth or a fast body point passing through the middle of a large fabric triangle. Open surfaces, reversed normals and deep intersections can still clip. **Check baked clothing** samples clearance on the exported geometry. It does not rerun the sweep.
+The sweep tests fabric vertices against outward-facing body triangles moving linearly between solver ticks. Fast edge crossings or a body point passing through the middle of a large fabric triangle can still be missed. Use the separate **Fabric collisions** controls for contact between pieces. Open surfaces, reversed normals and deep intersections can still clip. **Check baked clothing** samples clearance on the exported geometry. It does not rerun the sweep.
 
 ### Clothing workflow from Alpha 4
 
@@ -74,7 +92,7 @@ Binding roles and painted pins are shared. A clip can override clothing independ
 
 Single, batch and combined GLB bakes include the fabric, linked details and enabled correction. Inspect the exported animation between samples. For fast motion, try a higher sample rate or **High detail**. Start with a low-resolution garment. The upper limit is 50,000 loose vertices per character and available memory may lower it. A complex body also increases the cost of collision checks.
 
-This alpha handles one-way contacts with the animated body. It does not sew separate pieces together or simulate friction, self-collision or contacts between garments. Each material primitive has its own pin band. Deep overlaps, open or reversed surfaces, thin features and fast crossings between samples can still clip. Inspect several angles before baking.
+The animated body can push clothing. Clothing does not push the skeleton. Each material primitive has its own pin band. Deep overlaps, open or reversed surfaces, thin features and fast crossings between samples can still clip. Inspect several angles before baking.
 
 ## Animation overrides and frame controls in 1.22.1
 

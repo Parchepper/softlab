@@ -55,7 +55,7 @@ export function validateSettings(project) {
     typeof v.part === 'string' && /^(mesh|bone):\d+$/.test(v.part), 'Invalid project view settings.');
   const cv=v.clothingView;
   if(cv!==undefined) check(setup.surface && cv && Number.isInteger(cv.part) && cv.part>=0 &&
-    bool(cv.map) && bool(cv.only) && ['before','after','points','pins','sweeps'].includes(cv.display),'Invalid clothing view.');
+    bool(cv.map) && bool(cv.only) && ['before','after','points','pins','sweeps','fabric'].includes(cv.display),'Invalid clothing view.');
   check(bake && bool(bake.batchTab) && (bake.verifyClothing===undefined || bool(bake.verifyClothing)));
   const { single, batch } = bake;
   if (single !== null) check(single && (motionOK(single.motion, n) || single.motion === 'nudge') &&

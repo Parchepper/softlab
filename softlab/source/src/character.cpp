@@ -48,7 +48,7 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[55], top;
+uintptr_t buffers[62], top;
 // Separate from the body paint layer. A full pin follows the original rig,
 // including morphs. An inactive mask keeps the older bake path unchanged.
 float *fabricPins;
@@ -98,7 +98,8 @@ inline V mixDelta(int i) {
 #include "contact.h"
 #include "cloth.h"
 #include "sweep.h"
-void output() {
+#include "fabric.h"
+void output(bool tick=false) {
     // Contiguous copy for the unchanged skin, sparse corrections for the mask.
     if (affected < nv / 2) {
         std::memcpy(world, pose, nv * sizeof(V));
@@ -117,8 +118,9 @@ void output() {
         world[i]=pose[i]+mixDelta(i)*mobility(i);
     }
     if (!panelLinks) hits={};
-    cloth::collide(true);
+    cloth::collide(true,tick && fabric::mode && !sweep::active);
     sweep::apply();
+    fabric::apply(tick);
     for (int k=panelLinks+cloth::size;k<totalLinks;++k) {
         const auto &l=surfaceLinks[k];
         const int i=l.target;
@@ -137,12 +139,15 @@ void output() {
             normal[i]=followDelta(k);
             world[i]=pose[i]+(contactMode==2 ? finalDelta(i) : mixDelta(i));
         }
+        if(fabric::mode==2 && !(cloth::size && cloth::tags[tri[0]]==4))
+            world[i]+=fabric::delta(tri[0])*(1-l.b-l.c)+fabric::delta(tri[1])*l.b+fabric::delta(tri[2])*l.c;
     }
     sweep::finishGaps();
 }
 void clear() {
     cloth::reset();
     sweep::reset();
+    fabric::reset();
     dragging = false;
     for (int i = 0; i < nv; ++i) {
         lastPose[i] = world[i] = pose[i];
@@ -342,6 +347,7 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     if(heat && top+16+sizeof(float)*n<=510u*1024*1024)
         fabricPins=reserve<float>(51,n);
     sweep::layout();
+    fabric::layout();
     mirrorBegin = mirrorEnd = mirrorHits = 0;
     activeColor = 0xb5f93d;
     regional = false;
@@ -366,6 +372,12 @@ EMSCRIPTEN_KEEPALIVE void ch_heatmap(int kind,int first,int end) {
             const int j=k-panelLinks;
             const float free=j<0 ? manual : manual*cloth::freedom(cloth::row(j).b,cloth::style(j).pin);
             heat[i]=pack(ramp({71,132,255},{63,239,173},free));
+            continue;
+        }
+        if(kind==5) {
+            const int code=fabric::mode ? fabric::points[rep[i]].flags : 0;
+            heat[i]=pack(code&8 ? V{255,100,46} : code&4 ? V{255,197,65} :
+                         code&2 ? V{42,238,224} : code&1 ? V{184,124,255} : V{59,74,102});
             continue;
         }
         if (!contactMode) continue;
@@ -437,7 +449,7 @@ EMSCRIPTEN_KEEPALIVE void ch_skin() {
 // While recording, only the moving attachments feed the integrator.
 // Seam duplicates use the same representative as the full solver.
 EMSCRIPTEN_KEEPALIVE void ch_bake_skin() {
-    if(sweep::active) {
+    if(sweep::active || fabric::mode) {
         for(int i=0;i<nv;++i) if(cloth::tags[i]) skinPoint(i);
     } else if(cloth::size) {
         for (int i=0;i<nv;++i)
@@ -511,8 +523,8 @@ EMSCRIPTEN_KEEPALIVE int ch_setup() {
     clear();
     return 1;
 }
-EMSCRIPTEN_KEEPALIVE void ch_reset() { clear(); if(contactMode || cloth::size) output(); }
-EMSCRIPTEN_KEEPALIVE int ch_cache_count() { return regional ? count+cloth::size+sweep::rows() : 0; }
+EMSCRIPTEN_KEEPALIVE void ch_reset() { clear(); if(contactMode || cloth::size || fabric::mode) output(); }
+EMSCRIPTEN_KEEPALIVE int ch_cache_count() { return regional ? count+cloth::size+sweep::rows()+fabric::rows() : 0; }
 EMSCRIPTEN_KEEPALIVE int ch_cache_buffer() { return int(playbackPage); }
 EMSCRIPTEN_KEEPALIVE int ch_cache_capacity() { return pageSize; }
 EMSCRIPTEN_KEEPALIVE int ch_cache_page(int first, int restore) {
@@ -522,6 +534,14 @@ EMSCRIPTEN_KEEPALIVE int ch_cache_page(int first, int restore) {
     const int body = max(0,min(n,count-first));
     for(int k=body;k<n;++k) {
         const int j=first+k-count;
+        if(j>=cloth::size+sweep::rows()) {
+            auto &p=fabric::points[fabric::target(j-cloth::size-sweep::rows())];
+            if(restore) {
+                p.shift=playbackPage[k].displacement;
+                p.flags=int(playbackPage[k].speed.x);
+            } else playbackPage[k]={p.shift,{float(p.flags),0,0},{}};
+            continue;
+        }
         if(j>=cloth::size) {
             auto &s=sweep::state[j-cloth::size];
             if(restore) {
@@ -555,10 +575,11 @@ EMSCRIPTEN_KEEPALIVE int ch_cache_page(int first, int restore) {
             playbackPage[k] = {offset[i], velocity[i], targetVel[i]};
         }
     }
-    if(restore && sweep::active && first+n==total) {
+    if(restore && (sweep::active || fabric::mode) && first+n==total) {
         // Restore the previous tick at the cached pose before JS advances
         // the skin. Body positions therefore don't occupy cache pages.
         sweep::primed=false;
+        if(fabric::mode) fabric::ready=fabric::seed=true;
         output();
     }
     return n;
@@ -806,9 +827,9 @@ static void integrate(int steps, float stiffness, float damping, float gravity, 
         // Only the neighbor field needs a second buffer.
         std::swap(weighted, predicted);
     }
-    cloth::step(steps,sweep::active);
+    cloth::step(steps,sweep::active || fabric::mode);
     if(sweep::active) sweep::simulate();
-    if(draw) output();
+    if(draw || fabric::mode) output(true);
 }
 EMSCRIPTEN_KEEPALIVE void ch_step(int steps, float stiffness, float damping, float gravity, float cohesion,
                                 float travel) {
@@ -830,13 +851,13 @@ EMSCRIPTEN_KEEPALIVE void ch_advance(int steps) {
 EMSCRIPTEN_KEEPALIVE int ch_local_offsets() {
     // Intermediate integration ticks skin only painted representatives.
     // At recorded samples the full contact geometry must match the preview.
-    const bool corrected=contactMode==2;
+    const bool corrected=contactMode==2 || fabric::mode==2;
     if (corrected || cloth::size || pinned) { ch_skin(); output(); }
     const int rows=followMix>0 || corrected || cloth::size || pinned ? totalLinks : 0;
     for (int k = 0; k < affected+rows; ++k) {
         const int i = k<affected ? painted[k] : surfaceLinks[k-affected].target;
         if (k>=affected && !corrected && !cloth::size && !pinned) normal[i]=followDelta(k-affected);
-        const V d = k<affected ? weighted[rep[i]] : (cloth::size || pinned || (sweep::active && corrected)) ? world[i]-pose[i] : (corrected ? finalDelta(i) : mixDelta(i));
+        const V d = k<affected ? weighted[rep[i]] : (cloth::size || pinned || fabric::mode==2 || (sweep::active && corrected)) ? world[i]-pose[i] : (corrected ? finalDelta(i) : mixDelta(i));
         if (k>=affected && !d.x && !d.y && !d.z) {
             projected[i]={};
             continue;

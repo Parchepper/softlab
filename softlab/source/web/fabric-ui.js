@@ -1,7 +1,8 @@
-import { clothDefaults, clothRanges, looseRole } from './surface.js';
+import { clothDefaults, clothRanges, looseRole, fabricDefaults, fabricActive, fabricReport, defaultContact } from './surface.js';
 
 const $=id=>document.getElementById(id);
 const legends={
+  fabric:[['Self','#b87cff'],['Between','#2aeee0'],['Blocked','#ffc541'],['At limit','#ff642e']],
   sweeps:[['Crossed','#2aeee0'],['At limit','#ff562e'],['Pinned','#ffc541']],
   points:[['Close','#ffcc54'],['Inside','#ff524e'],['At limit','#cc85ff']],
   clearance:[['Inside','#ff593f'],['Close','#ffcb48'],['Clear','#44e49d'],['Far','#2793cb']],
@@ -13,6 +14,8 @@ const fieldId=k=>'cloth'+nameOf(k);
 export function fabricUI(editor,refresh) {
   const select=$('fabricPart'), override=$('partOverride'), gap=$('partGap');
   const display=$('contactDisplay'), map=$('contactMap'), only=$('fabricOnly');
+  const mode=$('fabricMode'),self=$('fabricSelf'),between=$('fabricBetween'),layer=$('fabricLayer');
+  const spacing=$('fabricGap'),passes=$('fabricPasses'),limit=$('fabricLimit');
   const readout=$('gapReadout');
   let previous=null;
   function setSlider(field,value,unit) {
@@ -34,6 +37,36 @@ export function fabricUI(editor,refresh) {
     $('clothSliders').append(label);
     $(id).oninput=()=>commit({...style(),[key]:$(id).valueAsNumber});
   }
+  layer.onchange=()=>commit({...style(),layer:Number(layer.value)});
+  mode.onchange=self.onchange=between.onchange=spacing.oninput=passes.oninput=limit.oninput=()=>{
+    if(editor.busy || editor.baking || !editor.regions.surface) return;
+    const prior=editor.regions.surface.contact || {...defaultContact,mode:'off'};
+    editor.regions.tuneContact({...prior,fabric:{mode:mode.value,self:self.checked,between:between.checked,
+      gap:spacing.valueAsNumber,passes:passes.valueAsNumber,limit:limit.valueAsNumber}});
+    refresh();
+  };
+  function reportContacts(c) {
+    const f=c.fabric;
+    if(!f || f.mode==='off') return;
+    const q=fabricReport(editor.rig),notes=[];
+    const active=fabricActive(editor.regions);
+    const parts=editor.regions.surfaceStats;
+    const included=parts.roles.filter((role,i)=>(role==='garment'||looseRole(role)) &&
+      parts.matched[i] && parts.styles[i]?.layer!==0).length;
+    $('fabricStatus').textContent=!$('enableRig').checked?'Turn on All physics to check fabric.':
+      !active?'Enable one or both collision checks.':!q.faces?'No complete fabric triangles on the selected layers.':
+      'Vertices · '+q.self+' self · '+q.between+' between';
+    if(active && $('enableRig').checked && q.faces) {
+      if(f.between && included<2) notes.push('Include a second part for garment contact');
+      if(f.mode==='correct') notes.push(q.moved+' moved',q.peak.toFixed(1)+' mm peak');
+      else notes.push('Checking only');
+      if(q.crossed) notes.push(q.crossed+' crossed');
+      if(q.blocked) notes.push(q.blocked+' blocked');
+      if(q.capped) notes.push(q.capped+' at limit');
+    }
+    $('fabricNote').textContent=notes.join(' · ');
+    $('fabricNote').classList.toggle('warning',!!(q.blocked||q.capped));
+  }
   override.onchange=()=>{
     const s={...style()};
     if(override.checked) s.clearance=+$('contactGap').value;
@@ -43,18 +76,20 @@ export function fabricUI(editor,refresh) {
   gap.oninput=()=>commit({...style(),clearance:gap.valueAsNumber});
   $('clothReset').onclick=()=>{
     const role=editor.regions.surfaceStats.roles[+select.value];
-    commit({...clothDefaults[role],clearance:style().clearance});
+    commit({...clothDefaults[role],clearance:style().clearance,layer:style().layer});
   };
   function visualization() {
     const stats=editor.regions.surfaceStats;
     if(!stats) return;
     const c=editor.regions.surface.contact,checking=!!c && c.mode!=='off';
+    const enabled=fabricActive(editor.regions);
     for(const option of display.options) {
+      if(option.value==='fabric') {option.disabled=!enabled;continue;}
       option.disabled=option.value==='pins' ? !editor.rig.e.ch_ptr(51) && !stats.loose : !checking ||
         (option.value==='sweeps' && !c.swept) || (option.value!=='points' && !editor.rig.e.ch_ptr(50));
     }
-    if(display.selectedOptions[0]?.disabled) display.value=checking?'points':'pins';
-    $('contactMapRow').hidden=(!stats.loose && !checking && !editor.pinTool && !editor.regions.pins) || !editor.rig.e.ch_ptr(43);
+    if(display.selectedOptions[0]?.disabled) display.value=enabled?'fabric':checking?'points':'pins';
+    $('contactMapRow').hidden=(!stats.loose && !enabled && !checking && !editor.pinTool && !editor.regions.pins) || !editor.rig.e.ch_ptr(43);
     $('mapSettings').hidden=$('contactLegend').hidden=!map.checked || $('contactMapRow').hidden;
     $('fabricOnlyRow').hidden=select.options.length<2;
     const colors=legends[display.value] || legends.clearance;
@@ -80,6 +115,25 @@ export function fabricUI(editor,refresh) {
     }
     $('surfaceEnabled').closest('label').hidden=$('surfaceStrength').closest('label').hidden=!stats.fitted;
     const role=stats.roles[+select.value],s=style(),loose=looseRole(role);
+    const f=c.fabric || fabricDefaults;
+    mode.value=f.mode;
+    mode.disabled=!editor.rig.e.ch_fabric_available();
+    mode.parentElement.title=mode.disabled?'Reduce mesh resolution to enable fabric collisions.':'Check folds and separate clothing parts.';
+    self.checked=f.self;between.checked=f.between;
+    // On dense clothing let the artist filter parts and choose one
+    // pass before the first expensive collision query starts.
+    const setup=f.mode==='off' && stats.panels>=10000 && !mode.disabled;
+    $('fabricContactPanel').hidden=$('fabricLayerRow').hidden=f.mode==='off' && !setup;
+    $('fabricPassesRow').hidden=$('fabricLimitRow').hidden=f.mode!=='correct' && !setup;
+    if(setup) {
+      $('fabricStatus').textContent=stats.panels.toLocaleString('en-US')+' fabric vertices · Checks off';
+      $('fabricNote').textContent='Dense cloth can slow playback. Exclude unneeded parts, choose one pass and start with just one check.';
+      $('fabricNote').classList.add('warning');
+    }
+    layer.value=String(s.layer ?? 1);
+    setSlider(spacing,f.gap,' mm');
+    setSlider(passes,f.passes,'');
+    setSlider(limit,f.limit,' mm');
     $('partClearance').hidden=c.mode==='off' || !editor.rig.e.ch_ptr(44);
     override.checked=s.clearance!==undefined;
     $('partGapRow').hidden=!override.checked;
@@ -119,5 +173,5 @@ export function fabricUI(editor,refresh) {
     readout.classList.toggle('warning',!!inside);
     $('pinWarning').textContent=blocked ? blocked+' fully pinned below target. Check the fit or soften these pins.' : '';
   }
-  return {render,report};
+  return {render,report,reportContacts};
 }

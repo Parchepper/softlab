@@ -19,9 +19,11 @@ export function bindClothing(editor) {
   let lastPaint=-Infinity;
   function reportContacts(now=Infinity) {
     const c=editor.regions?.surface?.contact;
-    if (!c || c.mode==='off' || !editor.rig || editor.regions.surface.muted) return;
+    if (!c || !editor.rig || editor.regions.surface.muted) return;
     if (editor.playing && now-lastPaint<100) return;
     lastPaint=Number.isFinite(now) ? now : -Infinity;
+    fabric.reportContacts(c);
+    if(c.mode==='off') return;
     fabric.report(c);
     if (!$('enableRig').checked) {
       status.textContent='Turn on All physics to check clothing.';
@@ -32,7 +34,7 @@ export function bindClothing(editor) {
     status.textContent=count(q.inside)+' inside · '+count(q.near)+' below clearance';
     const notes=[];
     if (auto) notes.push(count(q.moved)+' vertices pushed · '+q.push.toFixed(1)+' mm peak');
-    else notes.push(q.inside ? 'Deepest contact '+q.depth.toFixed(1)+' mm' : 'Checking only · Fabric unchanged');
+    else notes.push(q.inside ? 'Deepest contact '+q.depth.toFixed(1)+' mm' : 'Checking body contacts only');
     if (q.capped) notes.push(count(q.capped)+' at limit');
     if (q.invalid) notes.push(count(q.invalid)+' checks skipped');
     const fast=c.swept && sweepReport(editor.rig);
@@ -89,7 +91,7 @@ export function bindClothing(editor) {
   };
   sweep.onchange=threshold.oninput=mode.onchange=margin.oninput=cap.oninput=()=>{
     if (!editor.regions?.surface || editor.busy || editor.baking) return;
-    editor.regions.tuneContact({mode:mode.value,clearance:margin.valueAsNumber,limit:cap.valueAsNumber,
+    editor.regions.tuneContact({...editor.regions.surface.contact,mode:mode.value,clearance:margin.valueAsNumber,limit:cap.valueAsNumber,
       swept:sweep.checked,threshold:threshold.valueAsNumber});
     refresh();
   };

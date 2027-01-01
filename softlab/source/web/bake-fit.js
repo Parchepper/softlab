@@ -1,6 +1,6 @@
 import { LoopOnce } from 'three';
 import { Rig } from './rig.js';
-import { prepareSurface,installSurface,defaultContact,contactReport } from './surface.js';
+import { prepareSurface,installSurface,defaultContact,contactReport,fabricActive,fabricReport } from './surface.js';
 
 // Store one minimum per fabric part and export key. No position or velocity
 // cache is retained. Above the budget the GLB check still runs on its own.
@@ -76,6 +76,10 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
       report.clips.push(clip);
       if(s.muted) {clip.muted=true;count+=2*times.length-1;continue;}
       const contact={...(s.contact||defaultContact),mode:'detect',swept:false};
+      if(fabricActive({surface:s})) {
+        contact.fabric={...contact.fabric,mode:'detect'};
+        clip.fabric={keys:0,midpoints:0,self:0,between:0,gap:contact.fabric.gap,minimum:null,at:null};
+      }
       const binding=prepareSurface(v,{...s,contact,enabled:false,strength:0});
       const stats=binding.stats;
       installSurface({rig:v},binding);
@@ -98,7 +102,18 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
         checkAbort(signal);
         const mid=k%2,ix=k>>1,time=mid ? .5*(times[ix]+times[ix+1]) : times[ix];
         v.poseAt(time);
+        if(clip.fabric) v.e.ch_fabric_inspect();
         v.e.ch_cache_show();
+        if(clip.fabric) {
+          const q=fabricReport(v),f=clip.fabric;
+          if(q.self || q.between) {
+            ++f[mid?'midpoints':'keys'];
+            const gap=v.e.ch_fabric_info(8);
+            if(f.minimum===null || gap<f.minimum) {f.minimum=gap;f.at=time;}
+          }
+          if(q.self) ++f.self;
+          if(q.between) ++f.between;
+        }
         const samples=contactReport(v);
         clip.invalid+=samples.invalid;
         if(samples.inside) ++clip.inside;

@@ -2,25 +2,25 @@
 
 Animate soft tissue and clothing on a rigged character. Compare the simulation with the original motion, then bake it to Blender shape keys or export multiple clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Alpha 5 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-5.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Alpha 6 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-6.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.5) · [Install or update](./downloads/README.md#install-or-update) · [Alpha 4](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.4) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.6) · [Install or update](./downloads/README.md#install-or-update) · [Alpha 5](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.5) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## New in 2.0.0 Alpha 5
+## New in 2.0.0 Alpha 6
 
-**Bone-aware binding** helps a sleeve follow the arm when it rests close to the torso. **Swept collisions** catch fast movements such as a knee crossing a skirt between simulation steps.
+**Self-collision** helps keep a folded skirt from passing through itself. **Between garments** lets a coat move over a shirt or a cape over its lining. You can use either check on its own, with or without body correction.
 
-1. **Bind the garment.** Send a character with separate skin and clothing from Blender. Open **Clothing → Bind clothing**. Mark the skin and moving limbs as **Body**. Choose **Garment** for fitted fabric, **Skirt**, **Dress** or **Cape** for loose pieces and **Detail** for trim.
-2. **Review the match.** New bindings use **Prefer matching bones** for fitted pieces and trim. Choose **Auto bind**, review redirected and unmatched points, then **Apply binding**. Switch to **Require shared weights** to reject weak links or **Distance only** to use the nearest surface.
-3. **Inspect a fast action.** Enable **Override clothing for this clip** to limit changes to one animation. Under **Body collisions**, choose **Detect only** or **Auto correct** and enable **Swept collisions**. Scrub through the movement with **Show visualization → Swept contacts**. Press **C** to compare with the original rig.
-4. **Check the export.** Use **Check baked clothing** to inspect the finished GLB at each key and midpoint. For brief contacts, compare 30 and 60 fps exports.
+1. **Bind the clothing.** Send a clothed rig from Blender. Open **Clothing → Bind clothing**. Mark the skin as **Body**, fitted pieces as **Garment** and loose pieces as **Skirt**, **Dress** or **Cape**. Run **Auto bind**, review the linked counts and choose **Apply binding**.
+2. **Find contact.** Set **Fabric collisions → Detect only** and choose the checks you need. Turn on **Show visualization → Fabric contacts**. Violet shows folds within a part. Turquoise shows contact between parts.
+3. **Set the layers.** Under **Fabric part**, give the lining **Collision layer** 1 and the outer cape layer 2. Switch to **Auto correct**. The cape yields to the lining. Equal layers share the push. Press **C** to compare the result with the original animation.
+4. **Check the bake.** Enable **Check baked clothing** to inspect the exported GLB at each key and midpoint. If the fabric gap falls below your target, the report gives the smallest detected gap and the time to inspect.
 
-**Follow Surface** transfers painted motion to fitted fabric. Pins and binding choices stay with the character. Sweep settings follow the action through cached playback, Blender sync, projects and single, batch or combined bakes.
+Use **Override clothing for this clip** to change the gap, layers or solver passes for a single action. The settings carry through cached playback, saved projects, Blender sync and single, batch or combined bakes.
 
 > [!IMPORTANT]
-> Back up your scene and projects before upgrading. Existing bindings keep distance-based matching. Sweeps start off because they add work on dense rigs. They check fabric points against moving body triangles at 120 Hz. Large fabric faces, capped pushes and deep overlaps can still clip. Garments can intersect themselves or one another.
+> Fabric collisions start **Off**. Back up your scene and projects before upgrading. Self-collision can be very slow on dense meshes. For a first test, use a low-resolution garment, one solver pass and only the check you need. Fast edges, locked folds and deep overlaps can still clip.
 
-[Binding modes](./downloads/README.md#choose-a-binding-mode) · [Swept collisions](./downloads/README.md#check-fast-motion) · [Paint pins](./downloads/README.md#paint-pins) · [Clip overrides](./downloads/README.md#override-clothing-for-one-clip) · [Check baked clothing](./downloads/README.md#check-baked-clothing)
+[Fabric collisions and layers](./downloads/README.md#separate-folds-and-garments) · [Binding modes](./downloads/README.md#choose-a-binding-mode) · [Follow Surface](./downloads/README.md#bind-fitted-clothing) · [Swept collisions](./downloads/README.md#check-fast-motion) · [Paint pins](./downloads/README.md#paint-pins) · [Clip overrides](./downloads/README.md#override-clothing-for-one-clip) · [Check baked clothing](./downloads/README.md#check-baked-clothing)
 
 ## Tune body physics for individual animations
 
@@ -98,6 +98,6 @@ Both views share one camera and playhead.
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 2.0.0 Alpha 5](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md) or the [full user guide](./softlab/README.md). For development, open the [source folder](./softlab/source/) and follow the [Alpha 6 build and test instructions](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

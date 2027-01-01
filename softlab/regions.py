@@ -77,7 +77,9 @@ def _fabric(role, value):
     limits = dict(pin=(0,95), stiffness=(0,100), damping=(0,100), gravity=(0,200),
                   inertia=(0,100), travel=(5,600), wind=(-100,100))
     for k,v in value.items():
-        if k == 'clearance':
+        if k == 'layer':
+            _require(type(v) is int and 0 <= v <= 4, 'Invalid garment layer.')
+        elif k == 'clearance':
             _require(type(v) in (int,float) and 0 <= v <= 30 and int(v*2)==v*2)
         else:
             _require(role in LOOSE and k in limits and type(v) is int and limits[k][0] <= v <= limits[k][1])
@@ -85,6 +87,15 @@ def _fabric(role, value):
 
 
 def _sweeps(src, dst):
+    if 'fabric' in src:
+        f = src['fabric']
+        _require(isinstance(f, dict) and f.get('mode') in ('off', 'detect', 'correct')
+                 and type(f.get('self')) is bool and type(f.get('between')) is bool
+                 and type(f.get('gap')) in (int, float) and 0.5 <= f['gap'] <= 20
+                 and int(f['gap']*2) == f['gap']*2
+                 and type(f.get('passes')) is int and 1 <= f['passes'] <= 5
+                 and type(f.get('limit')) is int and 1 <= f['limit'] <= 60, 'Invalid fabric collisions.')
+        dst['fabric'] = {k: f[k] for k in ('mode', 'self', 'between', 'gap', 'passes', 'limit')}
     _require(type(src.get('swept', False)) is bool, 'Invalid swept collision mode.')
     threshold = src.get('threshold', 4)
     _require(type(threshold) is int and 0 <= threshold <= 30, 'Invalid sweep threshold.')
