@@ -316,6 +316,7 @@ export class Rig {
     const self = new Rig();
     Object.assign(self, model, arrays, {
       e,
+      solverModule: wasm,
       id,
       fileName,
       scene: gltf.scene,
@@ -352,6 +353,9 @@ export class Rig {
       .makeScale(scale, scale, scale)
       .setPosition(-center[0] * scale, -center[1] * scale, -center[2] * scale);
     self.poseAt(0);
+    // Capture the skinned bind pose once. Binding must be independent of
+    // the currently selected animation, expression weights and playhead.
+    self.restPose = self.pose.slice();
     if (!e.ch_setup()) fail('The mesh has invalid connectivity.');
     await preparePreview(self);
     self.totalSelected = 0;

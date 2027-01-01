@@ -1,14 +1,41 @@
-# SoftLab 1.22.1 beta for Blender
+# SoftLab 2.0.0 Alpha 1 for Blender
 
-**[Download the Blender add-on (.zip)](./SoftLab-1.22.1.zip?raw=true)**
+**[Download the Alpha 1 Blender add-on (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true)** · [Previous version – 1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
-Tested in Blender 5.3. The ZIP includes the local editor, physics solver, Mica sample, source code and user guide.
+This pre-release was tested in Blender 5.3. The add-on ZIP includes the local editor, physics solver, Mica sample, source and user guide. Install the named add-on ZIP. GitHub’s automatic source archives contain the whole repository.
+
+**SHA-256** `2f860d34623d0f49aa81a4a7681d8cbe5b6cd7865b8ff5dd3701ca2a29575131`
 
 ## Install or update
 
-1. Save your Blender project and finish any active SoftLab session. Keep the downloaded ZIP intact.
+1. Back up your .blend and any .softlab projects, then finish any active SoftLab session. Alpha 1 uses the existing SoftLab extension ID. Keep the downloaded ZIP intact.
 2. Open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab.
+
+## Bind fitted clothing
+
+Use a rigged character that has skin beneath the clothing. Keep the body and clothing as separate meshes or separately exported material primitives. The included Mica sample is useful for the animation exercises below.
+
+1. Select the rig and choose **Send Selected Character** in Blender. You can also use **Open GLB in SoftLab**.
+2. Use **Selection → Select by part** and **Solo** to reach the body under the garment. Paint the area that should move or apply a preset. Turn Solo off.
+3. Open **Clothing → Bind clothing**. Check the proposed roles, especially on meshes with generic names. Search by mesh or material name, or enable **Assigned only** to review the selection.
+
+| Role | Example | Motion |
+| --- | --- | --- |
+| **Body** | Torso | Supplies simulated motion to nearby fabric. |
+| **Garment** | Fitted top | Follows the closest eligible body triangle. |
+| **Detail** | Trim or seams | Follows a garment triangle whose three vertices are linked. |
+| **Ignore** | Hair or rigid accessories | Keeps its own animation and painted response. |
+
+4. Start with a **Search distance** of **20 mm** and choose **Auto bind**. The distance limits how far SoftLab looks in the rest pose. Increasing it can link more vertices, but nearby limbs can attract the wrong points. Check the counts before choosing **Apply binding**. **Cancel** keeps your existing setup.
+5. Play a clip and adjust **Follow strength**. At 100% each linked point uses the transferred motion once. At 0% or with **Follow Surface** off, it uses its original painted response. **Edit binding → Unbind** removes the links and preserves the paint.
+6. Scrub through fast movements and check close contact between limbs. Save with **Save setup** or **Save project**. For a character sent from Blender, wait for **Regions synced** and save the .blend.
+
+**If a part stays still**, check that the body has an active painted region beneath it. Unmatched points keep their original motion. Check the model’s scale, roles and search distance before rebinding. The distance controls matching and does not create physical clearance.
+
+**When baking**, linked fabric and details are included in single bakes, batches and combined GLBs. The same binding and strength apply to every animation. Overrides and blend keys still control each clip. If renaming a Blender mesh changes its export order, check the links and rebake any clip marked **Needs rebake**.
+
+Alpha 1 is designed for fitted clothing. Loose fabric dynamics, contact correction and self-collision are outside this release. Keep a backup before opening or saving projects with a different version.
 
 ## Tune physics for one animation
 
@@ -20,7 +47,7 @@ Tested in Blender 5.3. The ZIP includes the local editor, physics solver, Mica s
 | Scope | Settings |
 | --- | --- |
 | Per animation with an override | Each region’s stiffness, damping, surface cohesion, gravity, max travel, preset link and on/off switch |
-| Shared by the character | Paint weights, region list, region names, brush settings and the **All physics** switch |
+| Shared by the character | Paint weights, clothing binding and strength, region list, region names, brush settings and the **All physics** switch |
 | Per animation with blend keys | The curve drives linked regions while **Use keys** is enabled. Turn it off to edit the underlying values. |
 
 When working with a scene rig, choose **Motion → Actions** for independent overrides. **Timeline** combines the whole range into one clip. If an action has no unique link, send it separately. Wait for **Regions synced** and save your .blend. Linked actions keep their settings through renames. **Save project** and **Save setup** also retain overrides. Each character supports up to 256.

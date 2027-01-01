@@ -5,6 +5,7 @@ import { localClient } from '../web/blender.js';
 import { Rig } from '../web/rig.js';
 import { Regions } from '../web/regions.js';
 import { trackFor } from '../web/blend-keys.js';
+import { prepareSurface, settingsFor } from '../web/surface.js';
 import { inspectClips, makeJob, runBatch, statusOf } from '../web/bake-queue.js';
 
 const { origin, key, wasm, restore } = JSON.parse(readFileSync(0, 'utf8'));
@@ -20,6 +21,10 @@ const saved = await link.regions();
 assert(!saved.warning, saved.warning);
 if (restore) {
   layers.loadLinked(saved);
+  assert.equal(layers.surface.strength,80);
+  assert(layers.surfaceStats.total>0);
+  assert.equal(layers.surfaceStats.total,layers.surfaceStats.requested);
+  assert(rig.parts[layers.surfaceStats.roles.indexOf('garment')].name.includes('Renamed'));
   assert.equal(layers.frameRate,25);
   const analysis = list();
   for (const [name, val] of [['Hop',23],['Wave',71]]) {
@@ -30,7 +35,9 @@ if (restore) {
     assert.equal(clip.overridden,name==='Hop');
     assert.equal(trackFor(rig, clip.motion).keys[0][1], val);
     const job = makeJob(rig, analysis, clip, 30, 'compressed', false);
-    assert.equal(statusOf(clip, job, clip.previous, null, link), 'Current');
+    const status = statusOf(clip, job, clip.previous, null, link);
+    console.log(restore, name, layers.surface.parts, status);
+    assert.equal(status, restore === 'reordered' ? 'Needs rebake' : 'Current');
   }
   const duplicate = analysis.clips.find(c => c.label === 'Copy');
   assert(duplicate && !trackFor(rig, duplicate.motion) && !duplicate.previous && !duplicate.overridden);
@@ -40,6 +47,8 @@ if (restore) {
   for (const part of rig.parts)
     if (doc.nodes[part.nodeIndex].name === 'Belly') rig.mask.fill(.8, part.begin, part.begin + part.v);
   layers.commitMask();
+  const roles=rig.parts.map(p=>({Belly:'body','Test vest':'garment'})[doc.nodes[p.nodeIndex].name] || 'ignore');
+  layers.setSurface(prepareSurface(rig,settingsFor(rig,roles,20,80)));
   layers.setParameters(layers.current.parameters, 'abdomen');
   const source = list().clips.filter(c => ['Hop','Wave'].includes(c.label));
   assert.equal(source.length, 2);

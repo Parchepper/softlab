@@ -8,6 +8,7 @@
 #include <cstring>
 using namespace sb;
 extern "C" unsigned char __heap_base;
+#include "surface.h"
 namespace {
 using std::max;
 using std::min;
@@ -47,7 +48,10 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[42], top;
+uintptr_t buffers[43], top;
+surface::Link *surfaceLinks;
+int panelLinks, totalLinks;
+float followMix;
 V right, up, eye, center, handle, lightDir, specDir;
 float zoom;
 bool dragging;
@@ -70,6 +74,19 @@ inline V transform(const float *m, V p) {
     return {p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12], p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13],
             p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14]};
 }
+// Followers do not feed back into the body integrator or its checkpoints.
+// Reuse the normal scratch until the next display pass. Panel displacements
+// are interpolated first, so trim receives the strength exactly once.
+inline V followDelta(int k) {
+    const auto &link=surfaceLinks[k];
+    const int *tri=indexBuffer+3*link.face;
+    const auto source=[k](int i){return k<panelLinks ? weighted[rep[i]] : normal[i];};
+    return source(tri[0])*(1-link.b-link.c)+source(tri[1])*link.b+source(tri[2])*link.c;
+}
+inline V mixDelta(int i) {
+    const V raw=normal[i];
+    return followMix==1 ? raw : raw*followMix+weighted[rep[i]]*(1-followMix);
+}
 void output() {
     // Contiguous copy for the unchanged skin, sparse corrections for the mask.
     if (affected < nv / 2) {
@@ -81,6 +98,11 @@ void output() {
     } else {
         for (int i = 0; i < nv; ++i)
             world[i] = pose[i] + weighted[rep[i]];
+    }
+    if (followMix>0) for(int k=0;k<totalLinks;k++){
+        const int i=surfaceLinks[k].target;
+        normal[i]=followDelta(k);
+        world[i]=pose[i]+mixDelta(i);
     }
 }
 void clear() {
@@ -255,6 +277,12 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     material = reserve<Material>(39, n);
     otherColor = reserve<U>(40, n);
     mirror = reserve<int>(41, n);
+    surfaceLinks=nullptr;
+    totalLinks=panelLinks=0;
+    followMix=0;
+    buffers[42]=0;
+    if (top+16+sizeof(surface::Link)*n <= 510u*1024*1024)
+        surfaceLinks=reserve<surface::Link>(42,n);
     mirrorBegin = mirrorEnd = mirrorHits = 0;
     activeColor = 0xb5f93d;
     regional = false;
@@ -262,7 +290,12 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     return int(top);
 }
 EMSCRIPTEN_KEEPALIVE int ch_ptr(int slot) {
-    return slot >= 0 && (slot <= 33 || slot == 37 || slot == 40 || slot == 41) ? int(buffers[slot]) : 0;
+    return slot >= 0 && (slot <= 33 || slot == 37 || slot == 40 || slot == 41 || slot == 42) ? int(buffers[slot]) : 0;
+}
+EMSCRIPTEN_KEEPALIVE void ch_surface(int panels,int total,float amount) {
+    if (!surfaceLinks || panels<0 || total<panels || total>nv) total=panels=0;
+    panelLinks=panels; totalLinks=total;
+    followMix=total && std::isfinite(amount) ? unit(amount) : 0;
 }
 static inline void skinPoint(int i) {
     const int j = i * 4;
@@ -641,8 +674,15 @@ EMSCRIPTEN_KEEPALIVE void ch_advance(int steps) {
 // bone transforms, non-uniform scales and the optional preview motion.
 // Uses the picking buffer while drawing is suspended for export.
 EMSCRIPTEN_KEEPALIVE int ch_local_offsets() {
-    for (int k = 0; k < affected; ++k) {
-        const int i = painted[k];
+    const int rows=followMix>0 ? totalLinks : 0;
+    for (int k = 0; k < affected+rows; ++k) {
+        const int i = k<affected ? painted[k] : surfaceLinks[k-affected].target;
+        if (k>=affected) normal[i]=followDelta(k-affected);
+        const V d = k<affected ? weighted[rep[i]] : mixDelta(i);
+        if (k>=affected && !d.x && !d.y && !d.z) {
+            projected[i]={};
+            continue;
+        }
         V a = {}, b = {}, c = {};
         for (int j = i * 4; j < i * 4 + 4; ++j) {
             const float w = influence[j];
@@ -653,7 +693,7 @@ EMSCRIPTEN_KEEPALIVE int ch_local_offsets() {
             b += V{m[4], m[5], m[6]} * w;
             c += V{m[8], m[9], m[10]} * w;
         }
-        const V d = weighted[rep[i]], bc = cross(b, c);
+        const V bc = cross(b, c);
         const float det = dot(a, bc);
         if (!std::isfinite(det) || std::abs(det) <= 1e-7f * norm(a) * norm(b) * norm(c))
             return -1 - i;

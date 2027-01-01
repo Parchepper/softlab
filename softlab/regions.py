@@ -103,6 +103,15 @@ def _metadata(data):
             meta[key] = target
         result.append(meta)
     out = dict(format=FORMAT, active=data['active'], enabled=data['enabled'], regions=result)
+    if 'surface' in data:
+        opts = data['surface']
+        _require(isinstance(opts, dict) and type(opts.get('version')) is int and opts['version'] == 1
+                 and type(opts.get('enabled')) is bool and type(opts.get('gap')) is int
+                 and 1 <= opts['gap'] <= 250 and type(opts.get('strength')) is int
+                 and 0 <= opts['strength'] <= 100, 'Invalid clothing settings.')
+        # Store roles with the persistent object and material block, never a
+        # transient glTF node number or any executable solver addresses.
+        out['surface'] = dict(version=1, enabled=opts['enabled'], gap=opts['gap'], strength=opts['strength'])
     if 'frameRate' in data:
         rate = data['frameRate']
         _require(type(rate) in (int, float) and (rate == 0 or 1 <= rate <= 120))
@@ -264,6 +273,7 @@ class RegionSync:
             pos += n
         vectors = np.zeros((len(setup['regions']), self.n), dtype='<f4')
         claimed = set()
+        selected = []
         for block in blocks:
             candidates = lookup.get(block['key'], set())
             _require(len(candidates) == 1,
@@ -277,12 +287,19 @@ class RegionSync:
             _require(part in matches and (node, part) not in claimed,
                      'Painted material boundaries changed. Saved regions are protected.')
             claimed.add((node, part))
+            if 'surfaceRole' in block:
+                role = block['surfaceRole']
+                _require('surface' in setup and role in ('body', 'garment', 'detail'))
+                selected.append([node, part, role])
             _, size, inverse = self._order(node, part)
             _require(len(block['layers']) == len(vectors))
             for values, blob in zip(vectors, block['layers']):
                 if blob is not None:
                     values[offsets[node, part]] = _unpack(blob, size)[inverse]
         setup['vertices'] = self.n
+        if 'surface' in setup:
+            _require({'body','garment'} <= {row[2] for row in selected}, 'Incomplete saved clothing setup.')
+            setup['surface']['parts'] = selected
         for region, values in zip(setup['regions'], vectors):
             region.update(_encode(values))
         return setup
@@ -298,6 +315,17 @@ class RegionSync:
         layout = [tuple(p) for p in msg['layout']]
         _require(sorted(layout) == sorted(self.layout), 'These regions belong to another mesh layout.')
         layers = [_decode(item, self.n) for item in data['regions']]
+        roles = {}
+        if 'surface' in meta:
+            selected = data['surface'].get('parts')
+            _require(isinstance(selected, list) and 2 <= len(selected) <= len(layout))
+            allowed = {(i,j) for i,j,_ in layout}
+            for row in selected:
+                _require(isinstance(row,list) and len(row)==3 and type(row[0]) is int and type(row[1]) is int)
+                i,j,role = row
+                _require((i,j) in allowed and (i,j) not in roles and role in ('body','garment','detail'))
+                roles[i,j] = role
+            _require({'body','garment'} <= set(roles.values()))
         blocks, tokens, checked = [], {}, {}
         keys = [objects[link.object_id].softlab_mesh_key for link in self.binding.nodes.values()
                 if link.object_id in objects]
@@ -305,7 +333,7 @@ class RegionSync:
         for node, part, n in layout:
             masks = [values[pos:pos+n] for values in layers]
             pos += n
-            if not any(np.any(v) for v in masks):
+            if (node, part) not in roles and not any(np.any(v) for v in masks):
                 continue
             link = self.binding.nodes[node]
             obj = objects.get(link.object_id)
@@ -330,6 +358,8 @@ class RegionSync:
                 packed.append(base64.b64encode(zlib.compress(weights, 2)).decode('ascii'))
             blocks.append(dict(key=checked[node], part=part, topology=link.topology.hex(),
                                vertices=vertices, layers=packed))
+            if (node, part) in roles:
+                blocks[-1]['surfaceRole'] = roles[node,part]
         # Validate and encode the entire edit before touching the saved setup.
         serialized = _json(dict(version=1, blocks=blocks, **meta))
         self.binding.save_links(rig, meta)

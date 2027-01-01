@@ -3,6 +3,7 @@
 import { associateTracks, motionSpec, validateTracks } from './blend-keys.js';
 import { validateRecords } from './bake-history.js';
 import { setupFormat } from './rig.js';
+import { prepareSurface, installSurface, showSurface } from './surface.js';
 import { clipId, ClipProfiles } from './overrides.js';
 
 const palette = [
@@ -173,6 +174,7 @@ export class Regions {
     this.items = [makeLayer(rig.n, 0)];
     this.profiles = new ClipProfiles(this.items);
     this.frameRate = 0;
+    this.surface = this.surfaceStats = null;
     this.blendTracks = [];
     this.bakeRecords = [];
     this.animated = null;
@@ -196,7 +198,19 @@ export class Regions {
       Object.keys(defaultSettings).every(id => a.parameters[id] === defaultSettings[id]);
   }
   get hasWork() {
-    return !!this.profiles.entries.size || !!this.blendTracks.length || !this.defaultLayer || this.current.count > 0;
+    return !!this.surface || !!this.profiles.entries.size || !!this.blendTracks.length || !this.defaultLayer || this.current.count > 0;
+  }
+  setSurface(result) {
+    installSurface(this, result);
+    this.notifyChange();
+  }
+  tuneSurface(enabled, strength) {
+    if (!this.surface || typeof enabled !== 'boolean' || !Number.isInteger(strength) || strength<0 || strength>100)
+      throw Error('Check the Follow Surface settings.');
+    if (this.surface.enabled===enabled && this.surface.strength===strength) return;
+    this.surface={...this.surface, enabled, strength};
+    showSurface(this);
+    this.notifyChange();
   }
   forMotion(motion) {
     return this.profiles.view(this.items, clipId(this.rig, motion));
@@ -411,6 +425,7 @@ export class Regions {
       active: this.index,
       ...(bindings && { clipBindings: bindings }),
       ...(this.frameRate && { frameRate: this.frameRate }),
+      ...(this.surface && { surface: { ...this.surface, parts: this.surface.parts.map(row=>row.slice()) } }),
       ...(this.profiles.entries.size && { overrides: this.profiles.save(this.items) }),
       ...(this.blendTracks.length && { blendTracks: validateTracks(this.blendTracks) }),
       ...(this.bakeRecords.length && { bakeRecords: validateRecords(this.bakeRecords) }),
@@ -525,6 +540,8 @@ export class Regions {
     }
     const profiles = new ClipProfiles(items, overrides);
     const associated = associateTracks(r, tracks);
+    const surface = prepareSurface(r, data.surface);
+    if (surface || this.surface) installSurface(this,surface);
     this.lastBatch = null;
     this.blendTracks = associated;
     this.profiles = profiles;

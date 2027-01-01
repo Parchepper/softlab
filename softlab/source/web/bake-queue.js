@@ -4,6 +4,7 @@ import { motionSpec, validateTracks } from './blend-keys.js';
 import { bindingDigest, clipDigest, fingerprint, remember } from './bake-history.js';
 import { pairFor } from './preset-pairs.js';
 import { physicsSliders } from './regions.js';
+import { activeSurface } from './surface.js';
 
 function safe(text) {
   return text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '-')
@@ -45,6 +46,7 @@ export function inspectClips(r, enabled) {
     const params = layers.map(l => [physicsSliders.map(k => l.parameters[k]), pairFor(l)?.id || '']);
     const scope = JSON.stringify([layers.map(l => l.color), params]);
     if (!signatures.has(scope)) signatures.set(scope, fingerprint(['softlab-1.21.0', binding,
+      ...(activeSurface(r.regions) ? ['follow-1',r.regions.surface] : []),
       ...layers.flatMap((l, j) => [l.values, ...params[j]])]));
     const shared = signatures.get(scope);
     let layout = geometry;

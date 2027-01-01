@@ -1,0 +1,158 @@
+#pragma once
+// One-shot rest-pose binding. The host creates a temporary instance of this
+// same module for the BVH, so binding never grows or invalidates live views.
+// Only validated rows are copied to the character. No mesh data leaves WASM
+// for per-frame evaluation.
+namespace surface {
+using namespace sb;
+struct Link {
+    int target, face;
+    float b, c;
+};
+static_assert(sizeof(Link) == 16);
+struct Node {
+    V lo, hi;
+    int first, size; // leaf range, or two adjacent child nodes when size = 0
+};
+V *points;
+int *indices, *order;
+unsigned char *roles;
+Link *links;
+Node *nodes;
+int verts, faces, used, size, panels;
+uintptr_t base, slots[6];
+template<typename T> T* allocate(int slot, int n) {
+    base = (base + 15) & ~uintptr_t(15);
+    slots[slot] = base;
+    base += sizeof(T) * n;
+    return reinterpret_cast<T*>(slots[slot]);
+}
+inline float axis(V p, int k) { return k == 0 ? p.x : k == 1 ? p.y : p.z; }
+inline V vertex(int f, int j) { return points[indices[3*f+j]]; }
+inline float key(int f, int ax) {
+    return axis(vertex(f,0),ax)+axis(vertex(f,1),ax)+axis(vertex(f,2),ax);
+}
+void build(int id, int start, int end) {
+    Node &node = nodes[id];
+    V lo = vertex(order[start],0), hi = lo;
+    for (int i=start;i<end;i++) for (int j=0;j<3;j++) {
+        const V p=vertex(order[i],j);
+        lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+        hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+    }
+    node = {lo,hi,start,end-start};
+    if (end-start<=8) return;
+    const V ext=hi-lo;
+    const int ax=ext.x>=ext.y && ext.x>=ext.z ? 0 : ext.y>=ext.z ? 1 : 2;
+    const int mid=(start+end)/2;
+    std::nth_element(order+start, order+mid, order+end, [ax](int a,int b){
+        const float x=key(a,ax),y=key(b,ax);
+        return x==y ? a<b : x<y;
+    });
+    node.first=used;
+    used+=2;
+    node.size=0;
+    build(node.first,start,mid);
+    build(node.first+1,mid,end);
+}
+inline float boxDistance(const Node &node,V p) {
+    const V d={clamp(p.x,node.lo.x,node.hi.x)-p.x, clamp(p.y,node.lo.y,node.hi.y)-p.y,
+               clamp(p.z,node.lo.z,node.hi.z)-p.z};
+    return dot(d,d);
+}
+// Closest point on all seven Voronoi regions of a triangle. Work in
+// doubles for narrow folds and nearly coincident seam vertices.
+inline double dp(V a,V b) {return double(a.x)*b.x+double(a.y)*b.y+double(a.z)*b.z;}
+void candidate(int f, V p, Link &best, float &limit) {
+    const V a=vertex(f,0), b=vertex(f,1), c=vertex(f,2);
+    const V ab=b-a,ac=c-a;
+    const double s=dp(ab,p-a),t=dp(ac,p-a),u=dp(ab,p-b),v=dp(ac,p-b),m=dp(ab,p-c),n=dp(ac,p-c);
+    double j=0,k=0;
+    if (s<=0 && t<=0) { /* a */ }
+    else if (u>=0 && v<=u) j=1;
+    else if (n>=0 && m<=n) k=1;
+    else {
+        const double z=s*v-u*t,y=m*t-s*n,x=u*n-m*v;
+        if (z<=0 && s>=0 && u<=0 && s>u) j=s/(s-u);
+        else if (y<=0 && t>=0 && n<=0 && t>n) k=t/(t-n);
+        else if (x<=0 && v>=u && m>=n && (v-u)+(m-n)>0) {
+            k=(v-u)/((v-u)+(m-n));j=1-k;
+        } else {
+            const double sum=x+y+z;
+            if (!(sum>0)) return;
+            j=y/sum;k=z/sum;
+        }
+    }
+    const float w=unit(float(j)), h=clamp(float(k),0,1-w);
+    const V diff=(p-a)-ab*w-ac*h;
+    const float d=dot(diff,diff);
+    if (d<limit || (d==limit && (best.face<0 || f<best.face))) {
+        limit=d; best.face=f;best.b=w;best.c=h;
+    }
+}
+void nearest(int node,V p, Link &best,float &limit) {
+    const auto &q=nodes[node];
+    if (q.size) {
+        for (int i=q.first;i<q.first+q.size;i++) candidate(order[i],p,best,limit);
+        return;
+    }
+    const int a=q.first,b=a+1;
+    const float da=boxDistance(nodes[a],p), db=boxDistance(nodes[b],p);
+    if (da<=db) {
+        if (da<=limit) nearest(a,p,best,limit);
+        if (db<=limit) nearest(b,p,best,limit);
+    } else {
+        if (db<=limit) nearest(b,p,best,limit);
+        if (da<=limit) nearest(a,p,best,limit);
+    }
+}
+bool pass(int from,int to,float gap) {
+    int total=0;
+    for(int f=0;f<faces;++f){
+        const int *index=indices+3*f;
+        if(roles[index[0]]!=from || roles[index[1]]!=from || roles[index[2]]!=from) continue;
+        const V a=vertex(f,0);
+        const V normal=cross(vertex(f,1)-a,vertex(f,2)-a);
+        if (dot(normal,normal)>1.e-25f) order[total++]=f;
+    }
+    if (!total) return false;
+    used=1;build(0,0,total);
+    for (int i=0;i<verts;++i) if (roles[i]==to) {
+        const V p=points[i];
+        float best=gap*gap;
+        if (boxDistance(nodes[0],p)>best) continue;
+        Link l={i,-1,0,0};
+        nearest(0,p,l,best);
+        if (l.face<0) continue;
+        links[size++]=l;
+        roles[i]|=128;
+    }
+    return true;
+}
+extern "C" {
+EMSCRIPTEN_KEEPALIVE int sl_bind_layout(int n,int f) {
+    if(n<1 || n>1000000 || f<1 || f>2000000) return 0;
+    base=reinterpret_cast<uintptr_t>(&__heap_base);
+    verts=n;faces=f;
+    points=allocate<V>(0,n);indices=allocate<int>(1,3*f);roles=allocate<unsigned char>(2,n);
+    links=allocate<Link>(3,n);order=allocate<int>(4,f);nodes=allocate<Node>(5,f);
+    return int(base);
+}
+EMSCRIPTEN_KEEPALIVE int sl_bind_ptr(int slot) {return slot>=0 && slot<4 ? int(slots[slot]) : 0;}
+EMSCRIPTEN_KEEPALIVE int sl_bind_panels() {return panels;}
+EMSCRIPTEN_KEEPALIVE int sl_bind(float gap,int details) {
+    if (!points || !(gap>0 && std::isfinite(gap))) return -1;
+    for(int i=0;i<verts;i++)
+        if (!std::isfinite(dot(points[i],points[i])) || roles[i]>3) return -1;
+    for(int i=0;i<faces*3;i++) if (indices[i]<0 || indices[i]>=verts) return -1;
+    size=panels=0;
+    if (!pass(1,2,gap)) return -2;
+    panels=size;
+    // Only fully matched panel faces may drive details. A panel can never
+    // read from a detail, and the second pass cannot be its own source.
+    if (details && size) pass(2|128,3,gap);
+    return size;
+}
+}
+}
+

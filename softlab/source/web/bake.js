@@ -1,5 +1,6 @@
 import { driveBlend, pairFor } from './preset-pairs.js';
 import { motionSpec, trackFor, valueAt } from './blend-keys.js';
+import { includeFollowers } from './surface.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MotionBasis, axesPerBlock } from './pca.js';
 import { GLBWriter, shapeWriter } from './glb-writer.js';
@@ -55,6 +56,7 @@ export function bakeGeometry(r, layers) {
     for (const { values } of layers)
       for (let i = 0; i < r.n; ++i) if (values[i] > .001) coverage[i] = 1;
   }
+  coverage = includeFollowers(r,coverage);
   const weights = coverage || r.strength;
   const affected = new Set();
   let active = 0;

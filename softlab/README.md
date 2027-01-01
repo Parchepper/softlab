@@ -1,4 +1,4 @@
-# SoftLab 1.22.1 for Blender
+# SoftLab 2.0.0 Alpha 1 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -7,6 +7,17 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 1. Keep the ZIP intact. In Blender 5.3, open **Edit → Preferences → Get Extensions**.
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
+
+## Fitted clothing in 2.0.0 Alpha 1
+
+1. Start with a copy of your character. Keep the body under the fabric and export clothing as separate meshes or material primitives. Use **Selection → Solo** to paint the body, then turn Solo off.
+2. Choose **Clothing → Bind clothing**. Check the suggested roles. **Body** drives the motion, **Garment** follows the body and **Detail** follows matched garment faces. Use **Ignore** for hair, accessories and unrelated parts. The filter and **Assigned only** help with long lists.
+3. Choose **Auto bind**. SoftLab searches the rest pose for nearby triangles within **Search distance** (default 20 mm). Review the linked counts and choose **Apply binding**. Points outside the search keep their own motion. A larger distance can attach fabric to the wrong limb.
+4. Play a clip or scrub the timeline. **Follow strength** blends the garment’s existing response with body motion. At 100% the linked points use the transferred motion once, even where you already painted the garment. At 0% or with **Follow Surface** off, they use their original response. **Edit binding → Unbind** removes links and keeps the paint.
+
+The binding and strength apply to all clips. Motion reflects each clip’s active regions, overrides and blend keys. Single, batch and combined bakes include linked clothing automatically. Save the project or setup to keep the binding. When using **Send Selected Character**, wait for **Regions synced** and save the .blend. Reopening rebuilds links from the saved roles and distance.
+
+Alpha 1 transfers secondary motion to fitted clothing. It cannot repair an existing intersection, fill missing body geometry or simulate loose fabric, contact or self-collision. Check the result in extreme poses before baking.
 
 ## Animation overrides and frame controls in 1.22.1
 

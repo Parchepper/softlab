@@ -1,10 +1,27 @@
 # SoftLab for Blender
 
-Paint soft-body motion onto a rigged character once, then tune the physics for each animation. Scrub through the result beside the original motion. Bake actions back to Blender or export them together in one GLB for Godot.
+Paint soft-body motion on a rigged character, preview it beside the original animation and bake it back to Blender. You can also export multiple animations in one GLB for Godot.
 
-**[Download SoftLab 1.22.1 beta for Blender (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)** · Tested with Blender 5.3 · Includes Mica, a rigged robot with two animations
+**[Download SoftLab 2.0.0 Alpha 1 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-1.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-## New in 1.22.1 beta
+[Installation and testing guide](./downloads/README.md) · [Previous version – 1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+
+## New in 2.0.0 Alpha 1
+
+**Fitted clothing can now follow the body underneath.** Paint the torso once and let a shirt and its trim pick up the same secondary motion. You can keep any paint you already added to the shirt.
+
+1. Send a character with separate body and clothing parts. Use **Selection → Solo** to paint the body, then turn Solo off.
+2. Open **Clothing → Bind clothing**. Check the suggested **Body**, **Garment** and optional **Detail** roles. Choose **Auto bind**, review the linked counts and select **Apply binding**.
+3. Play or scrub a clip. Adjust **Follow strength** or switch **Follow Surface** off to compare with the garment’s original response.
+
+The binding applies across animations and respects each clip’s physics settings. Single, batch and combined GLB bakes include linked clothing. Save the project or wait for **Regions synced** and save the Blender scene.
+
+> [!IMPORTANT]
+> Test on a copy. Alpha 1 transfers motion to fitted clothing. It cannot fix existing clipping or simulate loose fabric and self-collision. Keep the underlying body geometry and check the fit in extreme poses.
+
+[How to bind an outfit and troubleshoot missed vertices](./downloads/README.md#bind-fitted-clothing)
+
+## Tune physics for individual animations
 
 **Give each animation its own physics.** Dampen a walk, let a landing bounce and mute a region during an idle. All three animations share the same painted weights.
 
@@ -17,6 +34,8 @@ Overrides travel with the Blender character, saved setups and SoftLab projects. 
 [Set up animation overrides](./downloads/README.md#tune-physics-for-one-animation) · [Navigate by frame](./downloads/README.md#navigate-by-frame) · [Scrub with cached physics](./downloads/README.md#scrub-with-physics)
 
 ## Try it with Mica
+
+The included robot has two clips for testing the physics and animation controls. To try garment binding, use a character with fitted clothing.
 
 1. In Blender, open **Edit → Preferences → Get Extensions**. Use the top-right menu to choose **Install from Disk**, select the downloaded ZIP intact and enable **SoftLab**.
 2. In the 3D Viewport, press **N**, open **SoftLab** and choose **Mica**. The editor opens in a local browser tab.
@@ -77,6 +96,6 @@ Both views share one camera and playhead.
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 1.22.1](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 2.0.0 Alpha 1](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

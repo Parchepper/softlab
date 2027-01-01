@@ -935,3 +935,67 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   #motionTimeline #cacheMenu summary { width: 68px; padding: 0; font-size: 10px; }
 }
 
+
+/* Fitted clothing. The dialog keeps the role of every primitive explicit. */
+#surfacePanel { padding-bottom:9px; margin-bottom:10px; border-bottom:1px solid var(--line); }
+#surfacePanel h3 { display:flex; align-items:center; gap:7px; }
+#surfacePanel i { width:16px; height:16px; }
+#surfaceControls { display:grid; gap:6px; margin-top:8px; }
+#surfaceControls .toggle { justify-self:start; }
+#surfacePanel #surfaceCount { color:var(--dim); line-height:1.4; font-size:12px; }
+#surfaceDialog {
+  --sfield:#10161e; --sline:#323e4c; --smuted:#adbcca; --ssolid:#83efd0;
+  --sbutton:#59e3bd; --stext:#122622;
+  width:min(620px,95vw); max-width:95vw; max-height:94vh; padding:20px;
+  overflow:auto; font-size:13px;
+}
+#surfaceDialog[open] {display:flex; flex-direction:column; gap:12px;}
+#surfaceDialog > * { flex:none; min-width:0; }
+#surfaceDialog .surfaceTag { color:var(--ssolid); font-size:12px; font-weight:560; }
+#surfaceDialog p { margin:0; font-size:13px; line-height:1.5; }
+#surfaceDialog strong { font-weight:580; color:var(--fg); }
+#surfaceDialog :is(.surfaceActions,.surfaceTools,.surfaceDistance) {
+  display:flex; gap:7px; align-items:center; flex-wrap:wrap;
+}
+#surfaceDialog :is(input[type="search"],input[type="number"],select) {
+  color:inherit; font:inherit; background:var(--sfield); border-radius:5px; padding:5px 8px;
+  border:1px solid var(--sline); min-height:30px; appearance:auto; min-width:0;
+}
+#surfaceDialog #surfaceSearch { flex:1 1 125px; }
+#surfaceDialog #surfaceGap { width:74px; text-align:right; }
+#surfaceDialog button { font-size:13px; min-height:31px; }
+#surfaceDialog .surfaceSummary { color:var(--smuted); gap:6px; flex-wrap:wrap; font-size:12px; }
+#surfaceDialog .surfaceSummary label { display:flex; gap:6px; align-items:center; cursor:pointer; }
+#surfaceOnly { appearance:auto; accent-color:var(--accent); width:14px; height:14px; margin:0; }
+#surfaceDialog #surfaceList {
+  flex:0 1 auto; min-height:92px; max-height:min(37vh,368px); overflow:auto;
+  background:var(--sfield); border:1px solid var(--sline); border-radius:6px; scrollbar-gutter:stable;
+}
+#surfaceList.empty::before { content:"No matching parts. Clear the filter or show all meshes."; display:block; padding:18px; color:var(--smuted); }
+#surfaceList label { display:grid; grid-template-columns:minmax(0,1fr) 114px; gap:10px; align-items:center;
+  padding:8px 10px; border-left:3px solid transparent; border-bottom:1px solid var(--sline); }
+#surfaceList label:hover { background:#ffffff08; }
+#surfaceList [data-role="body"] { border-left-color:#81b5fa; }
+#surfaceList [data-role="garment"] { border-left-color:#5fd8b4; }
+#surfaceList [data-role="detail"] { border-left-color:#cb9ef8; }
+#surfaceList strong,#surfaceList small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#surfaceList small,#surfaceDialog .surfaceDistance span { font-size:11.5px; color:var(--smuted); margin-top:3px; }
+#surfaceDialog .surfaceDistance span { margin:0 0 0 auto; }
+#surfaceReport { background:var(--sfield); border-radius:5px; padding:9px 11px; line-height:1.45; font-size:12px; color:var(--smuted); }
+#surfaceDialog .warn,#surfaceList .missed small {color:#ffbf77;}
+#surfaceDialog .success { color:#71deb9; }
+#surfaceDialog .surfaceActions { justify-content:flex-end; }
+#surfaceDialog #removeSurface { margin-right:auto; color:#ffad9e; }
+#surfaceDialog :is(#bindSurface,#applySurface) {background:var(--sbutton);color:var(--stext);padding-inline:17px;font-weight:600;}
+#surfaceDialog :is(#bindSurface,#applySurface):enabled:hover {filter:brightness(1.12);}
+[data-layout="blender"] #surfaceDialog {
+  --sfield:#272727; --sline:#444; --smuted:#c8c8c8; --ssolid:#aaccff; --sbutton:#366ba5; --stext:white;
+}
+[data-layout="blender"] #surfaceDialog select { background:#404040; border-color:#1b1b1b; }
+[data-layout="blender"] #openSurface { min-height:25px; padding-inline:12px; }
+@media (max-width:510px) {
+  #surfaceDialog { padding:13px; }
+  #surfaceDialog #surfaceSearch {flex-basis:100%;}
+  #surfaceDialog #surfaceList label {grid-template-columns:minmax(0,1fr) 99px;}
+  #surfaceDialog .surfaceDistance span {display:none;}
+}

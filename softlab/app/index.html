@@ -135,6 +135,19 @@
       </div>
     </section>
     <section class="rigGroup regionPanel" aria-labelledby="regionsTitle">
+      <div id="surfacePanel">
+        <div class="row">
+          <h3><i data-i="layers"></i>Clothing</h3>
+          <button id="openSurface" type="button" class="secondary" aria-haspopup="dialog" aria-controls="surfaceDialog">Bind clothing</button>
+        </div>
+        <div id="surfaceControls" hidden>
+          <label class="toggle"><input id="surfaceEnabled" type="checkbox" role="switch"><span class="track"></span>Follow Surface</label>
+          <label class="slider"><span class="row"><span>Follow strength</span><output id="surfaceValue" for="surfaceStrength">100%</output></span>
+            <input aria-label="Follow strength" type="range" id="surfaceStrength" min="0" max="100" value="100" step="1">
+          </label>
+          <div id="surfaceCount"></div>
+        </div>
+      </div>
       <div id="clipSettings" hidden>
         <div class="row clipHeading"><span id="clipLabel"></span><span id="clipScope"></span></div>
         <label class="toggle" id="overrideSwitch"><input type="checkbox" role="switch" id="clipOverride"><span class="track"></span><span>Override for this animation</span></label>
@@ -485,6 +498,32 @@
   </div>
   <button type="button" class="layoutSwitch" data-switch-view><i data-i="layout"></i><span>Classic view</span></button>
 </dialog>
+
+<dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
+  <div class="row">
+    <h2 id="surfaceTitle">Follow Surface</h2>
+    <span class="surfaceTag">2.0.0 · Alpha 1</span>
+  </div>
+  <p>Set the painted skin to <strong>Body</strong> and fitted fabric to <strong>Garment</strong>. Use <strong>Detail</strong> for edging or stitches that should follow the fabric. Check suggested roles before binding.</p>
+  <div class="surfaceTools">
+    <input type="search" id="surfaceSearch" aria-label="Filter meshes" placeholder="Filter meshes or materials">
+    <button type="button" id="surfaceSuggest" class="secondary">Suggest roles</button>
+    <button type="button" id="surfaceClear" class="plain">Clear roles</button>
+  </div>
+  <div class="row surfaceSummary"><span id="surfaceSelection"></span><label><input type="checkbox" id="surfaceOnly">Assigned only</label></div>
+  <div id="surfaceList" role="group" aria-label="Mesh roles"></div>
+  <div class="surfaceDistance"><label for="surfaceGap">Search distance</label>
+    <input type="number" id="surfaceGap" min="1" max="250" step="1" value="20"> mm
+    <span>Maximum distance at rest</span>
+  </div>
+  <div id="surfaceReport" role="status" aria-live="polite"></div>
+  <div class="surfaceActions">
+    <button type="button" id="removeSurface" class="plain" hidden>Unbind</button>
+    <button type="button" id="closeSurface" class="secondary">Cancel</button>
+    <button type="button" id="bindSurface">Auto bind</button>
+    <button type="button" id="applySurface" hidden>Apply binding</button>
+  </div>
+</dialog>
 <dialog id="rigHelp" aria-labelledby="rigHelpTitle">
   <div class="row"><h2 id="rigHelpTitle">Character guide</h2><button id="closeRigHelp" class="plain" aria-label="Close character guide"><i data-i="close"></i></button></div>
   <details id="support">
@@ -497,6 +536,10 @@
   <h3>Compare in one minute</h3>
   <p>Choose <strong>Mica</strong>, select <strong>Hop</strong> and press <strong>C</strong> for Compare. Watch the belly as Mica lands. Use Space to pause, then press the period key to step. The left side always shows the source animation. Pull or paint on the right. The two views share a camera and clock.</p>
   <p>Drag the divider to resize or double-click to center it. Hold <strong>O</strong> for a full-width look at the original. Release to return. Use <strong>C</strong> again to close Compare. Comparison changes only the viewport. To try a bake, start Mica from the SoftLab sidebar, choose <strong>Bake for Blender</strong> and use <strong>Import as New Copy</strong> in Blender.</p>
+  <h3>Clothing · Follow Surface</h3>
+  <p>Choose <strong>Clothing → Bind clothing</strong>. Mark separate mesh parts as Body, Garment and optional Detail, then choose <strong>Auto bind</strong>. Review the match counts and click <strong>Apply binding</strong>. Joins use the rest pose. Search distance controls which points can bind. Unmatched points keep their original response.</p>
+  <p>Paint the body under the garment using <strong>Solo</strong> in Selection. Turn Solo off to view the clothing. At 100% strength linked vertices follow the body instead of using their own painted offsets. Slide to 0% or switch off Follow Surface to see the original setup. Choose <strong>Edit binding → Unbind</strong> to remove the links and retain all paint.</p>
+  <p>The binding applies to all animations and follows each clip’s region settings. Save a project or setup to keep it. Use fitted garments with underlying skin. This alpha does not resolve existing intersections or simulate loose cloth.</p>
   <h3>Set up regions</h3>
   <p>Select one of up to 16 regions and use Paint, or choose a mesh or bone. Use Add region for each area that needs its own settings. Click a name to switch regions, the pencil to rename one, or its switch to mute it. A muted region keeps its weights.</p>
   <p><strong>Falloff</strong> controls how much of the brush radius fades. At 0% the edge is hard. At 100% the fade starts at the centre. The dashed circle shows where the fade begins. Try 80% for a soft transition. Paint, Erase and Smooth share this setting for each region. It affects new strokes only.</p>

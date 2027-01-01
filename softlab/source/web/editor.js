@@ -6,6 +6,7 @@ import { bindReport } from './diagnostics.js';
 import { bindTimeline } from './blend-timeline.js';
 import { bindPlayback } from './playback.js';
 import { bindOverrides } from './override-ui.js';
+import { bindClothing } from './surface-ui.js';
 import { motionSpec, trackFor } from './blend-keys.js';
 import { pairFor } from './preset-pairs.js';
 import { showLocalState } from './blender.js';
@@ -61,6 +62,7 @@ export class CharacterEditor {
     this.timeline = bindTimeline(this);
     this.playback = bindPlayback(this);
     this.overrides = bindOverrides(this);
+    this.clothing = bindClothing(this);
     this.presets = bindPresets(this);
     this.projects = bindProjects(this);
   }
@@ -302,6 +304,7 @@ export class CharacterEditor {
     $('editPhysics').setAttribute('aria-pressed', String(physics));
   }
   showRegion() {
+    this.clothing.render();
     const regions = this.regions,
       active = regions.current;
     $('brushSymmetry').checked = active.parameters.brushSymmetry;
