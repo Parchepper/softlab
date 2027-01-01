@@ -70,7 +70,7 @@ export function bindPlayback(editor) {
     if (menu.open || force) {
       $('cacheMemory').textContent = (cache.bytes / MiB).toFixed(1) + ' / ' + budget.value + ' MiB';
       $('cacheDetail').textContent = live ? 'Scrub to see the animation with your current settings.' :
-        !active() ? 'Enable physics on a painted region to cache motion.' :
+        !active() ? 'Enable a painted region or bind loose fabric to cache motion.' :
         cache.lowMemory ? 'Memory was low. Try a smaller limit or clear the cache.' :
         !Number.isFinite(cache.stride) ? 'No stored frames. Scrubbing replays from the start.' :
         cache.stride > 1 ? 'SoftLab replays gaps between saved poses to fit the memory limit.' :

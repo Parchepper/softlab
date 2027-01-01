@@ -1,6 +1,6 @@
 import { driveBlend, pairFor } from './preset-pairs.js';
 import { motionSpec, trackFor, valueAt } from './blend-keys.js';
-import { includeFollowers, correcting, contactReport } from './surface.js';
+import { includeFollowers, correcting, clothActive, contactReport } from './surface.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MotionBasis, axesPerBlock } from './pca.js';
 import { GLBWriter, shapeWriter } from './glb-writer.js';
@@ -94,7 +94,7 @@ export function exportLayers(r, motion) {
 
 export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometry) {
   const layers = exportLayers(r, motion);
-  check(layers.length || correcting(r.regions), 'Paint a region or enable an existing region before baking.');
+  check(layers.length || correcting(r.regions) || clothActive(r.regions), 'Paint a region or bind clothing before baking.');
   check([5, 10, 15, 24, 30, 60].includes(fps), 'Choose an available sample rate.');
   const idx = /^clip-\d+$/.test(motion) ? Number(motion.slice(5)) : -1;
   const clip = r.clips[idx];
@@ -112,7 +112,9 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   const ticks = Math.round(duration * 120);
   const { affected, active, expanded, previous, nodes, old, coverage } = geometry ||
     bakeGeometry(r, r.regions.profiles.entries.size ? layers : null);
-  const fullIntervals = Math.min(ticks, Math.max(1, Math.round(duration * fps)));
+  const cloth=clothActive(r.regions);
+  const fixedIntervals=Math.min(ticks,Math.max(1,Math.ceil(duration*fps-Math.max(.0001,duration*fps*1e-7))));
+  const fullIntervals = cloth ? fixedIntervals : Math.min(ticks, Math.max(1, Math.round(duration * fps)));
   const full = fullIntervals + (closed ? 0 : 1);
   const allowed =
     full <= 360 &&
@@ -126,9 +128,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   );
   // Compressed tracks use the requested step and a final key at the exact
   // source endpoint. Avoid a duplicate key from Float32 duration rounding.
-  const intervals = compressed
-    ? Math.min(ticks, Math.max(1, Math.ceil(duration * fps - Math.max(0.0001, duration * fps * 1e-7))))
-    : fullIntervals;
+  const intervals = compressed ? fixedIntervals : fullIntervals;
   const samples = intervals + 1;
   const frames = samples - (closed ? 1 : 0);
   const high = compression === 'high';
@@ -163,7 +163,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   const shapes = compressed ? modes + Math.ceil(modes / axesPerBlock) : frames;
   // A small local contact can disappear in a fit dominated by an entire
   // moving panel. Tighten the error target within the user's shape budget.
-  const tolerance = correcting(r.regions) ? (high ? .0005 : .001) : (high ? .0025 : .01);
+  const tolerance = correcting(r.regions) || clothActive(r.regions) ? (high ? .0005 : .001) : (high ? .0025 : .01);
   const sourceName = clip ? clip.name || 'Animation_' + (idx + 1) : sway ? 'Sway' : kick ? 'Nudge' : 'Settle';
   return {
     idx,
@@ -180,6 +180,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
     sway,
     duration,
     ticks,
+    cloth,
     intervals,
     shapes,
     affected,
@@ -396,11 +397,11 @@ function prepareTake(writer, plan, row) {
     const key =
       k === intervals
         ? ticks
-        : plan.compressed
+        : plan.compressed || plan.cloth
           ? Math.min(Math.round((k * 120) / fps), ticks - (intervals - k))
           : Math.round((k * ticks) / intervals);
     keyTicks[k] = key;
-    times[k] = plan.compressed && k !== intervals ? key / 120 : (key * duration) / ticks;
+    times[k] = (plan.compressed || plan.cloth) && k !== intervals ? key / 120 : (key * duration) / ticks;
   }
   const input = writer.floats(times);
   return { plan, row, animation, input, times, keyTicks };
@@ -438,7 +439,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
     const normalized = (tick) => {
       if (tick === ticks) return idx >= 0 ? duration * (1 - 1e-10) : duration;
       const i = tick < 0 ? ((tick % ticks) + ticks) % ticks : tick;
-      return clipPlan.compressed ? i / 120 : (i * duration) / ticks;
+      return clipPlan.compressed || clipPlan.cloth ? i / 120 : (i * duration) / ticks;
     };
     let key = 0;
     if (plan.ranges) {

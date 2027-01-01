@@ -162,6 +162,15 @@ export class RigView extends Viewer {
     const auto = this.quality === 'auto';
     const fast = moving && (this.quality === 'fast' || (auto && (!this.gpu || this.autoFast)));
     const preview = +(fast && r.previewFaces > 0);
+    const opts=r.regions?.surface, inspect=opts && $('contactMap').checked && $('enableRig').checked;
+    const checking=opts?.contact && opts.contact.mode!=='off';
+    const channel=inspect && $('contactDisplay').value;
+    this.fabricHeat=null;
+    if (channel && channel!=='points' && (channel==='pins' ? r.regions.surfaceStats.loose : checking) && r.e.ch_ptr(50)) {
+      const part=$('fabricOnly').checked && r.parts[+$('fabricPart').value];
+      r.e.ch_heatmap(channel==='pins'?3:channel==='after'?2:1,part?part.begin:0,part?part.begin+part.v:r.n);
+      this.fabricHeat=new Uint32Array(r.e.memory.buffer,r.e.ch_ptr(50),r.n);
+    }
     const screenPixels = w * h;
     // Mouse input always uses a full-topology visibility pass. In GPU mode
     // keep this buffer lazy and independent of the display resolution.
@@ -205,7 +214,7 @@ export class RigView extends Viewer {
           this[name] = new ImageData(
             new Uint8ClampedArray(r.e.memory.buffer, r.e.ch_ptr(12), width * rh * 4), width, rh);
         r.e.ch_render(width, rh, this.scale * this.ratio, this.yaw, this.pitch,
-          ...this.camera, this.mode, preview, +pane.original);
+          ...this.camera, !pane.original && this.fabricHeat ? 4 : this.mode, preview, +pane.original);
         this.face.putImageData(this[name], pane.x ? left : 0, 0);
       }
       this.pickKey = preview || this.owner.comparison.holding ? null : this.projectionKey;
@@ -213,9 +222,7 @@ export class RigView extends Viewer {
     }
     // Floor and annotations each occupy their own persistent layer. Only the
     // deformed surface needs to be refreshed on a normal playback frame.
-    const contact=r.regions?.surface?.contact;
-    const markers=contact && contact.mode!=='off' && $('contactMap').checked &&
-      $('enableRig').checked && r.e.ch_ptr(43);
+    const markers=checking && channel==='points' && r.e.ch_ptr(43);
     if (markers || this.bones || this.overlayKey !== key) {
       this.overlayKey = this.bones || markers ? null : key;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -252,13 +259,15 @@ export class RigView extends Viewer {
     const levels=new Uint8Array(r.e.memory.buffer,ptr,r.n);
     const links=new Int32Array(r.e.memory.buffer,r.e.ch_ptr(42),panels*4);
     const solo=r.parts[r.soloIndex], source=r.world;
+    const part=$('fabricOnly').checked && r.parts[+$('fabricPart').value];
     const size=4, cols=Math.ceil(pane.width/size), rows=Math.ceil(this.h/size);
     if (this.dots?.length!==cols*rows) this.dots=new Uint8Array(cols*rows);
     this.dots.fill(0);
     const [a,b,c]=this.camera, [rx,,rz]=this.right, [ux,uy,uz]=this.up;
     for(let k=0;k<panels;k++){
       const i=links[k*4], level=levels[i];
-      if (!level || (solo && (i<solo.begin || i>=solo.begin+solo.v))) continue;
+      if (!level || (solo && (i<solo.begin || i>=solo.begin+solo.v)) ||
+          (part && (i<part.begin || i>=part.begin+part.v))) continue;
       const x=source[i*3]-a,y=source[i*3+1]-b,z=source[i*3+2]-c;
       const u=Math.floor((pane.width*.5+this.scale*(x*rx+z*rz))/size);
       const v=Math.floor((this.h*.5-this.scale*(x*ux+y*uy+z*uz))/size);

@@ -74,15 +74,17 @@ export class PlaybackCache {
     const r = this.rig, layers = r.regions;
     // A quick round trip to another motion may restore the same recipe
     // but reset the live solver. Keep checkpoints and restore the cursor.
-    if (this.motionRevision !== r.motionRevision) {
+    const rebound = this.clothRevision !== layers.clothRevision;
+    if (this.motionRevision !== r.motionRevision || rebound) {
       this.motionRevision = r.motionRevision;
+      this.clothRevision = layers.clothRevision;
       this.detach();
     }
     const different = this.motion !== r.motion || this.layers !== layers;
     if (!different && this.revision === layers.editRevision &&
         this.link === r.blenderLink && this.projectIds === r.projectIds) return false;
     const spec = motionSpec(r);
-    const key = recipe(layers);
+    const key = recipe(layers)+(layers.surfaceStats?.loose ? JSON.stringify(layers.surface) : '');
     // Key edits replace immutable track objects, including undo and clear.
     const curve = trackFor(r);
     const changed = different || key !== this.key || curve !== this.curve || spec?.id !== this.spec?.id;
@@ -95,7 +97,9 @@ export class PlaybackCache {
     this.revision = layers.editRevision;
     this.spec = spec;
     if (changed) this.clear();
-    return changed;
+    // Re-applying identical links resets the live cloth. Restore the
+    // paused frame from the existing checkpoints on the next UI frame.
+    return changed || rebound;
   }
   transfer(state, restore) {
     const e = this.rig.e;

@@ -10,6 +10,8 @@ export function report(editor) {
     (view.gpu ? 'WebGL 2' : 'Software') + ' · ' + (editor.comparison.active ? 2 : 1) + ' viewport(s)',
     number(rig.n) + ' vertices · ' + number(rig.f) + ' triangles',
     number(editor.regions.items.length) + ' regions · ' + number(editor.regions.simulated) + ' active vertices',
+    ...(editor.regions.surfaceStats ? ['Clothing · '+number(editor.regions.surfaceStats.fitted)+' fitted · '+
+      number(editor.regions.surfaceStats.loose)+' loose · '+(editor.regions.surface.contact?.mode || 'off')] : []),
     timing ? number(timing.fps) + ' fps · ' + number(timing.panes) + ' viewport(s) at last measurement' : 'Play for one second to measure timing',
     timing ? 'CPU per frame · ' + number(timing.sim) + ' ms simulation · ' + number(timing.draw) + ' ms drawing and submission' : '',
     'Last error · ' + (['LOAD','PREVIEW','BAKE','SEND','SETUP','GRAPHICS'].includes(lastError) ? lastError : 'none'),

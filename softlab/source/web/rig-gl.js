@@ -48,7 +48,9 @@ void main() {
   rim*=rim;
   float spec=pow(max(0.0,dot(n,normalize(vec3(-0.32,0.39,1.0)))),16.0);
   vec3 shade=base.rgb*light+(vec3(28,42,58)*rim+vec3(24,23,23)*spec)/255.0;
-  if(mode!=1){
+  if(mode==4) {
+    shade=shade*(1.0-vOther.a)+vOther.rgb*(0.56+0.44*light);
+  } else if(mode!=1){
     float gray=dot(shade,vec3(0.21,0.66,0.13));
     vec3 dull=shade*0.42+vec3(0.72,0.79,0.92)*(0.36*gray)+vec3(10,16,29)/255.0;
     dull=dull*(1.0-0.72*vOther.a)+vOther.rgb*light*0.72;
@@ -301,26 +303,28 @@ export class RigGL {
         this.maskVersion = r.maskVersion;
       }
     }
-    // Other region colors change only when layers change, never on animation frames.
-    if (this.overlayVersion !== r.overlayVersion) {
-      this.upload(this.overlays, bytes(r.overlay));
+    const field = !original && view.fabricHeat;
+    const mode = field ? 4 : view.mode;
+    if (field || this.overlayVersion !== r.overlayVersion) {
+      const colors=field || r.overlay;
+      this.upload(this.overlays, bytes(colors));
       if (this.previewOverlay) {
         const ids = r.compact.ids;
-        for (let i = 0; i < ids.length; i++) this.previewOverlay[i] = r.overlay[ids[i]];
+        for (let i = 0; i < ids.length; i++) this.previewOverlay[i] = colors[ids[i]];
         this.upload(this.previewOverlayBuffer, bytes(this.previewOverlay));
       }
       gl.uniform3fv(u.accent, r.accent);
-      this.overlayVersion = r.overlayVersion;
+      this.overlayVersion = field ? -1 : r.overlayVersion;
     }
     this.preview = preview;
     this.shapeVersion = r.shapeVersion;
     this.original = original;
-    if (view.mode === 2) {
+    if (mode === 2) {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1);
     }
-    this.pass(view.mode, preview);
-    if (view.mode === 2) {
+    this.pass(mode, preview);
+    if (mode === 2) {
       gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.enable(gl.BLEND);
       gl.depthMask(false);

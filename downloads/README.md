@@ -1,62 +1,74 @@
-# SoftLab 2.0.0 Alpha 2 for Blender
+# SoftLab 2.0.0 Alpha 3 for Blender
 
-**[Download the Alpha 2 Blender add-on (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.2) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
+**[Download the Alpha 3 Blender add-on (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.3) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
-This pre-release was tested in Blender 5.3. Its local editor requires an active Blender session at launch. Install **SoftLab-2.0.0-Alpha-2.zip**. It includes the editor, physics solver, Mica, source and user guide. GitHub’s automatic source archives contain the entire repository.
+Install **SoftLab-2.0.0-Alpha-3.zip**. The pre-release includes the local editor, WebAssembly solver, Mica, the user guide and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
 
-**SHA-256** `c525e9293b59cca3df986006e1c75e22e98df329c90977565ec3bf7587e2b12c`
+**ZIP SHA-256** `c2761adb20e60a5799a415b2c6b7014bf54fa3ce14d87bbeb2c1c97e2b1e2838`
 
 ## Install or update
 
-1. Back up your .blend and .softlab projects, then finish any active session. Alpha 2 uses the existing SoftLab extension ID. Keep the downloaded ZIP intact.
-2. Open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
-3. In the 3D Viewport, press **N** and open the **SoftLab** tab.
+1. Back up your .blend and .softlab projects and end any open SoftLab session. Alpha 3 uses the existing extension ID. Keep the ZIP intact.
+2. In Blender 5.3, open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
+3. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica** to test animation and baking, or use a character with separate clothing for the exercises below.
 
-Already have a character bound in Alpha 1? The saved binding opens with collisions **Off**. Go straight to [Check and correct clipping](#check-and-correct-clipping) to try the new controls.
+Existing Alpha 2 bindings keep their saved collision settings. Alpha 1 bindings open with collisions **Off**. For an outfit you already bound as fitted, choose **Edit binding** to change a role or go straight to the [clearance controls](#check-and-correct-clipping).
 
-## Bind fitted clothing
+## Bind clothing
 
-Use a rigged character with outward-facing skin beneath the clothing. Keep the body and clothing as separate meshes or separately exported material primitives. The included Mica sample is useful for the animation exercises below.
+Use a rigged character with outward-facing skin beneath the garment. Separate the body, fabric and trim into meshes or material primitives. Keep the character upright in its rest pose. SoftLab reads glTF distances in metres.
 
-1. Select the rig and choose **Send Selected Character** in Blender. You can also use **Open GLB in SoftLab**.
-2. For secondary motion, use **Selection → Select by part** and **Solo** to paint the body or apply a preset. Turn Solo off. You can skip painting to test collision correction alone.
-3. Open **Clothing → Bind clothing**. Check the proposed roles, especially on meshes with generic names. Search by mesh or material name, or enable **Assigned only** to review the selection.
+1. Select the rig and choose **Send Selected Character** in Blender or use **Open GLB in SoftLab**.
+2. Choose **Clothing → Bind clothing**. Review the proposed roles. Search by name or enable **Assigned only** to review the selection.
+3. Start with the default **Search distance** of 20 mm. Choose **Auto bind**, check the linked counts and choose **Apply binding**. Search distance controls matching in the rest pose for fitted points and trim. Loose hems can reach farther. Unmatched points retain their own motion.
 
-| Role | Example | Motion |
-| --- | --- | --- |
-| **Body** | Torso | Supplies simulated motion to nearby fabric. |
-| **Garment** | Fitted top | Follows the closest eligible body triangle. |
-| **Detail** | Trim or seams | Follows a garment triangle whose three vertices are linked. |
-| **Ignore** | Hair or rigid accessories | Keeps its own animation and painted response. |
+| Role | When to use it |
+| --- | --- |
+| **Body** | Skin and limbs that can touch a garment. Include the legs beneath a skirt. |
+| **Garment** | A fitted layer that should follow the underlying body. |
+| **Skirt**, **Dress**, **Cape** | A loose piece with a skinned waistband, bodice or collar. |
+| **Detail** | Trim or seams that move with nearby fabric. |
+| **Ignore** | Hair, rigid accessories and unrelated parts. |
 
-4. Start with a **Search distance** of **20 mm** and choose **Auto bind**. The distance limits how far SoftLab looks in the rest pose. Increasing it can link more vertices, but nearby limbs can attract the wrong points. Check the counts before choosing **Apply binding**. **Cancel** keeps your existing setup.
-5. Play a clip and adjust **Follow strength**. At 100% each linked point uses the transferred motion once. At 0% or with **Follow Surface** off, it keeps its own response before collision correction. **Edit binding → Unbind** removes the links and preserves the paint.
-6. Scrub through fast movements and check close contact between limbs. Save with **Save setup** or **Save project**. For a character sent from Blender, wait for **Regions synced** and save the .blend.
+### Bind fitted clothing
 
-**If a part does not follow the body**, check that the body has an active painted region beneath it. Unmatched points keep their original motion. Check the model’s scale, roles and search distance before rebinding. The distance controls matching and does not create physical clearance.
+Use **Selection → Select by part** and **Solo** to paint the skin underneath a fitted layer. Turn Solo off to see the garment. At 100% **Follow strength**, each linked point takes the transferred motion once. At 0% or with **Follow Surface** off, the garment keeps its own response before correction. Collision correction and loose motion work without paint. **Edit binding → Unbind** removes the links and preserves painted regions.
 
 ## Check and correct clipping
 
-New bindings start with **Auto correct**. Keep **All physics** enabled. Press **C** for comparison, pause where the skin shows through the garment and inspect the simulated side on the right.
+Keep **All physics** on. Press **C** to compare the original and simulated poses. New bindings start with **Body collisions → Auto correct**.
 
-1. Choose **Clothing → Body collisions → Detect only**. Enable **Show contact points**. Yellow marks points closer than the requested clearance, red marks skin penetration and violet marks points that hit the push limit during correction. Markers draw through the mesh and stay out of the bake.
-2. Switch to **Auto correct** to move the linked fabric and its trim. The solver checks garment points against the moving body and also looks for skin projecting through the interior of linked fabric triangles.
-3. Hide the markers and orbit around the character. Scrub the clip and check fast movements. To compare with the garment’s own response, turn off both **Body collisions** and **Follow Surface**.
+1. Use **Detect only** to inspect local gaps without pushing fabric. Choose **Auto correct** to move the garment outward and carry linked details with it.
+2. Enable **Show visualization**. Switch between **Clearance · Before** and **Clearance · After** to compare sampled distances on the same frame. Red means inside the skin, yellow is too close, green meets the target and blue is farther away. **Selected fabric only** isolates a part when several are bound.
+3. Select a **Fabric part** and check its minimum gap and remaining vertices inside or below target. “Far” indicates points outside the local search. To change only that layer, enable **Custom clearance** and set **Part clearance**. Turn the switch off to inherit the shared setting.
+4. Choose **Contact points** to see hidden samples through the mesh. Violet marks a capped correction. Turn off the overlay and orbit around folds, edges and fast-moving limbs. Visualization stays out of bakes.
 
-| Control | Default | When to adjust it |
-| --- | --- | --- |
-| **Clearance** | 2 mm | Sets the target gap during animation. Reduce it if clothing floats or increase it slightly if skin still shows through. The range is 0–10 mm. |
-| **Max push** | 25 mm | Limits the correction per fabric vertex. Check scale, fit, normals and binding roles before increasing it. The range is 1–60 mm. |
-| **Search distance** | 20 mm | Determines which vertices match in the rest pose when binding. Rebind if the problem area has no links. |
+| Control | Default | Adjustment |
+| --- | ---: | --- |
+| **Surface clearance** | 2 mm | Target gap for all parts, adjustable from 0 to 30 mm in 0.5 mm steps. |
+| **Part clearance** | Shared | Override the target on one selected garment. |
+| **Max push** | 25 mm | Maximum outward correction per vertex, from 1 to 60 mm. Check fit, scale, normals and roles before increasing it. |
 
-**Read the counts before judging the fit.** The status reports contacts before correction. **Below clearance** includes the **Inside** samples. One vertex can contribute several samples. The same counts can appear in both modes even when the fabric has moved. Check the peak push and any warnings about skipped checks or limited points.
+The global counts describe incoming samples. **Below clearance** includes **Inside**. Several samples can refer to one vertex, including projections inside fitted triangles. Check the selected part’s remaining gap and the warnings for capped or skipped checks.
 
-**Save and bake.** The binding, Follow strength and collision settings apply across animations. Each clip keeps its overrides and blend keys. Auto correct works even with muted painted regions. Save a project or setup, or wait for **Regions synced** and save the linked Blender scene.
+## Tune loose clothing
 
-Single bakes, batches and combined GLBs include the correction. Compressed bakes use a tighter accuracy target within the selected shape budget, which can increase file size. Inspect the exported motion between frames. Try a higher sample rate or **High detail** for fast motion. After editing shared settings or renaming meshes, review the links and rebake affected clips.
+Choose a loose **Fabric part**. Enable **Show visualization → Pins and free fabric** and adjust **Pinned from top**. Blue follows the rig and green is free to swing. Each material primitive uses its own upright rest height with a gradual transition below the pin band.
+
+| Role | Default pin band | Keep attached |
+| --- | ---: | --- |
+| **Skirt** | 12% | Waistband |
+| **Dress** | 43% | Bodice |
+| **Cape** | 9% | Collar or shoulders |
+
+- Raise **Stiffness** to resist stretch and folding. Increase **Damping** to settle the swing sooner. **Inertia** changes how much the fabric lags behind the rig.
+- Adjust **Gravity** and **Travel** to control downward pull and maximum displacement from the skinned pose. **Side wind** applies a steady force along the scene X axis. Reverse it to try a different direction.
+- **Reset fabric motion** restores the selected role’s motion defaults and keeps its clearance. Turning body collisions off leaves loose motion enabled.
+
+**Save and bake.** The binding, fabric motion and collision settings apply across clips. Save a project or setup. For a rig sent from Blender, wait for **Regions synced** and save the .blend. Single bakes, batches and combined GLBs include fabric, trim and enabled correction. Check the export between samples. Try a higher frame rate or **High detail** for fast motion. Rebake affected clips after changing shared settings.
 
 > [!NOTE]
-> This alpha handles local contacts with the body under fitted fabric. Unlinked vertices, sharp folds, other limbs and movement between samples can still cause clipping. The solver skips unstable projections on collapsed or steeply angled triangles. Loose fabric dynamics and self-collision are outside this release.
+> Start with a low-resolution garment. The maximum is 50,000 loose vertices per character, subject to available memory. Dense body meshes also increase collision costs. This alpha handles one-way contact with the body. It does not sew panels, handle fabric friction, resolve self-collision or prevent separate garments from crossing. Fast motion, deep overlaps and open edges can still clip.
 
 ## Tune physics for one animation
 
@@ -68,12 +80,12 @@ Single bakes, batches and combined GLBs include the correction. Compressed bakes
 | Scope | Settings |
 | --- | --- |
 | Per animation with an override | Each region’s stiffness, damping, surface cohesion, gravity, max travel, preset link and on/off switch |
-| Shared by the character | Paint weights, clothing binding, Follow strength, collision settings, region list, region names, brush settings and the **All physics** switch |
+| Shared by the character | Paint weights, clothing binding, Follow strength, fabric motion, clearance and collision settings, region list, region names, brush settings and the **All physics** switch |
 | Per animation with blend keys | The curve drives linked regions while **Use keys** is enabled. Turn it off to edit the underlying values. |
 
 When working with a scene rig, choose **Motion → Actions** for independent overrides. **Timeline** combines the whole range into one clip. If an action has no unique link, send it separately. Wait for **Regions synced** and save your .blend. Linked actions keep their settings through renames. **Save project** and **Save setup** also retain overrides. Each character supports up to 256.
 
-Single bakes, batches and **One GLB · Godot** use each animation’s settings. Mute every region in an override to remove painted secondary motion for that clip. Body collisions remain active across clips when enabled. Look for **Override** on the affected bake rows.
+Single bakes, batches and **One GLB · Godot** use each animation’s settings. Mute every region in an override to remove painted secondary motion for that clip. Loose clothing and enabled body collisions remain active across clips. Look for **Override** on the affected bake rows.
 
 ## Navigate by frame
 
@@ -94,14 +106,14 @@ Single bakes, batches and **One GLB · Godot** use each animation’s settings. 
 The green line tracks the first simulation pass. A jump into a new part of a long clip can take a few seconds. Drag to another time to change the target or press **Esc** to stop at the latest computed pose. To prepare a whole clip, drag to the end and wait for **Cached**.
 
 - **Memory limit** defaults to **64 MiB** for saved physics states. Choose 16, 32, 64, 128 or 256 MiB. When the clip exceeds the limit, SoftLab saves checkpoints and simulates the gaps. More memory can smooth out reverse playback. **Clear** removes stored poses. **Off** allows seeking by replaying the simulation without saving checkpoints.
-- **Edits** to paint, region settings or blend keys refresh the motion. Pause or scrub after a live adjustment to see its effect from the start. Scrubbing removes temporary nudges and pulls.
+- **Edits** to paint, region settings, loose clothing or blend keys refresh the motion. Pause or scrub after a live adjustment to see its effect from the start. Scrubbing removes temporary nudges and pulls.
 - **Projects** remember the playhead. The cache and preview loop are temporary. Switching clips or reopening the project rebuilds the motion as needed.
 - **Baking** simulates the full selected clips using your bake settings. Preview loop boundaries never trim an export. Loop warm-up and compression can affect the final motion. Apply a bake to see the resulting shape keys on Blender’s timeline.
 
 ## Export several animations in one GLB for Godot
 
 1. Choose **Mica** to try the two sample animations. For your own rig, use **Send Selected Character** with **Motion → Actions**, or open a project or GLB containing several source clips.
-2. Enable a painted region or bind clothing with **Auto correct**. Choose **Bake GLB → One GLB · Godot**. Check the animations to bake. Start with **30 fps** and **Auto**. Choose the loop and quality settings for each clip.
+2. Enable a painted region, bind a loose garment or use **Auto correct** on fitted clothing. Choose **Bake GLB → One GLB · Godot**. Check the animations to bake. Start with **30 fps** and **Auto**. Choose the loop and quality settings for each clip.
 3. Expand **Estimate** to see the shape counts and expanded memory per mesh. Click **Export one GLB**. The browser downloads a file and the editor lists the baked clips, shape counts and largest estimated compression error. Use **Download again** if needed.
 4. Put the GLB in the Godot project and open its imported scene. In **AnimationPlayer**, play **Wave_Baked** and **Hop_Baked** on Mica. Switch to **Wave** or **Hop** to see the original motion. For a closed cycle, enable looping for the animation in Godot’s import settings and reimport.
 
@@ -122,7 +134,7 @@ SoftLab tries separate shape ranges first. If they exceed the budget, eligible c
 3. In Blender, choose **Open SoftLab Project** in the sidebar or **File → Import → SoftLab · Open Project (.softlab)**. Select the saved file. Playback starts paused at the saved pose.
 4. Press **Play** to continue from the saved time. Open **Bake GLB** to review the saved clip selection, sample rate, quality, loop options and combined export settings.
 
-The project contains the source GLB with its rig, textures and animations, plus the painted regions, clothing bindings, collision settings, brush and physics settings, animation overrides, preset links, blend keys, preview rate, view and batch history. **Save completed GLBs separately** before switching sessions. Use **Save setup** to share a smaller JSON file without the model. **Load setup** requires the same GLB.
+The project contains the source GLB with its rig, textures and animations, plus the painted regions, clothing bindings, fabric motion, clearance and collision settings, brush and physics settings, animation overrides, preset links, blend keys, preview rate, view and batch history. **Save completed GLBs separately** before switching sessions. Use **Save setup** to share a smaller JSON file without the model. **Load setup** requires the same GLB.
 
 A reopened project is independent of the scene that created it. Choose **Import as New Copy** to bring the bake into Blender. To apply physics to the original rig, use **Send Selected Character** on the rig in your saved .blend.
 
@@ -161,7 +173,7 @@ SoftLab checks all selected targets before writing shape keys. You can still cho
 
 ## Revise or export a batch
 
-Choose **Needs bake** to select new clips, changed clips and results SoftLab cannot verify. An override or blend curve edit affects one animation. A change to shared paint, binding or collision correction can affect several. If an older setup has duplicate clip names, choose the matching source number when prompted.
+Choose **Needs bake** to select new clips, changed clips and results SoftLab cannot verify. An override or blend curve edit affects one animation. A change to shared paint, binding, fabric motion or collision correction can affect several. If an older setup has duplicate clip names, choose the matching source number when prompted.
 
 Choose **GLB file** for numbered exports. Each GLB keeps the original rig and clips and adds one animation ending in `_Baked`. Use **Save GLB** or **Download ZIP** for sets up to 128 MiB. If a larger queue pauses, verify the downloads before choosing **Saved · Continue**. Save files before changing characters or closing the page. **Save setup** keeps editable settings and batch history separately.
 

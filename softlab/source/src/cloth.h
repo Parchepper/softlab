@@ -1,0 +1,234 @@
+#pragma once
+// Loose parts share the welded connectivity of the rig. A free point owns
+// three cache vectors. The exact skinned position at a checkpoint supplies
+// the previous attachment, so no timeline-dependent information is hidden.
+namespace cloth {
+struct Style {
+    float pin, bend, damping, gravity, inertia, travel, wind;
+};
+struct Point {
+    V rest, last, d, velocity, lift, next;
+    float free;
+};
+int size, capacity;
+Point *points;
+Style *styles;
+unsigned char *tags;
+inline surface::Link &row(int k) { return surfaceLinks[panelLinks+k]; }
+inline Style &style(int k) { return styles[int(row(k).c)]; }
+inline int root(int k) { return k+rep[row(k).target]-row(k).target; }
+inline float freedom(float h,float pin) {
+    const float u=unit((h-pin)/max(.035f,(1-pin)*.38f));
+    return u*u*(3-2*u);
+}
+void layout() {
+    capacity=size=0;
+    tags=nullptr;
+    // Include a compact tree of body faces for proximity queries. Leaves
+    // contain at least four faces (except a single leaf).
+    const int nodes=nf/2+2;
+    const size_t cost=nv+sizeof(Style)*np+nf*sizeof(int)+nodes*sizeof(surface::Node)+100;
+    const size_t ceiling=510u*1024*1024;
+    if(!gaps || top+cost>=ceiling) return;
+    capacity=min(50000,min(nv,int((ceiling-top-cost)/sizeof(Point))));
+    if(!capacity) return;
+    points=reserve<Point>(45,capacity);
+    tags=reserve<unsigned char>(46,nv);
+    styles=reserve<Style>(47,np);
+    surface::order=reserve<int>(48,nf);
+    surface::nodes=reserve<surface::Node>(49,nodes);
+}
+void reset() {
+    for(int k=0;k<size;++k) {
+        auto &p=points[k];
+        p.last=pose[row(k).target];
+        p.velocity=p.d=p.lift={};
+    }
+}
+void tune() {
+    for (int k=0;k<size;++k) {
+        auto &p=points[k];
+        p.free=freedom(row(k).b,style(k).pin);
+        if(!p.free) p.d=p.velocity=p.lift={};
+        else p.d=limit(p.d,p.free*style(k).travel);
+    }
+}
+void install(int n) {
+    size=n;
+    if(!size) return;
+    // world contains the rest pose only during binding. Tree connectivity
+    // stays fixed while its boxes follow the actual animated skin.
+    surface::points=world;
+    surface::indices=indexBuffer;
+    surface::faces=nf;
+    surface::roles=tags;
+    surface::used=0;
+    surface::prepare(1);
+    for (int k=0;k<size;++k) points[k].rest=world[row(k).target];
+    reset();
+}
+// Bottom-up refit. The current body includes secondary motion and morphs.
+void refit() {
+    for(int id=surface::used-1;id>=0;--id) {
+        auto &node=surface::nodes[id];
+        V lo={1.e30f,1.e30f,1.e30f},hi=lo*(-1);
+        const auto include=[&](V p) {
+            lo={min(lo.x,p.x),min(lo.y,p.y),min(lo.z,p.z)};
+            hi={max(hi.x,p.x),max(hi.y,p.y),max(hi.z,p.z)};
+        };
+        if(!node.size) {
+            for(int j=node.first;j<node.first+2;++j) {
+                include(surface::nodes[j].lo);
+                include(surface::nodes[j].hi);
+            }
+        } else {
+            for(int j=node.first;j<node.first+node.size;++j) {
+                int face=surface::order[j];
+                for(int t=0;t<3;++t) include(surface::vertex(face,t));
+            }
+        }
+        node.lo=lo;node.hi=hi;
+    }
+}
+// Unlike fitted links, a loose point can come into contact with a different
+// body part at each tick. Bound the search to a shell around the skin.
+inline float distance(V pos,V &out) {
+    const float radius=contactCap+mm*45;
+    float d2=radius*radius;
+    surface::Link best={0,-1,0,0};
+    if(!surface::used || surface::boxDistance(surface::nodes[0],pos)>d2) return 1.e20f;
+    surface::nearest(0,pos,best,d2);
+    if(best.face<0) return 1.e20f;
+    const int *tri=indexBuffer+3*best.face;
+    const V a=world[tri[0]],ab=world[tri[1]]-a,ac=world[tri[2]]-a;
+    const V n=cross(ab,ac);
+    if(!(dot(n,n)>1.e-24f)) return 1.e20f;
+    const V face=n*((tags[tri[0]]==65?-1.f:1.f)/norm(n));
+    const V delta=(pos-a)-ab*best.b-ac*best.c;
+    const float length=norm(delta),sign=dot(face,delta)<0 ? -1.f : 1.f;
+    out=length>1.e-7f ? delta*(sign/length) : face;
+    // Near the edge of an open panel, a tangential separation should
+    // not turn into a large push along the plane.
+    if(dot(out,face)<.08f) { out=face; return length; }
+    return sign*length;
+}
+void collide(bool display) {
+    if (!size) return;
+    if (contactMode) refit();
+    for (int k=0;k<size;++k) {
+        const int i=row(k).target;
+        auto &p=points[root(k)];
+        const V pos=pose[i]+weighted[rep[i]]+p.d;
+        V lift={};
+        if (contactMode) {
+            V n={};
+            const float gap=distance(pos,n);
+            const float amount=max(0.f,goalGap(i)-gap);
+            if (contactMode==2) lift=n*min(contactCap,amount);
+            if(display) {
+                gaps[i].before=gap;
+                gaps[i].after=amount>0 && contactMode==2 ? distance(pos+lift,n) : gap;
+                contactFlags[i]=0;
+                if (deficit(gap,goalGap(i))>0) {
+                    markContact(i,gap);
+                    if(contactMode==2) {
+                        ++hits.moved;
+                        hits.peak=max(hits.peak,min(contactCap,amount));
+                        if(amount>contactCap+mm*.0002f) {++hits.capped;contactFlags[i]=3;}
+                    }
+                }
+            }
+        }
+        // Display never mutates the state captured in playback checkpoints.
+        if(display) world[i]=pos+lift;
+        else if (root(k)==k) p.lift=lift;
+    }
+}
+void step(int steps) {
+    if(!size) return;
+    const float time=steps*dt;
+    for(int k=0;k<size;++k) {
+        if (root(k)!=k) continue;
+        const int i=row(k).target;
+        Point &p=points[k];
+        const Style &s=style(k);
+        const V anchor=pose[i];
+        const V travel=(anchor-p.last)*(s.inertia*p.free);
+        // Carry collision displacement into the next solve without adding
+        // a spurious launch impulse. The cloth can slip across the body.
+        const V d=p.d+p.lift*p.free-travel;
+        V force=d*(-(7.f+55.f*s.bend+95.f*(1-p.free)));
+        force.y-=mm*9810*s.gravity*p.free;
+        force.x+=mm*14000*s.wind*p.free;
+        p.next=anchor+limit(d+(p.velocity+force*time)*(time/(1+time*(1.1f+s.damping*16))),
+                            s.travel*p.free);
+    }
+    // Bilateral distance constraints on every unique structural and diagonal
+    // edge. A weak shape constraint resists folding at triangulation hinges.
+    for(int pass=0;pass<4;++pass) {
+        for(int ii=0;ii<size;++ii) {
+            const int k=pass%2 ? size-1-ii : ii;
+            if(root(k)!=k) continue;
+            const int i=row(k).target;
+            auto &p=points[k];
+            const Style &s=style(k);
+            V bend={};
+            int degree=0;
+            for(int h=start[i];h<start[i+1];++h) {
+                const int j=link[h],other=k+(j-i);
+                if(other<0 || other>=size || row(other).target!=j) continue;
+                auto &q=points[other];
+                bend+=q.next-pose[j];++degree;
+                if(j<i || p.free+q.free<1.e-7f) continue;
+                const V diff=q.next-p.next;
+                const float len=norm(diff);
+                if(len<1.e-8f) continue;
+                const float rest=norm(q.rest-p.rest);
+                const V correction=diff*((.3f+.66f*s.bend)*(len-rest)/(len*(p.free+q.free)));
+                p.next+=correction*p.free;
+                q.next-=correction*q.free;
+            }
+            if(degree && p.free>0)
+                p.next+=(bend*(1.f/degree)-(p.next-pose[i]))*(.08f*s.bend*p.free);
+        }
+        for(int k=0;k<size;++k) if(root(k)==k) {
+            auto &p=points[k];
+            V goal=pose[row(k).target];
+            p.next=goal+limit(p.next-goal,p.free*style(k).travel);
+        }
+    }
+    for(int k=0;k<size;++k) if(root(k)==k) {
+        auto &p=points[k];
+        const auto &s=style(k);
+        const V anchor=pose[row(k).target],d=p.next-anchor;
+        const V prior=p.d+p.lift*p.free-(anchor-p.last)*(s.inertia*p.free);
+        p.velocity=limit((d-prior)*(1/time),mm*5000*p.free);
+        p.d=d;
+        p.last=anchor;
+    }
+    if(contactMode==2) {
+        for(int i=0;i<nv;++i) if(tags[i]&1) world[i]=pose[i]+weighted[rep[i]];
+        collide(false);
+    } else for(int k=0;k<size;++k) points[k].lift={};
+}
+}
+extern "C" {
+EMSCRIPTEN_KEEPALIVE int ch_cloth_capacity() { return cloth::capacity; }
+EMSCRIPTEN_KEEPALIVE void ch_cloth_install(int n) {
+    if(n<0 || n>cloth::capacity || panelLinks+n>totalLinks) return;
+    cloth::install(n);
+}
+EMSCRIPTEN_KEEPALIVE void ch_style(int part,float pin,float bend,float damp,float gravity,
+                                  float inertia,float travel,float wind) {
+    if (part>=0 && part<np && cloth::capacity)
+        cloth::styles[part]={unit(pin),unit(bend),unit(damp),clamp(gravity,0,2),unit(inertia),mm*travel,wind};
+}
+EMSCRIPTEN_KEEPALIVE void ch_clearance(int start,int end,float gap) {
+    if (gaps && start>=0 && end<=nv) for(int i=start;i<end;++i)
+        gaps[i].target=gap<0 ? -1 : gap*mm;
+}
+EMSCRIPTEN_KEEPALIVE void ch_cloth_tune(float unit) {
+    if(unit>0) mm=unit;
+    cloth::tune();
+}
+}

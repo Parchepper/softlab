@@ -1,8 +1,9 @@
 import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport } from './surface.js';
+import { fabricUI } from './fabric-ui.js';
 
 const $ = id => document.getElementById(id);
 const count = n => n.toLocaleString('en-US');
-const labels = { ignore: 'Ignore', body: 'Body', garment: 'Garment', detail: 'Detail' };
+const labels = { ignore: 'Ignore', body: 'Body', garment: 'Garment', skirt:'Skirt', dress:'Dress', cape:'Cape', detail: 'Detail' };
 
 export function bindClothing(editor) {
   const dialog = $('surfaceDialog'), list = $('surfaceList'), search = $('surfaceSearch');
@@ -11,17 +12,14 @@ export function bindClothing(editor) {
   const slider = $('surfaceStrength'), toggle = $('surfaceEnabled');
   const mode=$('contactMode'), margin=$('contactGap'), cap=$('contactLimit');
   const status=$('contactStatus'), note=$('contactNote');
-  const map=$('contactMap');
-  map.onchange=()=>{
-    $('contactLegend').hidden=!map.checked;
-    editor.view.dirty=true;
-  };
+  const fabric=fabricUI(editor,refresh);
   let lastPaint=-Infinity;
   function reportContacts(now=Infinity) {
     const c=editor.regions?.surface?.contact;
     if (!c || c.mode==='off' || !editor.rig) return;
     if (editor.playing && now-lastPaint<100) return;
     lastPaint=Number.isFinite(now) ? now : -Infinity;
+    fabric.report(c);
     if (!$('enableRig').checked) {
       status.textContent='Turn on All physics to check clothing.';
       note.textContent='';
@@ -53,8 +51,7 @@ export function bindClothing(editor) {
       (skipped ? ' · ' + count(skipped) + ' unmatched' : '') + ' · All clips';
     const c=opts.contact || {...defaultContact,mode:'off'};
     mode.value=c.mode;
-    $('contactMapRow').hidden=!editor.rig.e.ch_ptr(43);
-    $('contactLegend').hidden=!map.checked || $('contactMapRow').hidden;
+    fabric.render(stats,c);
     $('contactPanel').hidden=c.mode==='off';
     $('contactLimitRow').hidden=c.mode!=='correct';
     for (const [field,value] of [[margin,c.clearance],[cap,c.limit]]) {
@@ -91,7 +88,7 @@ export function bindClothing(editor) {
   function reportCounts(stats) {
     for (const row of rows) {
       const i=row.index, role=roles[i], v=rig.parts[i].v;
-      const assigned=stats && (role==='garment' || role==='detail');
+      const assigned=stats && role!=='ignore' && role!=='body';
       row.stats.textContent = assigned ? count(stats.matched[i])+' / '+count(v)+' linked' : count(v)+' vertices';
       row.classList.toggle('missed', assigned && stats.matched[i]<v);
     }
@@ -100,14 +97,14 @@ export function bindClothing(editor) {
     proposal=null;
     button.hidden=false;
     apply.hidden=true;
-    const totals=['body','garment','detail'].map(k=>roles.filter(x=>x===k).length);
-    $('surfaceSelection').textContent=totals.map((n,i)=>['Body','Garment','Detail'][i]+' '+n).join('  ·  ');
+    const totals=['body','fabric','detail'].map(k=>roles.filter(x=>k==='fabric' ? !['body','detail','ignore'].includes(x) : x===k).length);
+    $('surfaceSelection').textContent=totals.map((n,i)=>['Body','Fabric','Detail'][i]+' '+n).join('  ·  ');
     const valid=gap.valueAsNumber>=1 && gap.valueAsNumber<=250 && Number.isInteger(gap.valueAsNumber);
     button.disabled=!valid || !totals[0] || !totals[1];
     report.className='';
     report.textContent=!valid ? 'Choose a whole number from 1 to 250 mm.' :
-      rig.parts.length<2 ? 'This model has one mesh part. Export the body and fitted fabric as separate meshes or material primitives.' :
-      button.disabled ? 'Assign at least one Body and one Garment. Each mesh part has one role.' :
+      rig.parts.length<2 ? 'This model has one mesh part. Export the body and fabric as separate meshes or material primitives.' :
+      button.disabled ? 'Assign Body and a separate fitted or loose fabric part.' :
       'Auto bind checks the rest pose across the whole character. Your current setup stays unchanged until you apply.';
     reportCounts(null);
   }
@@ -116,7 +113,7 @@ export function bindClothing(editor) {
     list.replaceChildren();
     search.value='';
     only.checked=false;
-    const order={body:0, garment:1, detail:2, ignore:3};
+    const order={body:0, garment:1, skirt:1, dress:1, cape:1, detail:2, ignore:3};
     rows=rig.parts.map((p,i)=>{
       const row=document.createElement('label'), title=document.createElement('span');
       const name=document.createElement('strong'), stats=document.createElement('small');
@@ -150,6 +147,7 @@ export function bindClothing(editor) {
     report.className=missing ? 'warn' : 'success';
     report.textContent=(current ? 'Current binding · ' : '') + count(stats.panels)+' fabric + '+
       count(stats.total-stats.panels)+' detail vertices linked. '+
+      (stats.loose ? count(stats.loose)+' loose. Adjust the top pins after binding. ' : '')+
       (missing ? count(missing)+' unmatched. These keep their own motion. ' : '')+
       (current ? 'Change roles or distance to rebind.' : 'Apply to all clips. Paint is preserved.');
     reportCounts(stats);
@@ -181,7 +179,8 @@ export function bindClothing(editor) {
     if (running || !rig || editor.rig!==rig) return;
     const prior=editor.regions.surface;
     const opts=settingsFor(rig,roles,gap.valueAsNumber,prior?.strength ?? 100,prior?.enabled ?? true,
-      prior ? prior.contact : defaultContact);
+      prior ? prior.contact : defaultContact,roles.map((role,i)=>
+        editor.regions.surfaceStats?.roles[i]===role ? editor.regions.surfaceStats.styles[i] : undefined));
     running=true;
     dialog.setAttribute('aria-busy','true');
     report.className='';
@@ -210,11 +209,13 @@ export function bindClothing(editor) {
   function commit(next) {
     if (running || !rig || editor.rig!==rig) return;
     editor.regions.setSurface(next);
+    editor.refreshCount();
     refresh();
     const driving=next && rig.parts.some((p,i)=>next.stats.roles[i]==='body' &&
       rig.strength.subarray(p.begin,p.begin+p.v).some(x=>x>.001));
     dialog.close();
     editor.notify(!next ? 'Clothing unbound. All paint retained.' :
+      next.stats.loose ? 'Bound loose fabric. Check Pins and free fabric in Clothing.' :
       !driving && next.settings.contact?.mode!=='correct' ? 'Bound. Paint a Body mesh or enable its region to see motion.' :
       'Follow Surface linked '+count(next.stats.total)+' vertices across all clips.');
   }

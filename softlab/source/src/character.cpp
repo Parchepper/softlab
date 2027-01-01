@@ -48,7 +48,8 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[44], top;
+uintptr_t buffers[51], top;
+U *heat;
 unsigned char *contactFlags;
 surface::Link *surfaceLinks;
 int panelLinks, totalLinks;
@@ -90,6 +91,7 @@ inline V mixDelta(int i) {
     return followMix==1 ? raw : raw*followMix+weighted[rep[i]]*(1-followMix);
 }
 #include "contact.h"
+#include "cloth.h"
 void output() {
     // Contiguous copy for the unchanged skin, sparse corrections for the mask.
     if (affected < nv / 2) {
@@ -102,14 +104,29 @@ void output() {
         for (int i = 0; i < nv; ++i)
             world[i] = pose[i] + weighted[rep[i]];
     }
-    if (contactMode) contacts();
-    else if (followMix>0) for(int k=0;k<totalLinks;k++){
+    if (contactMode && panelLinks) contacts();
+    else if (followMix>0) for(int k=0;k<panelLinks;k++){
         const int i=surfaceLinks[k].target;
         normal[i]=followDelta(k);
         world[i]=pose[i]+mixDelta(i);
     }
+    if (!panelLinks) hits={};
+    cloth::collide(true);
+    for (int k=panelLinks+cloth::size;k<totalLinks;++k) {
+        const auto &l=surfaceLinks[k];
+        const int i=l.target;
+        const int *tri=indexBuffer+3*l.face;
+        if (cloth::size && cloth::tags[tri[0]]==4) {
+            const auto d=[](int v){return world[v]-pose[v];};
+            world[i]=pose[i]+d(tri[0])*(1-l.b-l.c)+d(tri[1])*l.b+d(tri[2])*l.c;
+        } else if (contactMode==2 || followMix>0) {
+            normal[i]=followDelta(k);
+            world[i]=pose[i]+(contactMode==2 ? finalDelta(i) : mixDelta(i));
+        }
+    }
 }
 void clear() {
+    cloth::reset();
     dragging = false;
     for (int i = 0; i < nv; ++i) {
         lastPose[i] = world[i] = pose[i];
@@ -196,7 +213,11 @@ void renderFace(int id, const Part &m, int mode) {
             float spec = square(square(square(square(unit(dot(n, specDir))))));
             V shade = base * light + V{28, 42, 58} * rim + V{24, 23, 23} * spec;
             float w = unit(mask[a] * fa + mask[b] * fb + mask[c] * fc);
-            if (mode != 1) {
+            if (mode==4 && heat) {
+                const float alpha=((heat[a]>>24)*fa+(heat[b]>>24)*fb+(heat[c]>>24)*fc)/255.f;
+                const V ramp=rgb(heat[a])*fa+rgb(heat[b])*fb+rgb(heat[c])*fc;
+                shade=shade*(1-alpha)+ramp*(.56f+.44f*light);
+            } else if (mode != 1) {
                 float gray = dot(shade, {.21f, .66f, .13f});
                 V dull = shade * .42f + V{.72f, .79f, .92f} * (.36f * gray) + V{10, 16, 29};
                 if (regional) {
@@ -293,6 +314,13 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     contactFlags=nullptr;
     if (surfaceLinks && top+16+n<=510u*1024*1024)
         contactFlags=reserve<unsigned char>(43,n);
+    gaps=nullptr; heat=nullptr;
+    for(int k=44;k<51;++k) buffers[k]=0;
+    if (contactFlags && top+32+(sizeof(Gap)+sizeof(U))*n<=510u*1024*1024) {
+        gaps=reserve<Gap>(44,n);
+        heat=reserve<U>(50,n);
+    }
+    cloth::layout();
     mirrorBegin = mirrorEnd = mirrorHits = 0;
     activeColor = 0xb5f93d;
     regional = false;
@@ -300,18 +328,46 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     return int(top);
 }
 EMSCRIPTEN_KEEPALIVE int ch_ptr(int slot) {
-    return slot >= 0 && (slot <= 33 || slot == 37 || (slot>=40 && slot<=43)) ? int(buffers[slot]) : 0;
+    return slot >= 0 && (slot <= 33 || slot == 37 || (slot>=40 && slot<=44) || slot==46 || slot==50) ? int(buffers[slot]) : 0;
 }
-EMSCRIPTEN_KEEPALIVE void ch_surface(int panels,int total,float amount) {
+// A separate, display-only RGBA buffer is shared by the software renderer
+// and WebGL. The user's mask and region colors never need to be restored.
+EMSCRIPTEN_KEEPALIVE void ch_heatmap(int kind,int first,int end) {
+    if (!heat) return;
+    std::fill_n(heat,nv,0u);
+    const auto ramp=[](V a,V b,float t){return a+(b-a)*unit(t);};
+    for (int k=0;k<panelLinks+cloth::size;++k) {
+        const int i=surfaceLinks[k].target;
+        if (i<first || i>=end) continue;
+        if (kind==3) {
+            if(k>=panelLinks) heat[i]=pack(ramp({71,132,255},{63,239,173},cloth::points[k-panelLinks].free));
+            continue;
+        }
+        if (!contactMode) continue;
+        const float d=kind==2 ? gaps[i].after : gaps[i].before;
+        const float goal=goalGap(i);
+        if (d>1.e15f) {
+            if(k>=panelLinks) heat[i]=pack({39,147,203});
+            continue;
+        }
+        V tint;
+        if (d < -.001f*mm) tint=ramp({255,89,63},{188,12,76},-d/(mm*10));
+        else if (d < goal-.001f*mm) tint=ramp({255,131,32},{255,220,83},d/max(mm*.001f,goal));
+        else tint=ramp({68,228,157},{39,147,203},(d-goal)/(mm*15));
+        heat[i]=pack(tint);
+    }
+}
+EMSCRIPTEN_KEEPALIVE void ch_surface(int panels,int total,float amount,float scale) {
     if (!surfaceLinks || panels<0 || total<panels || total>nv) total=panels=0;
     panelLinks=panels; totalLinks=total;
     followMix=total && std::isfinite(amount) ? unit(amount) : 0;
+    mm=scale;
     contactMode=reverseCount=0;
     hits={};
 }
 EMSCRIPTEN_KEEPALIVE void ch_contacts(int mode,int reverse,float scale,float clearance,float cap) {
-    if (!panelLinks || reverse<0 || reverse>nv-totalLinks || mode<1 || mode>2 ||
-        !(scale>0 && std::isfinite(scale) && clearance>=0 && clearance<=10 && cap>=1 && cap<=60)) return;
+    if (!totalLinks || reverse<0 || reverse>nv-totalLinks || mode<1 || mode>2 ||
+        !(scale>0 && std::isfinite(scale) && clearance>=0 && clearance<=30 && cap>=1 && cap<=60)) return;
     contactMode=mode;
     reverseCount=reverse;
     mm=scale;
@@ -350,6 +406,10 @@ EMSCRIPTEN_KEEPALIVE void ch_skin() {
 // While recording, only the moving attachments feed the integrator.
 // Seam duplicates use the same representative as the full solver.
 EMSCRIPTEN_KEEPALIVE void ch_bake_skin() {
+    if(cloth::size) {
+        for (int i=0;i<nv;++i)
+            if (cloth::tags[i]==4 || (contactMode==2 && (cloth::tags[i]&1))) skinPoint(i);
+    }
     for (int k = 0; k < count; ++k)
         skinPoint(list[k]);
 }
@@ -418,16 +478,27 @@ EMSCRIPTEN_KEEPALIVE int ch_setup() {
     clear();
     return 1;
 }
-EMSCRIPTEN_KEEPALIVE void ch_reset() { clear(); if(contactMode) output(); }
-EMSCRIPTEN_KEEPALIVE int ch_cache_count() { return regional ? count : 0; }
+EMSCRIPTEN_KEEPALIVE void ch_reset() { clear(); if(contactMode || cloth::size) output(); }
+EMSCRIPTEN_KEEPALIVE int ch_cache_count() { return regional ? count+cloth::size : 0; }
 EMSCRIPTEN_KEEPALIVE int ch_cache_buffer() { return int(playbackPage); }
 EMSCRIPTEN_KEEPALIVE int ch_cache_capacity() { return pageSize; }
 EMSCRIPTEN_KEEPALIVE int ch_cache_page(int first, int restore) {
-    if (!regional || first < 0 || first >= count) return 0;
-    const int n = min(pageSize, count - first);
+    if (!regional || first < 0 || first >= count+cloth::size) return 0;
+    const int n = min(pageSize, count+cloth::size - first);
+    const int body = max(0,min(n,count-first));
+    for(int k=body;k<n;++k) {
+        const int j=first+k-count;
+        auto &p=cloth::points[j];
+        if(restore) {
+            p.last=pose[cloth::row(j).target];
+            p.d=playbackPage[k].displacement;
+            p.velocity=playbackPage[k].speed;
+            p.lift=playbackPage[k].jointSpeed;
+        } else playbackPage[k]={p.d,p.velocity,p.lift};
+    }
     if (restore) {
         dragging = false;
-        for (int k = 0; k < n; ++k) {
+        for (int k = 0; k < body; ++k) {
             const int i = list[first + k];
             const auto &p = playbackPage[k];
             lastPose[i] = pose[i];
@@ -437,7 +508,7 @@ EMSCRIPTEN_KEEPALIVE int ch_cache_page(int first, int restore) {
             weighted[i] = offset[i] * strength[i];
         }
     } else {
-        for (int k = 0; k < n; ++k) {
+        for (int k = 0; k < body; ++k) {
             const int i = list[first + k];
             playbackPage[k] = {offset[i], velocity[i], targetVel[i]};
         }
@@ -687,6 +758,7 @@ static void integrate(int steps, float stiffness, float damping, float gravity, 
         // Only the neighbor field needs a second buffer.
         std::swap(weighted, predicted);
     }
+    cloth::step(steps);
     if (draw)
         output();
 }
@@ -711,12 +783,12 @@ EMSCRIPTEN_KEEPALIVE int ch_local_offsets() {
     // Intermediate integration ticks skin only painted representatives.
     // At recorded samples the full contact geometry must match the preview.
     const bool corrected=contactMode==2;
-    if (corrected) { ch_skin(); output(); }
-    const int rows=followMix>0 || corrected ? totalLinks : 0;
+    if (corrected || cloth::size) { ch_skin(); output(); }
+    const int rows=followMix>0 || corrected || cloth::size ? totalLinks : 0;
     for (int k = 0; k < affected+rows; ++k) {
         const int i = k<affected ? painted[k] : surfaceLinks[k-affected].target;
-        if (k>=affected && !corrected) normal[i]=followDelta(k-affected);
-        const V d = k<affected ? weighted[rep[i]] : (corrected ? finalDelta(i) : mixDelta(i));
+        if (k>=affected && !corrected && !cloth::size) normal[i]=followDelta(k-affected);
+        const V d = k<affected ? weighted[rep[i]] : cloth::size ? world[i]-pose[i] : (corrected ? finalDelta(i) : mixDelta(i));
         if (k>=affected && !d.x && !d.y && !d.z) {
             projected[i]={};
             continue;

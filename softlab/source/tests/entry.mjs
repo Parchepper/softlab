@@ -27,6 +27,7 @@ for (const id of [
   'clipOverride', 'copySource', 'copyOverride', 'resetOverride', 'clipScope', 'clipSettings',
   'surfaceDialog', 'openSurface', 'surfaceList', 'surfaceEnabled', 'surfaceStrength', 'bindSurface', 'applySurface',
   'contactMode', 'contactPanel', 'contactGap', 'contactLimit', 'contactStatus', 'contactNote', 'contactMap', 'contactLegend',
+  'contactDisplay', 'fabricPart', 'fabricOnly', 'partOverride', 'partGap', 'gapReadout', 'loosePanel', 'clothReset', 'clothSliders',
   'compareView', 'holdOriginal', 'splitHandle', 'originalBadge', 'physicsBadge',
   'bakeChecks', 'bakeTarget', 'bakeTotals', 'bakeMeshes', 'copyReport', 'supportText',
   'batchTab', 'batchStart', 'batchList', 'batchResume', 'batchZip', 'batchRetry',
@@ -58,7 +59,7 @@ for (const id of [
   'refreshGlb', 'animationFile',
 ])
   assert.ok(ids.includes(id), id);
-for (const file of ['editor', 'surface-ui', 'playback', 'override-ui', 'project-ui', 'recovery', 'compare', 'diagnostics', 'blend-timeline', 'blender', 'layout', 'sync', 'bake-dialog', 'batch-dialog', 'rig-view', 'preset-ui', 'bone-paint-ui']) {
+for (const file of ['editor', 'surface-ui', 'fabric-ui', 'playback', 'override-ui', 'project-ui', 'recovery', 'compare', 'diagnostics', 'blend-timeline', 'blender', 'layout', 'sync', 'bake-dialog', 'batch-dialog', 'rig-view', 'preset-ui', 'bone-paint-ui']) {
   const src = load('web/' + file + '.js');
   for (const m of src.matchAll(/(?:\$|click)\('([^']+)'/g))
     assert.ok(ids.includes(m[1]), file + ' needs ' + m[1]);

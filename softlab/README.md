@@ -1,4 +1,4 @@
-# SoftLab 2.0.0 Alpha 2 for Blender
+# SoftLab 2.0.0 Alpha 3 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -8,26 +8,43 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
-## Fitted clothing and body collisions in 2.0.0 Alpha 2
+## Clothing in 2.0.0 Alpha 3
 
-1. Start with a copy of your character. Keep the body under the fabric and export clothing as separate meshes or material primitives. Use **Selection → Solo** to paint the body, then turn Solo off.
-2. Choose **Clothing → Bind clothing**. Check the suggested roles. **Body** drives the motion, **Garment** follows the body and **Detail** follows matched garment faces. Use **Ignore** for hair, accessories and unrelated parts. The filter and **Assigned only** help with long lists.
-3. Choose **Auto bind**. SoftLab searches the rest pose for nearby triangles within **Search distance** (default 20 mm). Review the linked counts and choose **Apply binding**. Points outside the search keep their own motion. A larger distance can attach fabric to the wrong limb.
-4. Play a clip or scrub the timeline. **Follow strength** blends the garment’s existing response with body motion. At 100% the linked points use the transferred motion once, even where you already painted the garment. At 0% or with **Follow Surface** off, they keep their own response. Collision correction is independent. **Edit binding → Unbind** removes links and keeps the paint.
+### Bind the fabric
 
-The binding and strength apply to all clips. Motion reflects each clip’s active regions, overrides and blend keys. Single, batch and combined bakes include linked clothing automatically. Save the project or setup to keep the binding. When using **Send Selected Character**, wait for **Regions synced** and save the .blend. Reopening rebuilds links from the saved roles and distance.
+1. Keep the skin under the garment and its normals pointing out. Use separate skinned meshes or material primitives for the body, fabric and trim. Model the character upright at the intended scale. SoftLab reads glTF distances in metres.
+2. Choose **Clothing → Bind clothing**. Check the suggested roles. Mark the underlying skin and limbs as **Body**. Use **Garment** for a fitted layer or **Skirt**, **Dress** or **Cape** for a moving panel. Mark nearby edging as **Detail** and unrelated parts as **Ignore**.
+3. Choose **Auto bind**, review the counts and click **Apply binding**. **Search distance** (default 20 mm) controls rest-pose matching for fitted fabric and details. Loose hems can extend farther. Unmatched points retain their original motion. If a detail attaches to the wrong layer, reduce the distance and bind again.
+4. Play a clip or scrub the timeline. Press **C** for a comparison. **Follow Surface** transfers painted body motion to fitted fabric. With strength at 100%, a linked vertex uses that motion once, even if you also painted the garment. Use **Selection → Solo** to reach the skin, then turn Solo off. **Edit binding → Unbind** removes clothing links and keeps your paint.
 
-### Check and correct clipping
+### Set the clearance and inspect collisions
 
-New bindings start with **Clothing → Body collisions → Auto correct**. Bindings saved with Alpha 1 open with collisions **Off** so existing work keeps its original appearance.
+- **Surface clearance** sets a target gap for all parts, from 0 to 30 mm in half-millimetre steps. The default is 2 mm. For a thicker layer, select it under **Fabric part**, enable **Custom clearance** and set **Part clearance**. Clear the switch to use the shared value again.
+- **Detect only** reports local contacts without pushing the fabric. **Auto correct** moves fabric outward and takes attached trim with it. **Max push** limits the correction per vertex, initially to 25 mm. Check scale, fit, body normals and roles before raising the limit. **Off** disables body contact checks. New bindings use Auto correct. Alpha 1 bindings keep collisions off and Alpha 2 retains its saved choices.
+- Turn on **Show visualization** and choose **Clearance · Before** or **Clearance · After**. Both show the current pose with the sampled gap before or after this step’s correction. Red is inside the skin, yellow is short of the target, green meets the target and blue is farther away. The selected part reports minimum gap, vertices inside and vertices below target. “Far” indicates a point outside the local search.
+- **Contact points** also shows hidden samples through the mesh. Yellow is close, red is inside and violet has hit the push limit. These counts are taken before correction and can include multiple samples per vertex, including points inside fitted triangles. Use **Selected fabric only** to isolate a part. Colors and markers stay out of the bake.
 
-- **Detect only** counts contact samples before correction without moving the garment. **Inside** tracks negative gaps. **Below clearance** includes penetrations and points too close to the skin. One vertex can contribute more than one sample.
-- **Auto correct** pushes linked fabric out from the animated body and carries attached details with it. Default **Clearance** is 2 mm. **Max push** limits outward correction to 25 mm by default. These settings apply to all clips, even with no paint or a muted region. Turn off both collision correction and Follow Surface to restore the garment’s original response.
-- **Show contact points** draws through the character on the simulated side. Yellow indicates a gap below clearance, red indicates penetration and violet indicates a correction limited by Max push. The overlay never enters a bake. Inspect the garment from several angles with markers off as well.
-- Check the readout while scrubbing. If a point hits the limit, review mesh scale, normals, roles and fit before raising the cap. Unstable or collapsed triangles can cause checks to be skipped. **Search distance** controls which points bind in the rest pose. **Clearance** controls the gap to aim for during animation.
-- **Auto correct** is included in single, batch and combined GLB exports. Corrected bakes aim for tighter compression within the shape budget. Use a higher sample rate or **High detail** for fast motion. Inspect the exported animation, especially between samples.
+### Animate skirts, dresses and capes
 
-This is a local, one-way correction for fitted clothing with underlying skin and outward-facing body triangles. It cannot guarantee separation everywhere. Unbound points, contacts with other limbs, edge crossings and fast motion between samples can still clip. Loose cloth dynamics, friction and self-collision are outside this alpha.
+| Role | Pinned from top | Intended attachment |
+| --- | ---: | --- |
+| Skirt | 12% | Waistband |
+| Dress | 43% | Bodice |
+| Cape | 9% | Collar or shoulders |
+
+Choose a **Fabric part** and view **Pins and free fabric**. Blue follows the rig. Green is free to swing. Each piece uses its own vertical extent in the upright rest pose, with a gradual transition below the pin band. Adjust **Pinned from top** until the blue band covers the attachment. The attached vertices still respond to collision correction.
+
+- **Stiffness** resists stretch and folding. **Damping** settles the swing. **Inertia** controls how much the fabric lags behind the rig.
+- **Gravity** pulls the free portion down. **Side wind** applies a steady lateral force along the scene X axis. **Travel** bounds motion away from the skinned pose in millimetres. Try a little wind on a cape and scrub through a turn.
+- **Reset fabric motion** restores the selected role’s motion settings while retaining clearance. Loose motion works without paint and independently of Follow Surface and the Body collisions switch.
+
+### Save, bake and check
+
+Settings apply across the character’s clips. Motion reflects each action, active regions, overrides and blend keys. Editing fabric settings invalidates affected playback checkpoints. Save a project or setup to retain the binding. With **Send Selected Character**, wait for **Regions synced** and save the Blender file. SoftLab rebuilds the links from your choices when you reopen the character.
+
+Single, batch and combined GLB bakes include the fabric, linked details and enabled correction. Inspect the exported animation between samples. For fast motion, try a higher sample rate or **High detail**. Start with a low-resolution garment. The upper limit is 50,000 loose vertices per character and available memory may lower it. A complex body also increases the cost of collision checks.
+
+This alpha handles one-way contacts with the animated body. It does not sew separate pieces together or simulate friction, self-collision or contacts between garments. Each material primitive has its own pin band. Deep overlaps, open or reversed surfaces, thin features and fast crossings between samples can still clip. Inspect several angles before baking.
 
 ## Animation overrides and frame controls in 1.22.1
 

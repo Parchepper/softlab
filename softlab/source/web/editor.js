@@ -417,15 +417,18 @@ export class CharacterEditor {
     $('undoMask').disabled = !active.undo.length;
     $('redoMask').disabled = !active.redo.length;
     const all = $('enableRig').checked;
-    $('simulatedCount').textContent = all ? fmt(regions.simulated) + ' simulated' : 'Physics off';
-    $('simulatedCount').title = 'Unique vertices with physics across all enabled regions';
+    const loose=regions.surfaceStats?.loose;
+    $('simulatedCount').textContent = all ? (loose ? fmt(regions.simulated)+' painted · '+fmt(loose)+' cloth' :
+      fmt(regions.simulated) + ' simulated') : 'Physics off';
+    $('simulatedCount').title = 'Painted and loose vertex counts can overlap';
     $('regionState').hidden = all && active.enabled && !!n;
     $('regionState').textContent = !all
       ? 'Turn on All physics to preview your settings.'
       : !active.enabled
         ? 'This region is muted. Use its switch to enable it.'
         : !n
-          ? (this.rig.bones.length ? 'Choose a body preset, or paint in Selection.' : 'Use Selection to paint this region.')
+          ? (loose ? 'Clothing runs without paint. Paint this region to add body motion.' :
+            this.rig.bones.length ? 'Choose a body preset, or paint in Selection.' : 'Use Selection to paint this region.')
           : '';
     for (const [i, entry] of regions.items.entries()) {
       const row = $('regionList').children[i];
@@ -523,7 +526,9 @@ export class CharacterEditor {
   }
   canTest() {
     if (!this.rig.totalSelected) {
-      this.notify('Paint a region or select a part first.');
+      this.notify(this.regions.surfaceStats?.loose ?
+        'Play or scrub to test clothing. Pull and Nudge need a painted region.' :
+        'Paint a region or select a part first.');
       return false;
     }
     if (!this.regions.current.enabled) {
@@ -546,6 +551,16 @@ export class CharacterEditor {
     if (this.playback.advance(steps)) return;
     const enabled = $('enableRig').checked;
     if (!this.timeline.advance(steps, enabled)) {
+      // Live cloth edits and manual tests use the same fixed integration
+      // interval as cached scrubbing and export, even on a slow display.
+      if (enabled && this.regions.surfaceStats?.loose && steps>1) {
+        for (let n=1;n<steps;++n) {
+          this.time+=1/120;
+          if (this.rig.motion!=='rest') this.rig.poseAt(this.time,true);
+          this.rig.e.ch_bake_step();
+        }
+        steps=1;
+      }
       this.time += steps / 120;
       if (this.rig.motion !== 'rest') this.rig.poseAt(this.time);
       if (enabled) this.rig.e.ch_advance(steps);

@@ -114,7 +114,8 @@ export function bindComparison(editor) {
     },
     panes(w) {
       if (enabled && !holding) {
-        const ready = $('enableRig').checked && !!editor.regions.simulated;
+        const ready = $('enableRig').checked && !!(editor.regions.simulated ||
+          editor.regions.surfaceStats?.loose || editor.regions.surface?.contact?.mode==='correct');
         const label = ready ? 'With physics' : $('enableRig').checked ? 'No active region' : 'Physics off';
         if (badge.textContent !== label) {
           badge.textContent = label;

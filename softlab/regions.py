@@ -68,6 +68,22 @@ def _blend_tracks(tracks):
     return result
 
 
+LOOSE = ('skirt','dress','cape')
+FABRICS = ('garment', *LOOSE)
+
+
+def _fabric(role, value):
+    _require(isinstance(value,dict) and role in FABRICS, 'Invalid fabric settings.')
+    limits = dict(pin=(0,95), stiffness=(0,100), damping=(0,100), gravity=(0,200),
+                  inertia=(0,100), travel=(5,600), wind=(-100,100))
+    for k,v in value.items():
+        if k == 'clearance':
+            _require(type(v) in (int,float) and 0 <= v <= 30 and int(v*2)==v*2)
+        else:
+            _require(role in LOOSE and k in limits and type(v) is int and limits[k][0] <= v <= limits[k][1])
+    return dict(value)
+
+
 def _metadata(data):
     _require(data['format'] == FORMAT and type(data['enabled']) is bool)
     items = data['regions']
@@ -115,7 +131,7 @@ def _metadata(data):
         if 'contact' in opts:
             contact = opts['contact']
             _require(isinstance(contact, dict) and contact.get('mode') in ('off', 'detect', 'correct')
-                     and type(contact.get('clearance')) in (int, float) and 0 <= contact['clearance'] <= 10
+                     and type(contact.get('clearance')) in (int, float) and 0 <= contact['clearance'] <= 30
                      and int(2 * contact['clearance']) == 2 * contact['clearance']
                      and type(contact.get('limit')) is int and 1 <= contact['limit'] <= 60,
                      'Invalid clothing collision settings.')
@@ -297,8 +313,11 @@ class RegionSync:
             claimed.add((node, part))
             if 'surfaceRole' in block:
                 role = block['surfaceRole']
-                _require('surface' in setup and role in ('body', 'garment', 'detail'))
-                selected.append([node, part, role])
+                _require('surface' in setup and role in ('body', 'detail', *FABRICS))
+                row = [node, part, role]
+                if 'fabric' in block:
+                    row.append(_fabric(role, block['fabric']))
+                selected.append(row)
             _, size, inverse = self._order(node, part)
             _require(len(block['layers']) == len(vectors))
             for values, blob in zip(vectors, block['layers']):
@@ -306,7 +325,8 @@ class RegionSync:
                     values[offsets[node, part]] = _unpack(blob, size)[inverse]
         setup['vertices'] = self.n
         if 'surface' in setup:
-            _require({'body','garment'} <= {row[2] for row in selected}, 'Incomplete saved clothing setup.')
+            assigned = {row[2] for row in selected}
+            _require('body' in assigned and assigned.intersection(FABRICS), 'Incomplete saved clothing setup.')
             setup['surface']['parts'] = selected
         for region, values in zip(setup['regions'], vectors):
             region.update(_encode(values))
@@ -323,17 +343,19 @@ class RegionSync:
         layout = [tuple(p) for p in msg['layout']]
         _require(sorted(layout) == sorted(self.layout), 'These regions belong to another mesh layout.')
         layers = [_decode(item, self.n) for item in data['regions']]
-        roles = {}
+        roles, fabrics = {}, {}
         if 'surface' in meta:
             selected = data['surface'].get('parts')
             _require(isinstance(selected, list) and 2 <= len(selected) <= len(layout))
             allowed = {(i,j) for i,j,_ in layout}
             for row in selected:
-                _require(isinstance(row,list) and len(row)==3 and type(row[0]) is int and type(row[1]) is int)
-                i,j,role = row
-                _require((i,j) in allowed and (i,j) not in roles and role in ('body','garment','detail'))
+                _require(isinstance(row,list) and len(row) in (3,4) and type(row[0]) is int and type(row[1]) is int)
+                i,j,role = row[:3]
+                _require((i,j) in allowed and (i,j) not in roles and role in ('body','detail',*FABRICS))
+                if len(row)==4:
+                    fabrics[i,j] = _fabric(role,row[3])
                 roles[i,j] = role
-            _require({'body','garment'} <= set(roles.values()))
+            _require('body' in roles.values() and set(roles.values()).intersection(FABRICS))
         blocks, tokens, checked = [], {}, {}
         keys = [objects[link.object_id].softlab_mesh_key for link in self.binding.nodes.values()
                 if link.object_id in objects]
@@ -368,6 +390,8 @@ class RegionSync:
                                vertices=vertices, layers=packed))
             if (node, part) in roles:
                 blocks[-1]['surfaceRole'] = roles[node,part]
+            if (node, part) in fabrics:
+                blocks[-1]['fabric'] = fabrics[node,part]
         # Validate and encode the entire edit before touching the saved setup.
         serialized = _json(dict(version=1, blocks=blocks, **meta))
         self.binding.save_links(rig, meta)

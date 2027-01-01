@@ -127,8 +127,8 @@
           </div>
           <div id="contactPanel" hidden>
             <label class="slider" title="Target gap between the bound fabric and skin in millimetres.">
-              <span class="row"><span>Clearance</span><output id="contactGapValue" for="contactGap"></output></span>
-              <input id="contactGap" aria-label="Clearance in millimetres" type="range" min="0" max="10" step="0.5" value="2">
+              <span class="row"><span>Surface clearance</span><output id="contactGapValue" for="contactGap"></output></span>
+              <input id="contactGap" aria-label="Surface clearance in millimetres" type="range" min="0" max="30" step="0.5" value="2">
             </label>
             <label class="slider" id="contactLimitRow" title="Limit the outward correction per fabric vertex to prevent large jumps.">
               <span class="row"><span>Max push</span><output id="contactLimitValue" for="contactLimit"></output></span>
@@ -136,8 +136,32 @@
             </label>
             <div id="contactStatus" title="Local contact samples before correction. Counts include skin points tested against panel interiors."></div>
             <div id="contactNote"></div>
-            <label class="toggle" id="contactMapRow"><input type="checkbox" role="switch" id="contactMap"><span class="track"></span>Show contact points</label>
-            <div id="contactLegend" hidden><span>Close</span><span>Inside</span><span>At limit</span></div>
+          </div>
+          <div id="fabricSettings">
+            <label for="fabricPart">Fabric part</label>
+            <div class="selectbox"><select id="fabricPart"></select><i data-i="chev"></i></div>
+            <div id="partClearance">
+              <label class="toggle"><input type="checkbox" role="switch" id="partOverride"><span class="track"></span>Custom clearance</label>
+              <label class="slider" id="partGapRow"><span class="row"><span>Part clearance</span><output id="partGapValue" for="partGap"></output></span>
+                <input type="range" id="partGap" min="0" max="30" step="0.5" value="2" aria-label="Part clearance in millimetres"></label>
+              <div id="gapReadout" title="Minimum measured gap and number of sampled vertices still inside the body on this part."></div>
+            </div>
+            <details id="loosePanel" open hidden>
+              <summary id="looseTitle">Loose clothing</summary>
+              <div id="clothSliders"></div>
+              <button type="button" class="secondary" id="clothReset">Reset fabric motion</button>
+            </details>
+          </div>
+          <label class="toggle" id="contactMapRow"><input type="checkbox" role="switch" id="contactMap"><span class="track"></span>Show visualization</label>
+          <div id="mapSettings" hidden>
+            <div class="selectbox"><select id="contactDisplay" aria-label="Clothing visualization">
+              <option value="points">Contact points</option>
+              <option value="before">Clearance · Before</option>
+              <option value="after">Clearance · After</option>
+              <option value="pins">Pins and free fabric</option>
+            </select><i data-i="chev"></i></div>
+            <div id="contactLegend" hidden></div>
+            <label class="toggle" id="fabricOnlyRow"><input type="checkbox" role="switch" id="fabricOnly"><span class="track"></span>Selected fabric only</label>
           </div>
         </div>
       </div>
@@ -494,10 +518,10 @@
 
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
-    <h2 id="surfaceTitle">Follow Surface</h2>
-    <span class="surfaceTag">2.0.0 · Alpha 2</span>
+    <h2 id="surfaceTitle">Bind clothing</h2>
+    <span class="surfaceTag">2.0.0 · Alpha 3</span>
   </div>
-  <p>Choose <strong>Body</strong> for skin, <strong>Garment</strong> for fitted fabric and <strong>Detail</strong> for edging or stitches. New bindings start with <strong>Auto correct</strong>. Adjust clearance in Clothing after applying.</p>
+  <p>Assign <strong>Body</strong> to skin and <strong>Garment</strong> to fitted clothing. Choose <strong>Skirt</strong>, <strong>Dress</strong> or <strong>Cape</strong> for loose fabric. The top stays attached to the rig. Use <strong>Detail</strong> for trim.</p>
   <div class="surfaceTools">
     <input type="search" id="surfaceSearch" aria-label="Filter meshes" placeholder="Filter meshes or materials">
     <button type="button" id="surfaceSuggest" class="secondary">Suggest roles</button>
@@ -507,7 +531,7 @@
   <div id="surfaceList" role="group" aria-label="Mesh roles"></div>
   <div class="surfaceDistance"><label for="surfaceGap">Search distance</label>
     <input type="number" id="surfaceGap" min="1" max="250" step="1" value="20"> mm
-    <span>Maximum distance at rest</span>
+    <span>Fitted fabric and trim only</span>
   </div>
   <div id="surfaceReport" role="status" aria-live="polite"></div>
   <div class="surfaceActions">
@@ -529,14 +553,16 @@
   <h3>Compare in one minute</h3>
   <p>Choose <strong>Mica</strong>, select <strong>Hop</strong> and press <strong>C</strong> for Compare. Watch the belly as Mica lands. Use Space to pause, then press the period key to step. The left side always shows the source animation. Pull or paint on the right. The two views share a camera and clock.</p>
   <p>Drag the divider to resize or double-click to center it. Hold <strong>O</strong> for a full-width look at the original. Release to return. Use <strong>C</strong> again to close Compare. Comparison changes only the viewport. To try a bake, start Mica from the SoftLab sidebar, choose <strong>Bake for Blender</strong> and use <strong>Import as New Copy</strong> in Blender.</p>
-  <h3>Clothing · Follow Surface</h3>
-  <p>Choose <strong>Clothing → Bind clothing</strong>. Mark separate mesh parts as Body, Garment and optional Detail, then choose <strong>Auto bind</strong>. Review the match counts and click <strong>Apply binding</strong>. Joins use the rest pose. Search distance controls which points can bind. Unmatched points keep their original response.</p>
-  <p>Use <strong>Solo</strong> in Selection to paint the skin under a garment. Turn Solo off to see the fabric. At 100% Follow strength linked points take only the transferred body motion. <strong>Edit binding → Unbind</strong> keeps all paint.</p>
-  <h3>Body collisions</h3>
-  <p>With a binding in place, choose <strong>Detect only</strong> to count local contacts while scrubbing. <strong>Auto correct</strong> pushes linked fabric out from the animated body and carries linked trim with it. <strong>Clearance</strong> sets the target gap. <strong>Max push</strong> caps each fabric vertex’s correction. If points hit the cap, review the fit and roles before increasing it.</p>
-  <p>The readout counts samples before correction, including checks inside fabric triangles. Review capped or skipped samples and inspect the baked result. A clean readout cannot rule out crossings between samples, at unmatched edges or against other limbs.</p>
-  <p>Enable <strong>Show contact points</strong> to locate affected areas on the physics side. Dots show through the mesh, including hidden surfaces. Yellow marks clearance, red marks penetration and violet marks a push limited by the cap. Markers are preview only.</p>
-  <p>Collision correction works even without body paint. It applies across animations independently of Follow strength, including when a region is muted. Switch <strong>Body collisions</strong> and <strong>Follow Surface</strong> off to restore the original garment response. Save a project or setup to keep your choices. Older bindings open with collisions off.</p>
+  <h3>Bind clothing</h3>
+  <p>Choose <strong>Clothing → Bind clothing</strong>. Mark skin and limbs as Body, fitted fabric as Garment and nearby trim as Detail. For loose pieces choose Skirt, Dress or Cape. Review <strong>Auto bind</strong> and choose <strong>Apply binding</strong>. Search distance limits rest-pose matching for fitted pieces and trim. Loose hems can reach farther.</p>
+  <p>Use <strong>Solo</strong> to paint underneath, then turn Solo off. At 100% Follow strength, linked fitted points take only the transferred body motion. <strong>Edit binding → Unbind</strong> keeps the paint.</p>
+  <h3>Clearance and collisions</h3>
+  <p>Choose <strong>Detect only</strong> to check the gap without pushing fabric. <strong>Auto correct</strong> pushes it outward and brings attached trim along. Set <strong>Surface clearance</strong> in millimetres or choose a <strong>Fabric part</strong> and enable <strong>Custom clearance</strong>. Check scale, normals and fit before raising Max push.</p>
+  <p>Turn on <strong>Show visualization</strong>. Compare <strong>Clearance · Before</strong> and <strong>Clearance · After</strong> on the physics side. Red is inside the skin, yellow is below target, green meets it and blue is farther away. Contact points show through the mesh. Violet dots have reached the push limit. Global counts include pre-correction samples inside fitted triangles. The selected part reports the remaining gap.</p>
+  <h3>Skirts, dresses and capes</h3>
+  <p>Choose <strong>Pins and free fabric</strong> and adjust <strong>Pinned from top</strong> so blue covers the waistband, bodice or collar. Green swings freely. Each piece uses its upright rest height. Increase stiffness to resist stretching, damping to settle faster or inertia to swing farther behind the rig. Adjust gravity, travel and side wind for the shot.</p>
+  <p>Loose motion works without paint and with body collisions off. Save your project or setup to keep these settings for all clips. Bakes include the motion and any automatic correction. Visualization stays in the editor.</p>
+  <p>Keep skin beneath the fabric. Check fast motion, deep overlaps and edges from different angles. Local contact samples can miss crossings. Separate garments can pass through each other and fabric can fold through itself. Start with a low-resolution garment.</p>
   <h3>Set up regions</h3>
   <p>Select one of up to 16 regions and use Paint, or choose a mesh or bone. Use Add region for each area that needs its own settings. Click a name to switch regions, the pencil to rename one, or its switch to mute it. A muted region keeps its weights.</p>
   <p><strong>Falloff</strong> controls how much of the brush radius fades. At 0% the edge is hard. At 100% the fade starts at the centre. The dashed circle shows where the fade begins. Try 80% for a soft transition. Paint, Erase and Smooth share this setting for each region. It affects new strokes only.</p>

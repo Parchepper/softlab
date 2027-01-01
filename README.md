@@ -1,25 +1,25 @@
 # SoftLab for Blender
 
-Paint soft-body motion on a rigged character, preview it beside the original animation and bake it back to Blender. You can also export multiple animations in one GLB for Godot.
+Animate soft tissue and clothing on a rigged character. Compare the simulation with the original motion, then bake it to Blender shape keys or export multiple clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Alpha 2 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-2.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Alpha 3 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-3.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.2) · [Install or update](./downloads/README.md#install-or-update) · [Alpha 1](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.1) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.3) · [Install or update](./downloads/README.md#install-or-update) · [Alpha 2](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.2) · [Alpha 1](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.1) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## New in 2.0.0 Alpha 2
+## New in 2.0.0 Alpha 3
 
-**Find and correct clipping in fitted clothing.** Pause on a pose where skin shows through a shirt. SoftLab can highlight the contact points, push the fabric outward and carry attached trim with it. The correction leaves the body and your painted weights intact.
+**Give a skirt, dress or cape its own motion.** Keep a waistband, bodice or collar on the rig while the hem swings. Each garment can have its own clearance and motion settings. Loose clothing works without painted regions.
 
-1. Send a rigged character with separate body and garment parts. Keep the skin underneath. In **Clothing → Bind clothing**, review the **Body**, **Garment** and optional **Detail** roles. Choose **Auto bind → Apply binding**.
-2. Press **C** for a side-by-side view. Set **Body collisions** to **Detect only** and enable **Show contact points**. On the simulated side, red marks penetration and yellow marks gaps below the target clearance.
-3. Switch to **Auto correct**. Start with **2 mm** of clearance and **25 mm** of maximum push. Violet marks points that reached the limit. Hide the markers and scrub the motion from several angles.
+1. Select a rig with separate skin and clothing in Blender. Choose **SoftLab → Send Selected Character**, then **Clothing → Bind clothing**. Assign the skin and relevant limbs to **Body**. Choose **Garment** for fitted pieces or **Skirt**, **Dress** or **Cape** for loose fabric. Check the suggested roles, then choose **Auto bind → Apply binding**.
+2. Choose a **Fabric part** and turn on **Show visualization → Pins and free fabric**. Adjust **Pinned from top** until the blue area covers the attachment. Green fabric swings freely. Play the animation and adjust stiffness, damping, gravity, inertia, travel or side wind.
+3. Press **C** to compare both versions. With **Body collisions → Auto correct** enabled, pause on a problem frame and switch between **Clearance · Before** and **Clearance · After**. Red indicates penetration. Yellow is below the target gap. Adjust **Surface clearance** for all layers or enable **Custom clearance** for a single piece.
 
-**Follow Surface** transfers body motion to the garment. Collision correction works independently, even on unpainted fabric. Single, batch and combined GLB bakes include the correction. Save your project or wait for **Regions synced** and save the Blender scene.
+**Follow Surface** still transfers body motion to fitted clothing. Scrubbing, single bakes, batch bakes and combined GLBs include loose motion, attached trim and enabled corrections. The diagnostic colors stay in the editor.
 
 > [!IMPORTANT]
-> Back up your scene before testing. New bindings use **Auto correct**. Alpha 1 bindings open with collisions **Off** to preserve existing motion. Fast movements and unbound areas can still clip. Loose cloth and self-collision are outside this alpha.
+> Back up your scene before testing. Alpha 2 bindings keep their collision settings. Alpha 1 bindings keep collisions off until you enable them. This alpha handles fabric against the body. Separate garments can pass through each other, and fabric can fold through itself. Check fast movements and deep overlaps before baking.
 
-[Bind fitted clothing](./downloads/README.md#bind-fitted-clothing) · [Check and correct clipping](./downloads/README.md#check-and-correct-clipping)
+[Bind clothing](./downloads/README.md#bind-clothing) · [Check clearance](./downloads/README.md#check-and-correct-clipping) · [Tune loose clothing](./downloads/README.md#tune-loose-clothing)
 
 ## Tune physics for individual animations
 
@@ -35,7 +35,7 @@ Overrides travel with the Blender character, saved setups and SoftLab projects. 
 
 ## Try it with Mica
 
-The included robot has two clips for testing the physics and animation controls. To try garment binding, use a character with fitted clothing.
+The included robot has two clips for testing the physics and animation controls. To test clothing, send your own rig with a separate garment.
 
 1. In Blender, open **Edit → Preferences → Get Extensions**. Use the top-right menu to choose **Install from Disk**, select the downloaded ZIP intact and enable **SoftLab**.
 2. In the 3D Viewport, press **N**, open **SoftLab** and choose **Mica**. The editor opens in a local browser tab.
@@ -62,13 +62,13 @@ The included robot has two clips for testing the physics and animation controls.
 
 Select an armature or skinned mesh. In the SoftLab sidebar, set **Motion** to **Actions** and choose **Send Selected Character**. SoftLab includes assigned and stashed actions. Choose **Timeline** instead to capture a blended NLA performance as one clip.
 
-Paint your regions and enable an override on any action that needs its own response. To vary the response during the action, adjust **Preset blend** and use **Add key**. Enabled keys drive linked regions during playback and baking. Bake your selection to Blender. In **Object Mode**, check the **New** and **Replace** labels under **Returned clips**, then choose **Apply Selected**. You can also use **Apply to Original** for a single result. Wait for **Regions synced** and save the .blend. Keep SoftLab enabled for automatic switching in the Action Editor.
+Bind clothing or paint regions. Use an animation override to change painted motion for one action. Clothing settings apply across the character’s actions. To vary the response during the action, adjust **Preset blend** and use **Add key**. Enabled keys drive linked regions during playback and baking. Bake your selection to Blender. In **Object Mode**, check the **New** and **Replace** labels under **Returned clips**, then choose **Apply Selected**. You can also use **Apply to Original** for a single result. Wait for **Regions synced** and save the .blend. Keep SoftLab enabled for automatic switching in the Action Editor.
 
 **Needs bake** selects new, changed and unverified clips. Retry a failed job without repeating completed bakes. The **Batch** tab can also package separate GLBs in a ZIP for sets up to 128 MiB.
 
 ## Save and reopen a project
 
-**Save your character and physics in one `.softlab` project.** Move the file to another computer or reopen it later without finding the original GLB. Your rig, embedded textures, source clips, painted regions, clothing bindings, collision settings, animation overrides, blend keys, preview rate, view and bake settings travel together.
+**Save your character and physics in one `.softlab` project.** Move the file to another computer or reopen it later without finding the original GLB. Your rig, embedded textures, source clips, painted regions, clothing bindings, fabric motion, clearance and collision settings, animation overrides, blend keys, preview rate, view and bake settings travel together.
 
 - **Save project** (**Ctrl+S** or **⌘S**) downloads a fresh copy. Use **Open SoftLab Project** in Blender’s sidebar to reopen it and send bakes back to Blender.
 - **Local recovery** keeps one optional backup in your Blender profile. Turn it on for the session and wait for the saved time. Use **Recover SoftLab Project** in the sidebar to resume after an interruption.
@@ -96,6 +96,6 @@ Both views share one camera and playhead.
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 2.0.0 Alpha 2](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 2.0.0 Alpha 3](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

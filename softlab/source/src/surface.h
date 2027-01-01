@@ -106,11 +106,13 @@ void nearest(int node,V p, Link &best,float &limit) {
         if (da<=limit) nearest(a,p,best,limit);
     }
 }
-bool prepare(int from) {
+bool prepare(int from,bool withLoose=false) {
     int total=0;
     for(int f=0;f<faces;++f){
         const int *index=indices+3*f;
-        if(roles[index[0]]!=from || roles[index[1]]!=from || roles[index[2]]!=from) continue;
+        const int r=roles[index[0]];
+        if ((r!=from && !(withLoose && r==132) && !(from==1 && r==65)) ||
+            roles[index[1]]!=r || roles[index[2]]!=r) continue;
         const V a=vertex(f,0);
         const V normal=cross(vertex(f,1)-a,vertex(f,2)-a);
         if (dot(normal,normal)>1.e-25f) order[total++]=f;
@@ -146,7 +148,7 @@ EMSCRIPTEN_KEEPALIVE int sl_bind_count() {return size;}
 EMSCRIPTEN_KEEPALIVE int sl_bind(float gap,int details) {
     if (!points || !(gap>0 && std::isfinite(gap))) return -1;
     for(int i=0;i<verts;i++)
-        if (!std::isfinite(dot(points[i],points[i])) || roles[i]>3) return -1;
+        if (!std::isfinite(dot(points[i],points[i])) || roles[i]>4) return -1;
     for(int i=0;i<faces*3;i++) if (indices[i]<0 || indices[i]>=verts) return -1;
     size=panels=0;
     if (!prepare(1)) return -2;
@@ -156,10 +158,17 @@ EMSCRIPTEN_KEEPALIVE int sl_bind(float gap,int details) {
     // read from a detail, and the second pass cannot be its own source.
     // One row per vertex at most. Store body-to-panel queries after the
     // followers so they never enter a mask or drive a body displacement.
-    if (size && prepare(2|128)) {
+    // Loose points are driven by the animated mesh and structural edges.
+    // Their hems need no nearby skin in the bind pose.
+    for(int i=0;i<verts;++i) if(roles[i]==4) {
+        roles[i]|=128;
+        links[size++]={i,0,0,0};
+    }
+    const bool loose=size>panels;
+    if (size && prepare(2|128,loose)) {
         if (details) pass(3,gap);
         const int followers=size;
-        pass(1,gap);
+        if (!loose || (panels && prepare(2|128))) pass(1,gap);
         return followers;
     }
     return size;

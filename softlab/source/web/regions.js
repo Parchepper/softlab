@@ -3,7 +3,7 @@
 import { associateTracks, motionSpec, validateTracks } from './blend-keys.js';
 import { validateRecords } from './bake-history.js';
 import { setupFormat } from './rig.js';
-import { prepareSurface, installSurface, showSurface, contactSettings } from './surface.js';
+import { prepareSurface, installSurface, showSurface, contactSettings, fabricSettings, settingsFor } from './surface.js';
 import { clipId, ClipProfiles } from './overrides.js';
 
 const palette = [
@@ -202,6 +202,17 @@ export class Regions {
   }
   setSurface(result) {
     installSurface(this, result);
+    this.notifyChange();
+  }
+  tuneFabric(index,value) {
+    const stats=this.surfaceStats,s=this.surface;
+    if(!s || !Number.isInteger(index) || !stats.matched[index]) throw Error('Choose a linked fabric part.');
+    const style=fabricSettings(stats.roles[index],value);
+    if(JSON.stringify(style)===JSON.stringify(stats.styles[index])) return;
+    const styles=stats.styles.slice(); styles[index]=style;
+    this.surface=settingsFor(this.rig,stats.roles,s.gap,s.strength,s.enabled,s.contact,styles);
+    stats.styles=styles;
+    showSurface(this);
     this.notifyChange();
   }
   tuneContact(value) {
@@ -434,7 +445,7 @@ export class Regions {
       active: this.index,
       ...(bindings && { clipBindings: bindings }),
       ...(this.frameRate && { frameRate: this.frameRate }),
-      ...(this.surface && { surface: { ...this.surface, parts: this.surface.parts.map(row=>row.slice()),
+      ...(this.surface && { surface: { ...this.surface, parts: this.surface.parts.map(row=>row.length===4 ? [...row.slice(0,3),{...row[3]}] : row.slice()),
         ...(this.surface.contact && { contact:{...this.surface.contact} }) } }),
       ...(this.profiles.entries.size && { overrides: this.profiles.save(this.items) }),
       ...(this.blendTracks.length && { blendTracks: validateTracks(this.blendTracks) }),

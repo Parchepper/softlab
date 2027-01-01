@@ -96,7 +96,7 @@ const part=(a,p)=>a.slice(p.begin*3,(p.begin+p.v)*3);
 const signature=()=>inspectClips(r,true).clips[1].signature;
 const active=signature(), after=r.world.slice();
 const state=layers.save();
-for(const c of [{mode:'push'},{limit:0},{limit:61},{clearance:'5'},{clearance:.2},{clearance:11}]) {
+for(const c of [{mode:'push'},{limit:0},{limit:61},{clearance:'5'},{clearance:.2},{clearance:31}]) {
   assert.throws(()=>layers.load({...state,surface:{...state.surface,contact:{...auto,...c}}}));
   assert.deepEqual(layers.save(),state);
 }
