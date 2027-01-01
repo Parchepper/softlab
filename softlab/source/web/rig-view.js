@@ -1,4 +1,5 @@
 import { RigGL } from './rig-gl.js';
+import { pinField,commitPins } from './clothing-profiles.js';
 import { Viewer } from './view.js';
 import { Vector3 } from 'three';
 const $ = (id) => document.getElementById(id);
@@ -162,11 +163,11 @@ export class RigView extends Viewer {
     const auto = this.quality === 'auto';
     const fast = moving && (this.quality === 'fast' || (auto && (!this.gpu || this.autoFast)));
     const preview = +(fast && r.previewFaces > 0);
-    const opts=r.regions?.surface, inspect=opts && $('contactMap').checked && $('enableRig').checked;
+    const opts=r.regions?.surface, inspect=opts && !opts.muted && !$('contactMapRow').hidden && $('contactMap').checked && $('enableRig').checked;
     const checking=opts?.contact && opts.contact.mode!=='off';
     const channel=inspect && $('contactDisplay').value;
     this.fabricHeat=null;
-    if (channel && channel!=='points' && (channel==='pins' ? r.regions.surfaceStats.loose : checking) && r.e.ch_ptr(50)) {
+    if (channel && channel!=='points' && (channel==='pins' ? r.e.ch_ptr(51) || r.regions.surfaceStats.loose : checking) && r.e.ch_ptr(50)) {
       const part=$('fabricOnly').checked && r.parts[+$('fabricPart').value];
       r.e.ch_heatmap(channel==='pins'?3:channel==='after'?2:1,part?part.begin:0,part?part.begin+part.v:r.n);
       this.fabricHeat=new Uint32Array(r.e.memory.buffer,r.e.ch_ptr(50),r.n);
@@ -341,13 +342,13 @@ export class RigView extends Viewer {
     this.cursorX = x;
     this.cursorY = y;
     const c = this.cursor;
-    const radius = +$('brushSize').value;
+    const radius = +$(this.owner.pinTool?'pinSize':'brushSize').value;
     c.hidden = false;
     if (this.splitX) c.style.setProperty('--cursor-cut', this.splitX - x + radius + 'px');
     c.style.width = c.style.height = 2 * radius + 'px';
     c.style.transform = 'translate(' + (x - radius) + 'px,' + (y - radius) + 'px)';
     let mirrored = false;
-    if (this.rig.symmetry && !this.owner.tuning && this.owner.tool !== 'test') {
+    if (!this.owner.pinTool && this.rig.symmetry && !this.owner.tuning && this.owner.tool !== 'test') {
       const hit = this.rig.e.ch_mirror_cursor(Math.floor((x - this.splitX) * this.ratio), Math.floor(y * this.ratio));
       if (hit >= 0) {
         const dx = ((hit & 65535) + .5) / this.ratio - (x - this.splitX);
@@ -368,6 +369,14 @@ export class RigView extends Viewer {
       radius = +$('brushSize').value * this.ratio,
       falloff = +$('brushFalloff').value / 100,
       erase = this.drag.kind === 'erase';
+    if (this.drag.pinIndex!==undefined) {
+      const p=this.rig.parts[this.drag.pinIndex];
+      if(e.ch_pin_dab(px,py,+$('pinSize').value*this.ratio,+$('pinPower').value/100,
+          +(this.drag.kind==='unpin'),+$('pinFalloff').value/100,p.begin,p.begin+p.v)) {
+        this.drag.changed=this.dirty=true;
+      }
+      return;
+    }
     const count = this.drag.kind === 'smooth'
       ? e.ch_smooth_brush(px, py, radius, +$('smoothStrength').value / 100, falloff)
       : e.ch_paint(px, py, radius, erase ? 1 : +$('brushWeight').value / 100, +erase, falloff);
@@ -380,7 +389,10 @@ export class RigView extends Viewer {
   }
   finish() {
     if (!this.drag) return;
-    if (this.drag.changed) {
+    if (this.drag.changed && this.drag.pinIndex!==undefined) {
+      commitPins(this.rig.regions,this.drag.pinIndex,this.drag.before);
+      this.owner.clothing.render();
+    } else if (this.drag.changed) {
       this.owner.commit(this.drag.before);
       this.rig.updateWeights();
       this.owner.refreshCount();
@@ -429,11 +441,18 @@ export class RigView extends Viewer {
         return;
       }
       // Tuning never paints. Drag the selected patch to test it directly.
-      let kind = $('rigStage').dataset.tool;
+      let kind = this.owner.pinTool || $('rigStage').dataset.tool;
       if (e.shiftKey || e.button === 1) kind = 'pan';
       else if (e.button === 2 || this.hitFace(x, y) < 0) kind = 'orbit';
       const drag = (this.drag = { x, y, kind });
-      if (kind === 'paint' || kind === 'erase' || kind === 'smooth') {
+      if(kind==='pin' || kind==='unpin') {
+        this.owner.setPlaying(false);
+        drag.pinIndex=+$('fabricPart').value;
+        const p=this.rig.parts[drag.pinIndex];
+        drag.before=pinField(this.rig).slice(p.begin,p.begin+p.v);
+        this.stroke(x,y);
+        this.cursorAt(x,y);
+      } else if (kind === 'paint' || kind === 'erase' || kind === 'smooth') {
         this.owner.setPlaying(false);
         drag.before = this.rig.mask.slice();
         if (kind === 'smooth') {
@@ -470,8 +489,7 @@ export class RigView extends Viewer {
       if (!old) {
         if (
           e.pointerType === 'mouse' &&
-          !this.owner.tuning &&
-          this.owner.tool !== 'test' &&
+          (this.owner.pinTool || (!this.owner.tuning && this.owner.tool !== 'test')) &&
           !this.owner.playing &&
           this.hitFace(x, y) >= 0 &&
           !e.shiftKey
@@ -520,7 +538,7 @@ export class RigView extends Viewer {
         default: {
           const samples = Math.min(
             24,
-            Math.max(1, Math.ceil(Math.hypot(dx, dy) / Math.max(3, +$('brushSize').value * 0.38))),
+            Math.max(1, Math.ceil(Math.hypot(dx, dy) / Math.max(3, +$(this.owner.pinTool?'pinSize':'brushSize').value * 0.38))),
           );
           for (let i = 1; i <= samples; i++)
             this.stroke(old[0] + (dx * i) / samples, old[1] + (dy * i) / samples);

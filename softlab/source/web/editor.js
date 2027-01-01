@@ -2,7 +2,7 @@ import { bindComparison } from './compare.js';
 import { bindProjects } from './project-ui.js';
 import { unpackProject, restoreProject } from './project.js';
 import { previewRefresh, confirmRefresh } from './project-refresh.js';
-import { bindReport } from './diagnostics.js';
+import { bindReport,FrameWindow } from './diagnostics.js';
 import { bindTimeline } from './blend-timeline.js';
 import { bindPlayback } from './playback.js';
 import { bindOverrides } from './override-ui.js';
@@ -235,6 +235,7 @@ export class CharacterEditor {
     this.view.dirty = true;
   }
   selectTool(tool) {
+    this.clothing.stop();
     if (tool === 'test' && !this.canTest()) return;
     if (this.view.drag) this.view.finish();
     this.tool = tool;
@@ -257,6 +258,8 @@ export class CharacterEditor {
     this.view.dirty = true;
   }
   setPlaying(on) {
+    if(on) this.clothing.stop();
+    if(on) (this.frameWindow ??= new FrameWindow()).reset();
     this.playing = on;
     this.playback?.playing(on);
     this.acc = 0;
@@ -292,6 +295,8 @@ export class CharacterEditor {
     if (this.comparison.active) $('rigHint').textContent = tool === 'orbit'
       ? 'Orbit either view  ·  Shift + drag to pan  ·  C to close comparison'
       : (mirrored ? 'X Symmetry  ·  ' : '') + action[tool] + ' on the right  ·  Orbit on the left  ·  C to exit';
+    if (this.pinTool) $('rigHint').textContent = (this.pinTool==='pin'?'Paint':'Erase')+' pins on the selected fabric'+
+      (this.comparison.active?' on the right':'')+'  ·  Shared across clips  ·  Right-drag to orbit';
     if (this.comparison.holding) $('rigHint').textContent = 'Original animation  ·  Release to return';
   }
   regionTab(physics) {
@@ -417,7 +422,7 @@ export class CharacterEditor {
     $('undoMask').disabled = !active.undo.length;
     $('redoMask').disabled = !active.redo.length;
     const all = $('enableRig').checked;
-    const loose=regions.surfaceStats?.loose;
+    const loose=!regions.surface?.muted && regions.surfaceStats?.loose;
     $('simulatedCount').textContent = all ? (loose ? fmt(regions.simulated)+' painted · '+fmt(loose)+' cloth' :
       fmt(regions.simulated) + ' simulated') : 'Physics off';
     $('simulatedCount').title = 'Painted and loose vertex counts can overlap';
@@ -509,11 +514,15 @@ export class CharacterEditor {
     this.view.dirty = true;
   }
   restart() {
+    this.clothing.stop();
+    this.frameWindow?.reset();
     this.presets.finishBlend();
     const scope = this.regions.profiles.active;
     this.time = 0;
     this.acc = 0;
     this.rig.changeMotion($('rigMotion').value);
+    this.clothing.render();
+    this.refreshCount();
     this.playback.restart();
     if (scope !== this.regions.profiles.active) {
       this.presets.scopeChanged();
@@ -553,7 +562,7 @@ export class CharacterEditor {
     if (!this.timeline.advance(steps, enabled)) {
       // Live cloth edits and manual tests use the same fixed integration
       // interval as cached scrubbing and export, even on a slow display.
-      if (enabled && this.regions.surfaceStats?.loose && steps>1) {
+      if (enabled && !this.regions.surface?.muted && this.regions.surfaceStats?.loose && steps>1) {
         for (let n=1;n<steps;++n) {
           this.time+=1/120;
           if (this.rig.motion!=='rest') this.rig.poseAt(this.time,true);
@@ -590,6 +599,11 @@ export class CharacterEditor {
         const t = performance.now();
         if (this.regions?.surface?.contact && !$('enableRig').checked) this.rig.e.ch_follow();
         this.view.draw();
+        if(this.playing) {
+          const canvas=this.view.el;
+          if(document.hidden) this.frameWindow?.reset();
+          else this.frameWindow?.draw(now,this.comparison.active?2:1,canvas.width,canvas.height);
+        }
         this.clothing.reportContacts(now);
         this.layout.updateClock();
         this.viewMs += performance.now() - t;
@@ -598,7 +612,7 @@ export class CharacterEditor {
       if (this.playing && now - this.fpsSince > 800) {
         const fps = (this.frames * 1000) / (now - this.fpsSince);
         if (this.frames) this.timing = { fps, sim: this.simMs / this.frames, draw: this.viewMs / this.frames,
-          panes: this.comparison.active ? 2 : 1 };
+          panes: this.comparison.active ? 2 : 1, window:this.frameWindow?.summary() };
         $('fps').textContent = Math.round(fps) + ' FPS';
         if (this.frames)
           $('fps').title =
@@ -784,6 +798,7 @@ export class CharacterEditor {
       this.setPlaying(true);
     };
     $('enableRig').onchange = () => {
+      this.clothing.stop();
       this.view.finish();
       this.regions.notifyChange();
       this.rig.e.ch_reset();
@@ -850,6 +865,7 @@ export class CharacterEditor {
           e.target === $('keySeconds') || e.target === $('previewTime') ||
           e.target === $('frameNumber') || e.target === $('previewFps')) return;
       const key = e.key.toLowerCase();
+      if(this.pinTool && key==='escape') { e.preventDefault(); this.clothing.stop(); return; }
       if (key === 'escape' && this.playback.cancel()) { e.preventDefault(); return; }
       if (e.ctrlKey || e.metaKey) {
         if (key === 's' || key === 'o') {
@@ -859,7 +875,8 @@ export class CharacterEditor {
         }
         if (key === 'z' || key === 'y') {
           e.preventDefault();
-          $(key === 'y' || e.shiftKey ? 'redoMask' : 'undoMask').click();
+          const redo=key==='y' || e.shiftKey;
+          $(this.pinTool ? (redo?'redoPins':'undoPins') : (redo?'redoMask':'undoMask')).click();
         }
         return;
       }

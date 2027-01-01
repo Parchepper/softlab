@@ -1,5 +1,6 @@
 import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport } from './surface.js';
 import { fabricUI } from './fabric-ui.js';
+import { clothingTools } from './clothing-tools.js';
 
 const $ = id => document.getElementById(id);
 const count = n => n.toLocaleString('en-US');
@@ -13,10 +14,11 @@ export function bindClothing(editor) {
   const mode=$('contactMode'), margin=$('contactGap'), cap=$('contactLimit');
   const status=$('contactStatus'), note=$('contactNote');
   const fabric=fabricUI(editor,refresh);
+  const tools=clothingTools(editor,refresh);
   let lastPaint=-Infinity;
   function reportContacts(now=Infinity) {
     const c=editor.regions?.surface?.contact;
-    if (!c || c.mode==='off' || !editor.rig) return;
+    if (!c || c.mode==='off' || !editor.rig || editor.regions.surface.muted) return;
     if (editor.playing && now-lastPaint<100) return;
     lastPaint=Number.isFinite(now) ? now : -Infinity;
     fabric.report(c);
@@ -40,7 +42,7 @@ export function bindClothing(editor) {
     const { surface: opts, surfaceStats: stats } = editor.regions;
     $('openSurface').textContent = opts ? 'Edit binding' : 'Bind clothing';
     $('surfaceControls').hidden = !opts;
-    if (!opts) return;
+    if (!opts) return tools.render(editor.regions);
     toggle.checked = opts.enabled;
     slider.disabled = !opts.enabled;
     slider.value = opts.strength;
@@ -48,10 +50,11 @@ export function bindClothing(editor) {
     slider.style.setProperty('--fill', opts.strength + '%');
     const skipped = stats.requested-stats.total;
     $('surfaceCount').textContent = count(stats.total) + ' linked' +
-      (skipped ? ' · ' + count(skipped) + ' unmatched' : '') + ' · All clips';
+      (skipped ? ' · ' + count(skipped) + ' unmatched' : '') + ' · Shared binding';
     const c=opts.contact || {...defaultContact,mode:'off'};
     mode.value=c.mode;
     fabric.render(stats,c);
+    tools.render(editor.regions);
     $('contactPanel').hidden=c.mode==='off';
     $('contactLimitRow').hidden=c.mode!=='correct';
     for (const [field,value] of [[margin,c.clearance],[cap,c.limit]]) {
@@ -149,12 +152,13 @@ export function bindClothing(editor) {
       count(stats.total-stats.panels)+' detail vertices linked. '+
       (stats.loose ? count(stats.loose)+' loose. Adjust the top pins after binding. ' : '')+
       (missing ? count(missing)+' unmatched. These keep their own motion. ' : '')+
-      (current ? 'Change roles or distance to rebind.' : 'Apply to all clips. Paint is preserved.');
+      (current ? 'Change roles or distance to rebind.' : 'Applies to all clips. Only pins on linked fabric stay.');
     reportCounts(stats);
   }
   $('openSurface').onclick=()=>{
     if (!editor.rig || editor.busy || editor.baking) return;
     editor.presets.finishBlend();
+    tools.stop();
     editor.view.finish();
     editor.setPlaying(false);
     rig=editor.rig;
@@ -177,10 +181,13 @@ export function bindClothing(editor) {
   };
   button.onclick=async()=>{
     if (running || !rig || editor.rig!==rig) return;
-    const prior=editor.regions.surface;
+    const prior=editor.regions.baseSurface;
     const opts=settingsFor(rig,roles,gap.valueAsNumber,prior?.strength ?? 100,prior?.enabled ?? true,
-      prior ? prior.contact : defaultContact,roles.map((role,i)=>
-        editor.regions.surfaceStats?.roles[i]===role ? editor.regions.surfaceStats.styles[i] : undefined));
+      prior ? prior.contact : defaultContact,roles.map((role,i)=>{
+        const p=rig.parts[i];
+        return prior?.parts.find(a=>a[0]===p.nodeIndex && a[1]===p.primitiveIndex && a[2]===role)?.[3];
+      }));
+    if(prior?.muted) opts.muted=true;
     running=true;
     dialog.setAttribute('aria-busy','true');
     report.className='';
@@ -214,15 +221,15 @@ export function bindClothing(editor) {
     const driving=next && rig.parts.some((p,i)=>next.stats.roles[i]==='body' &&
       rig.strength.subarray(p.begin,p.begin+p.v).some(x=>x>.001));
     dialog.close();
-    editor.notify(!next ? 'Clothing unbound. All paint retained.' :
+    editor.notify(!next ? 'Clothing unbound. Body paint retained.' :
       next.stats.loose ? 'Bound loose fabric. Check Pins and free fabric in Clothing.' :
       !driving && next.settings.contact?.mode!=='correct' ? 'Bound. Paint a Body mesh or enable its region to see motion.' :
       'Follow Surface linked '+count(next.stats.total)+' vertices across all clips.');
   }
   apply.onclick=()=>{if (proposal) commit(proposal);};
   remove.onclick=()=>{
-    if (window.confirm('Remove clothing links for this character? Your regions and paint will stay.')) commit(null);
+    if (window.confirm('Remove clothing links, pins and clothing overrides for this character? Body regions and paint will stay.')) commit(null);
   };
-  return { render, reportContacts };
+  return { render, reportContacts,stop:tools.stop,snapshot:tools.snapshot,restore:tools.restore };
 }
 

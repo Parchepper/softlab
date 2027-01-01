@@ -48,7 +48,12 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[51], top;
+uintptr_t buffers[52], top;
+// Separate from the body paint layer. A full pin follows the original rig,
+// including morphs. An inactive mask keeps the older bake path unchanged.
+float *fabricPins;
+bool pinned;
+inline float mobility(int i) { return pinned ? 1.f-unit(fabricPins[i]) : 1.f; }
 U *heat;
 unsigned char *contactFlags;
 surface::Link *surfaceLinks;
@@ -105,10 +110,10 @@ void output() {
             world[i] = pose[i] + weighted[rep[i]];
     }
     if (contactMode && panelLinks) contacts();
-    else if (followMix>0) for(int k=0;k<panelLinks;k++){
+    else if (followMix>0 || pinned) for(int k=0;k<panelLinks;k++){
         const int i=surfaceLinks[k].target;
         normal[i]=followDelta(k);
-        world[i]=pose[i]+mixDelta(i);
+        world[i]=pose[i]+mixDelta(i)*mobility(i);
     }
     if (!panelLinks) hits={};
     cloth::collide(true);
@@ -119,6 +124,13 @@ void output() {
         if (cloth::size && cloth::tags[tri[0]]==4) {
             const auto d=[](int v){return world[v]-pose[v];};
             world[i]=pose[i]+d(tri[0])*(1-l.b-l.c)+d(tri[1])*l.b+d(tri[2])*l.c;
+        } else if (pinned) {
+            // On fitted trim, attenuate only the corresponding panel
+            // contributions. A pin on another piece must not change this
+            // detail's mix of direct paint and inherited motion.
+            const float a=(1-l.b-l.c)*mobility(tri[0]),b=l.b*mobility(tri[1]),c=l.c*mobility(tri[2]);
+            const V inherited=normal[tri[0]]*a+normal[tri[1]]*b+normal[tri[2]]*c;
+            world[i]=pose[i]+inherited*(contactMode==2 ? 1.f : followMix)+weighted[rep[i]]*((a+b+c)*(1-followMix));
         } else if (contactMode==2 || followMix>0) {
             normal[i]=followDelta(k);
             world[i]=pose[i]+(contactMode==2 ? finalDelta(i) : mixDelta(i));
@@ -315,12 +327,16 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     if (surfaceLinks && top+16+n<=510u*1024*1024)
         contactFlags=reserve<unsigned char>(43,n);
     gaps=nullptr; heat=nullptr;
-    for(int k=44;k<51;++k) buffers[k]=0;
+    for(int k=44;k<52;++k) buffers[k]=0;
+    pinned=false;
+    fabricPins=nullptr;
     if (contactFlags && top+32+(sizeof(Gap)+sizeof(U))*n<=510u*1024*1024) {
         gaps=reserve<Gap>(44,n);
         heat=reserve<U>(50,n);
     }
     cloth::layout();
+    if(heat && top+16+sizeof(float)*n<=510u*1024*1024)
+        fabricPins=reserve<float>(51,n);
     mirrorBegin = mirrorEnd = mirrorHits = 0;
     activeColor = 0xb5f93d;
     regional = false;
@@ -328,8 +344,9 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     return int(top);
 }
 EMSCRIPTEN_KEEPALIVE int ch_ptr(int slot) {
-    return slot >= 0 && (slot <= 33 || slot == 37 || (slot>=40 && slot<=44) || slot==46 || slot==50) ? int(buffers[slot]) : 0;
+    return slot >= 0 && (slot <= 33 || slot == 37 || (slot>=40 && slot<=44) || slot==46 || slot==50 || slot==51) ? int(buffers[slot]) : 0;
 }
+EMSCRIPTEN_KEEPALIVE void ch_pins(int active) { pinned=fabricPins && active; }
 // A separate, display-only RGBA buffer is shared by the software renderer
 // and WebGL. The user's mask and region colors never need to be restored.
 EMSCRIPTEN_KEEPALIVE void ch_heatmap(int kind,int first,int end) {
@@ -340,7 +357,10 @@ EMSCRIPTEN_KEEPALIVE void ch_heatmap(int kind,int first,int end) {
         const int i=surfaceLinks[k].target;
         if (i<first || i>=end) continue;
         if (kind==3) {
-            if(k>=panelLinks) heat[i]=pack(ramp({71,132,255},{63,239,173},cloth::points[k-panelLinks].free));
+            const float manual=fabricPins ? 1.f-unit(fabricPins[i]) : 1.f;
+            const int j=k-panelLinks;
+            const float free=j<0 ? manual : manual*cloth::freedom(cloth::row(j).b,cloth::style(j).pin);
+            heat[i]=pack(ramp({71,132,255},{63,239,173},free));
             continue;
         }
         if (!contactMode) continue;
@@ -783,12 +803,12 @@ EMSCRIPTEN_KEEPALIVE int ch_local_offsets() {
     // Intermediate integration ticks skin only painted representatives.
     // At recorded samples the full contact geometry must match the preview.
     const bool corrected=contactMode==2;
-    if (corrected || cloth::size) { ch_skin(); output(); }
-    const int rows=followMix>0 || corrected || cloth::size ? totalLinks : 0;
+    if (corrected || cloth::size || pinned) { ch_skin(); output(); }
+    const int rows=followMix>0 || corrected || cloth::size || pinned ? totalLinks : 0;
     for (int k = 0; k < affected+rows; ++k) {
         const int i = k<affected ? painted[k] : surfaceLinks[k-affected].target;
-        if (k>=affected && !corrected && !cloth::size) normal[i]=followDelta(k-affected);
-        const V d = k<affected ? weighted[rep[i]] : cloth::size ? world[i]-pose[i] : (corrected ? finalDelta(i) : mixDelta(i));
+        if (k>=affected && !corrected && !cloth::size && !pinned) normal[i]=followDelta(k-affected);
+        const V d = k<affected ? weighted[rep[i]] : (cloth::size || pinned) ? world[i]-pose[i] : (corrected ? finalDelta(i) : mixDelta(i));
         if (k>=affected && !d.x && !d.y && !d.z) {
             projected[i]={};
             continue;
@@ -819,7 +839,8 @@ static void setWeight(int a, float value) {
 }
 // Traverse only the connected patch under the brush. Depth rejection keeps
 // the back side and occluded layers from receiving the front-side stroke.
-static int brushDab(Brush tool, int x, int y, float radius, float strength, float falloff) {
+static int brushDab(Brush tool, int x, int y, float radius, float strength, float falloff,
+                    int first=0,int end=0) {
     mirrorHits = 0;
     int f = findFace(x, y);
     if (f < 0 || radius < 1 || !(strength > 0))
@@ -871,7 +892,7 @@ static int brushDab(Brush tool, int x, int y, float radius, float strength, floa
     }
     // Mirror the footprint, even where the painted side already has the
     // requested weight. Never feed the mirrored patch back into traversal.
-    if (mirrorEnd) {
+    if (mirrorEnd && !end) {
         const int sources = n;
         for (int k = 0; k < sources; ++k) {
             const int a = queue[k], b = partner(a);
@@ -890,7 +911,7 @@ static int brushDab(Brush tool, int x, int y, float radius, float strength, floa
     for (int k = 0; k < n; ++k) {
         const int a = queue[k];
         const float w = scratch[a];
-        if (w == 0)
+        if (w == 0 || (end && (a<first || a>=end)))
             continue;
         float next;
         if (smooth) {
@@ -915,6 +936,14 @@ static int brushDab(Brush tool, int x, int y, float radius, float strength, floa
 }
 EMSCRIPTEN_KEEPALIVE int ch_paint(int x, int y, float radius, float strength, int erase, float falloff) {
     return brushDab(erase ? Brush::Erase : Brush::Paint, x, y, radius, strength, falloff);
+}
+EMSCRIPTEN_KEEPALIVE int ch_pin_dab(int x,int y,float radius,float strength,int erase,float falloff,int first,int end) {
+    if(!fabricPins || first<0 || end<=first || end>nv) return 0;
+    // Reuse depth, brush falloff and seam groups without committing a body stroke.
+    std::swap(mask,fabricPins);
+    const int changed=brushDab(erase ? Brush::Erase : Brush::Paint,x,y,radius,strength,falloff,first,end);
+    std::swap(mask,fabricPins);
+    return changed;
 }
 EMSCRIPTEN_KEEPALIVE int ch_smooth_brush(int x, int y, float radius, float strength, float falloff) {
     return brushDab(Brush::Smooth, x, y, radius, strength, falloff);

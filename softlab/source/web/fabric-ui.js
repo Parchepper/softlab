@@ -49,11 +49,11 @@ export function fabricUI(editor,refresh) {
     if(!stats) return;
     const c=editor.regions.surface.contact,checking=!!c && c.mode!=='off';
     for(const option of display.options) {
-      option.disabled=option.value==='pins' ? !stats.loose : !checking ||
+      option.disabled=option.value==='pins' ? !editor.rig.e.ch_ptr(51) && !stats.loose : !checking ||
         (option.value!=='points' && !editor.rig.e.ch_ptr(50));
     }
     if(display.selectedOptions[0]?.disabled) display.value=checking?'points':'pins';
-    $('contactMapRow').hidden=(!stats.loose && !checking) || !editor.rig.e.ch_ptr(43);
+    $('contactMapRow').hidden=(!stats.loose && !checking && !editor.pinTool && !editor.regions.pins) || !editor.rig.e.ch_ptr(43);
     $('mapSettings').hidden=$('contactLegend').hidden=!map.checked || $('contactMapRow').hidden;
     $('fabricOnlyRow').hidden=select.options.length<2;
     const colors=legends[display.value] || legends.clearance;
@@ -94,10 +94,10 @@ export function fabricUI(editor,refresh) {
     const r=editor.rig,stats=editor.regions.surfaceStats;
     if(!r || !stats || !r.e.ch_ptr(44)) return;
     const part=r.parts[+select.value],mm=r.fit.elements[0]*.001;
-    if (!part || !$('enableRig').checked) { readout.textContent='';return; }
+    if (!part || !$('enableRig').checked) { readout.textContent=$('pinWarning').textContent='';return; }
     const data=new Float32Array(r.e.memory.buffer,r.e.ch_ptr(44),r.n*3);
     const links=new Int32Array(r.e.memory.buffer,r.e.ch_ptr(42),stats.panels*4);
-    let before=Infinity,after=Infinity,inside=0,near=0;
+    let before=Infinity,after=Infinity,inside=0,near=0,blocked=0;
     const target=(style().clearance ?? c.clearance)*mm;
     for(let k=0;k<stats.panels;k++) {
       const i=links[4*k];
@@ -106,13 +106,17 @@ export function fabricUI(editor,refresh) {
       before=Math.min(before,data[i*3]);
       after=Math.min(after,left);
       if(left<-.001*mm) ++inside;
-      if(left<target-.001*mm) ++near;
+      if(left<target-.001*mm) {
+        ++near;
+        if(editor.regions.pins?.[i]>=.999) ++blocked;
+      }
     }
     const fmt=x=>x>1e15?'far':(Math.abs(x/mm)<.05?'0.0':(x/mm).toFixed(1))+' mm';
     readout.textContent=(before>1e15 && !looseRole(stats.roles[+select.value]))?'No reliable gap samples.':
       'Min gap '+fmt(before)+(c.mode==='correct'?' → '+fmt(after):'')+
       ' · '+inside+' inside · '+near+' below target';
     readout.classList.toggle('warning',!!inside);
+    $('pinWarning').textContent=blocked ? blocked+' fully pinned below target. Check the fit or soften these pins.' : '';
   }
   return {render,report};
 }

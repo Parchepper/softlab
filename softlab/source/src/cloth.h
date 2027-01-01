@@ -48,7 +48,7 @@ void reset() {
 void tune() {
     for (int k=0;k<size;++k) {
         auto &p=points[k];
-        p.free=freedom(row(k).b,style(k).pin);
+        p.free=freedom(row(k).b,style(k).pin)*mobility(row(k).target);
         if(!p.free) p.d=p.velocity=p.lift={};
         else p.d=limit(p.d,p.free*style(k).travel);
     }
@@ -118,22 +118,23 @@ void collide(bool display) {
     for (int k=0;k<size;++k) {
         const int i=row(k).target;
         auto &p=points[root(k)];
-        const V pos=pose[i]+weighted[rep[i]]+p.d;
+        const float free=mobility(i);
+        const V pos=pose[i]+weighted[rep[i]]*free+p.d;
         V lift={};
         if (contactMode) {
             V n={};
             const float gap=distance(pos,n);
             const float amount=max(0.f,goalGap(i)-gap);
-            if (contactMode==2) lift=n*min(contactCap,amount);
+            if (contactMode==2) lift=n*(min(contactCap,amount)*free);
             if(display) {
                 gaps[i].before=gap;
                 gaps[i].after=amount>0 && contactMode==2 ? distance(pos+lift,n) : gap;
                 contactFlags[i]=0;
                 if (deficit(gap,goalGap(i))>0) {
                     markContact(i,gap);
-                    if(contactMode==2) {
+                    if(contactMode==2 && free>0) {
                         ++hits.moved;
-                        hits.peak=max(hits.peak,min(contactCap,amount));
+                        hits.peak=max(hits.peak,min(contactCap,amount)*free);
                         if(amount>contactCap+mm*.0002f) {++hits.capped;contactFlags[i]=3;}
                     }
                 }

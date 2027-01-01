@@ -112,6 +112,17 @@
           <button id="openSurface" type="button" class="secondary" aria-haspopup="dialog" aria-controls="surfaceDialog">Bind clothing</button>
         </div>
         <div id="surfaceControls" hidden>
+          <div id="clothingScope"></div>
+          <div id="clothingOptions" hidden>
+            <label class="toggle"><input id="clothingOverride" type="checkbox" role="switch"><span class="track"></span>Override clothing for this clip</label>
+            <div id="copyClothingRow">
+              <select id="clothingSource" aria-label="Copy clothing from another animation"></select>
+              <button type="button" class="secondary" id="copyClothing">Copy</button>
+              <button type="button" class="secondary" id="resetClothing" title="Remove this clip’s clothing override">Reset</button>
+            </div>
+          </div>
+          <label class="toggle"><input id="clothingMute" type="checkbox" role="switch"><span class="track"></span>Mute clothing</label>
+          <div id="garmentMotion">
           <label class="toggle"><input id="surfaceEnabled" type="checkbox" role="switch"><span class="track"></span>Follow Surface</label>
           <label class="slider"><span class="row"><span>Follow strength</span><output id="surfaceValue" for="surfaceStrength">100%</output></span>
             <input aria-label="Follow strength" type="range" id="surfaceStrength" min="0" max="100" value="100" step="1">
@@ -151,6 +162,27 @@
               <div id="clothSliders"></div>
               <button type="button" class="secondary" id="clothReset">Reset fabric motion</button>
             </details>
+            <details id="pinPanel">
+              <summary>Paint pins <span id="pinCount"></span></summary>
+              <div id="pinFields">
+                <span>Shared across clips. Paint a cuff or seam to keep it on the rig. Erase removes painted pins only.</span>
+                <div class="segments" role="group" aria-label="Pin brush">
+                  <button type="button" id="pinBrush" aria-pressed="false">Pin</button>
+                  <button type="button" id="pinErase" aria-pressed="false">Erase</button>
+                  <button type="button" id="pinDone" aria-pressed="true">Done</button>
+                </div>
+                <label class="slider"><span class="row"><span>Radius</span><output id="pinSizeValue" for="pinSize"></output></span>
+                  <input id="pinSize" aria-label="Pin radius" type="range" min="5" max="150" value="28"></label>
+                <label class="slider"><span class="row"><span>Strength</span><output id="pinPowerValue" for="pinPower"></output></span>
+                  <input id="pinPower" aria-label="Pin strength" type="range" min="1" max="100" value="100"></label>
+                <label class="slider"><span class="row"><span>Falloff</span><output id="pinFalloffValue" for="pinFalloff"></output></span>
+                  <input id="pinFalloff" aria-label="Pin falloff" type="range" min="0" max="100" value="60"></label>
+                <div class="row"><button type="button" class="secondary" id="undoPins">Undo pins</button>
+                  <button type="button" class="secondary" id="redoPins">Redo</button>
+                  <button type="button" class="secondary" id="clearPins">Clear part</button></div>
+              </div>
+            </details>
+            <div id="pinWarning" role="status"></div>
           </div>
           <label class="toggle" id="contactMapRow"><input type="checkbox" role="switch" id="contactMap"><span class="track"></span>Show visualization</label>
           <div id="mapSettings" hidden>
@@ -162,6 +194,7 @@
             </select><i data-i="chev"></i></div>
             <div id="contactLegend" hidden></div>
             <label class="toggle" id="fabricOnlyRow"><input type="checkbox" role="switch" id="fabricOnly"><span class="track"></span>Selected fabric only</label>
+          </div>
           </div>
         </div>
       </div>
@@ -358,6 +391,11 @@
       <button type="button" id="bakeToFile" aria-pressed="false">GLB file</button>
     </div>
   </div>
+  <div id="fitChecks" hidden>
+    <label class="toggle"><input type="checkbox" role="switch" id="verifyClothing"><span class="track"></span>Check baked clothing</label>
+    <div>Replay the exported GLB at each sample and halfway between samples. This adds bake time.</div>
+    <details id="fitReport" hidden><summary id="fitSummary"></summary><div id="fitResults"></div></details>
+  </div>
   <div id="singleBake">
   <div class="bakeFields">
     <label>Motion<span class="selectbox"><select id="bakeMotion" aria-label="Motion to bake"></select><i data-i="chev"></i></span></label>
@@ -519,7 +557,7 @@
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
     <h2 id="surfaceTitle">Bind clothing</h2>
-    <span class="surfaceTag">2.0.0 · Alpha 3</span>
+    <span class="surfaceTag">2.0.0 · Alpha 4</span>
   </div>
   <p>Assign <strong>Body</strong> to skin and <strong>Garment</strong> to fitted clothing. Choose <strong>Skirt</strong>, <strong>Dress</strong> or <strong>Cape</strong> for loose fabric. The top stays attached to the rig. Use <strong>Detail</strong> for trim.</p>
   <div class="surfaceTools">
@@ -555,7 +593,9 @@
   <p>Drag the divider to resize or double-click to center it. Hold <strong>O</strong> for a full-width look at the original. Release to return. Use <strong>C</strong> again to close Compare. Comparison changes only the viewport. To try a bake, start Mica from the SoftLab sidebar, choose <strong>Bake for Blender</strong> and use <strong>Import as New Copy</strong> in Blender.</p>
   <h3>Bind clothing</h3>
   <p>Choose <strong>Clothing → Bind clothing</strong>. Mark skin and limbs as Body, fitted fabric as Garment and nearby trim as Detail. For loose pieces choose Skirt, Dress or Cape. Review <strong>Auto bind</strong> and choose <strong>Apply binding</strong>. Search distance limits rest-pose matching for fitted pieces and trim. Loose hems can reach farther.</p>
-  <p>Use <strong>Solo</strong> to paint underneath, then turn Solo off. At 100% Follow strength, linked fitted points take only the transferred body motion. <strong>Edit binding → Unbind</strong> keeps the paint.</p>
+  <p>Use <strong>Solo</strong> to paint underneath, then turn Solo off. At 100% Follow strength, linked fitted points take only the transferred body motion. Unbinding clears garment pins and clothing overrides. Body paint stays.</p>
+  <p>Select a <strong>Fabric part</strong>, open <strong>Paint pins</strong> and choose Pin. Paint on the visible fabric, or on the right in Compare. Full pins follow the original rig even during collision correction. Erase softens painted anchors. Automatic top pins are separate. Use Undo pins or Redo while painting. Choose Done or press Escape to return.</p>
+  <p>Turn on <strong>Override clothing for this clip</strong> before adjusting follow, collisions, fabric motion or mute for one animation. Turn it off to suspend your settings. Reset discards that override. The binding and painted pins stay shared. During a bake, <strong>Check baked clothing</strong> reports sampled gaps in the finished GLB, including between frames.</p>
   <h3>Clearance and collisions</h3>
   <p>Choose <strong>Detect only</strong> to check the gap without pushing fabric. <strong>Auto correct</strong> pushes it outward and brings attached trim along. Set <strong>Surface clearance</strong> in millimetres or choose a <strong>Fabric part</strong> and enable <strong>Custom clearance</strong>. Check scale, normals and fit before raising Max push.</p>
   <p>Turn on <strong>Show visualization</strong>. Compare <strong>Clearance · Before</strong> and <strong>Clearance · After</strong> on the physics side. Red is inside the skin, yellow is below target, green meets it and blue is farther away. Contact points show through the mesh. Violet dots have reached the push limit. Global counts include pre-correction samples inside fitted triangles. The selected part reports the remaining gap.</p>

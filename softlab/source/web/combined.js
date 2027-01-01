@@ -5,6 +5,7 @@ import { GLBWriter } from './glb-writer.js';
 import { axesPerBlock } from './pca.js';
 import { freezeSettings } from './bake-queue.js';
 import { mergeExpressions } from './merge-expressions.js';
+import { verifyBaked } from './bake-fit.js';
 
 const MiB = 1024 ** 2;
 const documents = new WeakMap();
@@ -162,7 +163,8 @@ async function assemble(r, estimate, shared, options) {
     const progress = (value, stage) =>
       onProgress(.92 * (complete + value * clips.length) / plans.length, label + ' · ' + stage);
     progress(0, 'Preparing');
-    const takes = await writeTakes(r, writer, clips, plan, { signal, onProgress: progress, returnTime });
+    const takes = await writeTakes(r, writer, clips, plan, { signal, onProgress: progress, returnTime,
+      verifyClothing:options.verifyClothing });
     for (const take of takes) all.set(take.plan.idx, take);
     for (const [id, track] of takes[0].tracks) {
       const added = track.width - track.old;
@@ -226,7 +228,8 @@ async function assemble(r, estimate, shared, options) {
   }));
   const expanded = meshStats.reduce((n,m) => n + m.vertices * m.added * 24, 0);
   const count = meshStats.reduce((n,m) => n + m.added, 0);
-  return { blob, filename: combinedName(r.fileName), clips, meshStats, worst, shared, expanded,
+  const fit=await verifyBaked(r,blob,doc,takes,meshStats,options);
+  return { blob, filename: combinedName(r.fileName), clips, meshStats, worst, shared, expanded, fit,
     originalClips: estimate.originalClips, tracks: (estimate.old + count) * doc.animations.length };
 }
 

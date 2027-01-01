@@ -1,4 +1,5 @@
 import { driveBlend, pairFor } from './preset-pairs.js';
+import { verifyBaked,captureClearance } from './bake-fit.js';
 import { motionSpec, trackFor, valueAt } from './blend-keys.js';
 import { includeFollowers, correcting, clothActive, contactReport } from './surface.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
@@ -94,7 +95,10 @@ export function exportLayers(r, motion) {
 
 export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometry) {
   const layers = exportLayers(r, motion);
-  check(layers.length || correcting(r.regions) || clothActive(r.regions), 'Paint a region or bind clothing before baking.');
+  const surface=r.regions.clothingFor(motion);
+  const profile={surface,surfaceStats:r.regions.surfaceStats};
+  check(layers.length || correcting(profile) || clothActive(profile) || surface?.muted || r.regions.garments.size,
+    'Paint a region, bind loose fabric or enable collision correction before baking.');
   check([5, 10, 15, 24, 30, 60].includes(fps), 'Choose an available sample rate.');
   const idx = /^clip-\d+$/.test(motion) ? Number(motion.slice(5)) : -1;
   const clip = r.clips[idx];
@@ -112,7 +116,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   const ticks = Math.round(duration * 120);
   const { affected, active, expanded, previous, nodes, old, coverage } = geometry ||
     bakeGeometry(r, r.regions.profiles.entries.size ? layers : null);
-  const cloth=clothActive(r.regions);
+  const cloth=clothActive(profile);
   const fixedIntervals=Math.min(ticks,Math.max(1,Math.ceil(duration*fps-Math.max(.0001,duration*fps*1e-7))));
   const fullIntervals = cloth ? fixedIntervals : Math.min(ticks, Math.max(1, Math.round(duration * fps)));
   const full = fullIntervals + (closed ? 0 : 1);
@@ -163,7 +167,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   const shapes = compressed ? modes + Math.ceil(modes / axesPerBlock) : frames;
   // A small local contact can disappear in a fit dominated by an entire
   // moving panel. Tighten the error target within the user's shape budget.
-  const tolerance = correcting(r.regions) || clothActive(r.regions) ? (high ? .0005 : .001) : (high ? .0025 : .01);
+  const tolerance = correcting(profile) || cloth ? (high ? .0005 : .001) : (high ? .0025 : .01);
   const sourceName = clip ? clip.name || 'Animation_' + (idx + 1) : sway ? 'Sway' : kick ? 'Nudge' : 'Settle';
   return {
     idx,
@@ -172,7 +176,10 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
     outputName: unique(sourceName + '_Baked', new Set(r.clips.map(c => c.name))),
     meshStats: [...nodes.values()].map(node => ({ ...node, added: shapes })),
     coverage,
-    maskKey: layers.filter(l => l.enabled).map(l => l.color).join(''),
+    maskKey: layers.filter(l => l.enabled).map(l => l.color).join('')+(surface?.muted?'|muted':''),
+    garmentCount:surface && !surface.muted ? surface.parts.filter(p=>p[2]!=='body' && p[2]!=='detail').length : 0,
+    garmentOverride:!!r.regions.garments.get(motionSpec(r,motion)?.id)?.enabled,
+    garmentMuted:!!surface?.muted,
     regionCount: layers.filter(l => l.enabled).length,
     blendTrack,
     closed,
@@ -448,6 +455,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
       await pulse(true);
     }
     r.changeMotion(clipPlan.kick ? 'rest' : motion);
+    const capture=!project && options.verifyClothing ? captureClearance(r,take) : null;
     if (plan.coverage) local.fill(0);
     r.poseAt(normalized(-warm));
     r.e.ch_reset();
@@ -470,6 +478,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
           'A selected bone has a collapsed transform. Remove zero scales and bake again.',
         );
         if (!project && correcting(r.regions)) {
+          capture?.(key);
           const c=contactReport(r);
           const summary=clipPlan.contact ??= { active:0,limited:0,invalid:0,peak:0 };
           if (c.moved) ++summary.active;
@@ -572,6 +581,7 @@ export async function bakeGLB(r, options = {}) {
   for (const [id, g] of tracks) channel(animation, id, 'weights', input, writer.floats(g.values));
   writer.doc.animations.unshift(animation);
   const blob = writer.finish();
+  plan.fit=await verifyBaked(r,blob,writer.doc,[take],plan.meshStats,options);
   options.onProgress?.(1, 'Ready');
   return { blob, clipName: animation.name, plan };
 }

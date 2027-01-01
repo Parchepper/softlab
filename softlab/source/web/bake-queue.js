@@ -26,7 +26,8 @@ export function inspectClips(r, enabled) {
   let geometry, error;
   try {
     if (!enabled) throw Error('Turn on All physics in Regions before baking.');
-    if (!correcting(r.regions) && !clothActive(r.regions) && !r.regions.items.some(l => l.count && (l.enabled || r.regions.profiles.entries.size)))
+    if (!correcting(r.regions) && !clothActive(r.regions) && !r.regions.garments.size && !r.regions.surface?.muted &&
+        !r.regions.items.some(l => l.count && (l.enabled || r.regions.profiles.entries.size)))
       throw Error('Paint or enable at least one region before baking.');
     if (!r.regions.profiles.entries.size) geometry = bakeGeometry(r);
   } catch (e) { error = e.message; }
@@ -44,9 +45,11 @@ export function inspectClips(r, enabled) {
     const override = r.regions.profiles.forId(id);
     const layers = r.regions.forMotion(motion).filter(l => l.enabled && l.count);
     const params = layers.map(l => [physicsSliders.map(k => l.parameters[k]), pairFor(l)?.id || '']);
-    const scope = JSON.stringify([layers.map(l => l.color), params]);
+    const surface=r.regions.clothingFor(motion);
+    const recipe=surfaceRecipe({surface,surfaceStats:r.regions.surfaceStats,pinKey:r.regions.pinKey});
+    const scope = JSON.stringify([layers.map(l => l.color), params,recipe]);
     if (!signatures.has(scope)) signatures.set(scope, fingerprint(['softlab-1.21.0', binding,
-      ...surfaceRecipe(r.regions),
+      ...recipe,
       ...layers.flatMap((l, j) => [l.values, ...params[j]])]));
     const shared = signatures.get(scope);
     let layout = geometry;
@@ -64,6 +67,7 @@ export function inspectClips(r, enabled) {
     }
     const signature = fingerprint([shared, id, clipDigest(clip), blendTrack || null]);
     return { index: i, motion, id, unknown, label, duration: clip.duration, mismatch, previous, signature,
+      clothing:surface ? (surface.muted?'Clothing muted':r.regions.garments.get(id)?.enabled?'Clothing override':'Clothing') : '',
       overridden: !!override, activeRegions: layers.length, geometry: layout,
       keys: blendTrack?.keys.length || 0, filename: batchName(r.fileName, i, label), dest, unassigned };
   });
@@ -103,15 +107,19 @@ export function freezeSettings(live) {
   const profiles = new ClipProfiles(items, live.profiles.save(live.items));
   const frozen = Object.assign(Object.create(Object.getPrototypeOf(live)), live, {
     profiles,
+    baseSurface:structuredClone(live.baseSurface),garments:structuredClone(live.garments),
+    surfaceStats:live.surfaceStats && {...live.surfaceStats,styles:structuredClone(live.surfaceStats.styles)},
+    pins:live.pins?.slice(),pinUndo:[],pinRedo:[],
     items, blendTracks: validateTracks(live.blendTracks), animated: null, onChange: null, projectChanged: null, lastBatch: null,
   });
   profiles.activate(items, motionSpec(live.rig)?.id);
+  frozen.surface=frozen.clothingFor(live.rig.motion);
   return frozen;
 }
 
 export async function runBatch(r, selection, {
   send = false, signal, returnTime = 0, event = () => {}, before = async () => {},
-  bake = bakeGLB,
+  bake = bakeGLB, verifyClothing=false,
 } = {}) {
   const jobs = Array.from(selection), live = r.regions, motion = r.motion;
   const totals = { done: 0, failed: 0, stopped: 0 };
@@ -120,9 +128,9 @@ export async function runBatch(r, selection, {
   async function run(job, number) {
     const progress = (value, stage) => event({ job, number, type: 'progress', value, stage });
     progress(0, 'Preparing');
-    const { blob, plan, clipName } = await bake(r, { ...job.options, returnTime, signal, onProgress: progress });
+    const { blob, plan, clipName } = await bake(r, { ...job.options, returnTime, signal, onProgress: progress, verifyClothing });
     const result = { job, size: blob.size, name: clipName, shapes: plan.totalShapes ??
-      plan.meshStats.reduce((n,m) => n + m.added, 0), rms: plan.error, blob };
+      plan.meshStats.reduce((n,m) => n + m.added, 0), rms: plan.error, blob, fit:plan.fit };
     let reference = job.filename;
     if (send && !signal?.aborted) {
       progress(1, 'Sending to Blender');

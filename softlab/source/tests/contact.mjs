@@ -10,6 +10,7 @@ import { bakeGLB } from '../web/bake.js';
 import { bakeCombined } from '../web/combined.js';
 import { PlaybackCache } from '../web/playback-cache.js';
 import { fitted } from './fitted.mjs';
+import { pinField,commitPins } from '../web/clothing-profiles.js';
 
 const bytes = path => Uint8Array.from(read(new URL('../' + path, import.meta.url))).buffer;
 const wasm = new WebAssembly.Module(bytes('dist/character.wasm'));
@@ -56,6 +57,16 @@ function plate(flip) {
   set({});
   assert.deepEqual(Array.from(view(43,8,Uint8Array).slice(4,7)),[2,2,2]);
   for(const i of [14,17,20]) eps(world[i],.002);
+  // A lock wins over correction. The remaining clearance deficit stays
+  // visible to the inspector. Half-strength pins allow half the push.
+  layers.pins=pinField(rig);
+  layers.pins[4]=1; layers.pins[5]=.5;
+  set({});
+  eps(world[14],-.006);
+  eps(world[17],-.002);
+  eps(world[20],.002);
+  assert(view(44,24)[4*3+1]<0);
+  layers.pins.fill(0);layers.pins=null;set({});
   const expected=world.slice();
   e.ch_cache_show();assert.deepEqual(world,expected);
   e.ch_follow();assert.deepEqual(world,pose);
@@ -135,6 +146,20 @@ for(let i=0;i<2;++i){
   }
   single.dispose();
 }
-for(const rig of [multi,r,replay,unpainted])rig.dispose();
+// Lock the entire fitted panel to the original animated rig, including
+// its unpainted trim, and re-open the actual output with a fresh solver.
+pinField(r).fill(1,vest.begin,vest.begin+vest.v);
+commitPins(layers,r.parts.length-2);
+const locked=await bakeGLB(r,{...options,verifyClothing:true});
+assert(!locked.plan.fit.warning,locked.plan.fit.warning);
+assert(locked.plan.fit.clips[0].parts[0].pinned>0);
+const replayPinned=await load(await locked.blob.arrayBuffer());
+replayPinned.changeMotion('clip-0');
+for(const t of [0,.2,.6,1.3]) {
+  replayPinned.poseAt(t);r.poseAt(t);
+  for(const p of [vest,trim]) compare(part(replayPinned.pose,p),part(r.pose,p),5e-6);
+}
+console.log('PASS  Fitted pins override contact push, carry trim and report blocked vertices in the finished file');
+for(const rig of [multi,r,replay,unpainted,replayPinned])rig.dispose();
 console.log('PASS  Compressed batch and combined bakes with body, garment and trim');
 

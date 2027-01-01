@@ -84,7 +84,7 @@ export class PlaybackCache {
     if (!different && this.revision === layers.editRevision &&
         this.link === r.blenderLink && this.projectIds === r.projectIds) return false;
     const spec = motionSpec(r);
-    const key = recipe(layers)+(layers.surfaceStats?.loose ? JSON.stringify(layers.surface) : '');
+    const key = recipe(layers)+(layers.surfaceStats?.loose ? JSON.stringify(layers.surface)+(layers.pinKey || '') : '');
     // Key edits replace immutable track objects, including undo and clear.
     const curve = trackFor(r);
     const changed = different || key !== this.key || curve !== this.curve || spec?.id !== this.spec?.id;

@@ -11,7 +11,7 @@ export const clothRanges = {
   gravity:['Gravity',0,200], inertia:['Inertia',0,100], travel:['Travel',5,600], wind:['Side wind',-100,100]
 };
 export const looseRole=role=>Object.hasOwn(clothDefaults,role);
-export const clothActive=layers=>!!layers?.surfaceStats?.loose;
+export const clothActive=layers=>!!layers?.surfaceStats?.loose && !layers.surface?.muted;
 const validGap=x=>typeof x==='number' && Number.isInteger(x*2) && x>=0 && x<=30;
 export function fabricSettings(role,raw) {
   const loose=looseRole(role);
@@ -33,8 +33,8 @@ export function fabricSettings(role,raw) {
 }
 const key = (node, primitive) => node + '/' + primitive;
 const check = (ok, msg = 'Invalid clothing setup.') => { if (!ok) throw Error(msg); };
-export const activeSurface = layers => layers?.surface?.enabled && layers.surface.strength > 0 ? layers.surface : null;
-export const correcting = layers => layers?.surface?.contact?.mode === 'correct';
+export const activeSurface = layers => !layers?.surface?.muted && layers?.surface?.enabled && layers.surface.strength > 0 ? layers.surface : null;
+export const correcting = layers => !layers?.surface?.muted && layers?.surface?.contact?.mode === 'correct';
 export const defaultContact = Object.freeze({mode:'correct', clearance:2, limit:25});
 export function contactSettings(options) {
   check(options && ['off','detect','correct'].includes(options.mode) &&
@@ -51,6 +51,8 @@ export function contactReport(r) {
 // Alpha 1 recipe, even when the user retains custom clearance values.
 export function surfaceRecipe(layers) {
   const opts=layers.surface;
+  if(opts?.muted) return ['clothing-muted',opts.parts.map(p=>p.slice(0,3))];
+  if(layers.pinKey) return ['pins-1',layers.pinKey,...surfaceRecipe({...layers,pinKey:''})];
   if (clothActive(layers)) return ['cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
     correcting(layers) ? opts.contact : null];
   if (correcting(layers)) return ['contact-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
@@ -116,6 +118,8 @@ export function prepareSurface(r, source) {
   }
   check(roles.includes('body') && roles.some(x=>x==='garment'||looseRole(x)), 'Choose a Body and at least one fabric part.');
   const settings=settingsFor(r,roles,source.gap,source.strength,source.enabled,source.contact,styles);
+  check(source.muted===undefined || typeof source.muted==='boolean');
+  if(source.muted) settings.muted=true;
   const loose=r.parts.reduce((n,p,i)=>n+(looseRole(roles[i]) ? p.v : 0),0);
   check(loose<=r.e.ch_cloth_capacity(),'This character can simulate up to '+r.e.ch_cloth_capacity().toLocaleString('en-US')+
     ' loose vertices. Reduce the fabric resolution or use Garment for fitted parts.');
@@ -199,6 +203,15 @@ export function installSurface(layers, result) {
 export function showSurface(layers,bind=false) {
   const r=layers.rig, stats=layers.surfaceStats;
   const mm=r.fit.elements[0]*.001;
+  r.e.ch_pins(+(!!layers.pins && !layers.surface?.muted));
+  if(layers.surface?.muted) {
+    r.e.ch_surface(0,0,0,mm);
+    r.e.ch_cloth_install(0);
+    r.e.ch_cache_show();
+    ++r.shapeVersion;
+    return;
+  }
+  if(bind && stats?.loose) new Float32Array(r.e.memory.buffer,r.e.ch_ptr(11),3*r.n).set(r.restPose);
   r.e.ch_surface(stats?.fitted || 0,stats?.total || 0,(activeSurface(layers)?.strength || 0) / 100,mm);
   if(bind) {
     r.e.ch_cloth_install(stats?.loose || 0);
@@ -223,7 +236,7 @@ export function showSurface(layers,bind=false) {
 // Bake masks need unpainted follower vertices, including secondary details.
 // Use the same two stages as the solver, with no per-tick JS traversal.
 export function includeFollowers(r, coverage) {
-  const includeAll=correcting(r.regions) || clothActive(r.regions);
+  const includeAll=correcting(r.regions) || clothActive(r.regions) || !!r.regions.garments?.size || !!r.regions.pins || r.regions.surface?.muted;
   if (!includeAll && !activeSurface(r.regions)) return coverage;
   const { total, panels }=r.regions.surfaceStats;
   const mask=coverage || Uint8Array.from(r.strength, x=>+(x>.001));

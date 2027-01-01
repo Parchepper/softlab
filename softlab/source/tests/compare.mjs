@@ -1,3 +1,4 @@
+import { FrameWindow } from '../web/diagnostics.js';
 import assert from 'node:assert/strict';
 import { readFileSync as read } from 'node:fs';
 import { Rig } from '../web/rig.js';
@@ -80,8 +81,13 @@ r.blenderLink.detached = true;
 assert.match(targetText(r, true, estimate), /Import as New Copy/);
 assert.equal(loopIssue(r.clips[1]), null);
 assert.equal(loopIssue({tracks:[{name:'Joint.scale',getValueSize:()=>1,values:[1,2]}]}),'Joint.scale');
+const windowStats=new FrameWindow();
+for(let i=0;i<=310;i++) windowStats.draw(i<=290 ? i*16 : 290*16+(i-290)*47,2,1920,1080);
+assert.deepEqual(windowStats.summary(),{median:16,p95:47,samples:300,width:1920,height:1080});
 const support = report({rig:r,view:{gpu:true},comparison:{active:true},regions:r.regions,
-  lastError:'file:///secret',timing:{fps:60,sim:1,draw:2,panes:2}});
+  lastError:'file:///secret',timing:{fps:60,sim:1,draw:2,panes:2,window:windowStats.summary()}});
+assert.match(support,/16 ms median.*47 ms p95.*1920 × 1080/);
+windowStats.draw(9999,1,1920,1080);assert(!windowStats.summary());
 assert.match(support, /WebGL 2.*2 viewport/);
 assert.doesNotMatch(support,/secret|file:|Private|Confidential|Hop/);
 console.log('PASS  Same-tick reference, two WebGL submissions, masks, solver state and identical compressed GLB',

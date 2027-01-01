@@ -144,7 +144,7 @@ class SceneBinding:
     def save_links(self, rig, metadata):
         # Opening the editor alone never adds a user to an action. Keep
         # references only for keyed curves and recipes still in the setup.
-        wanted = {entry['id'] for key in ('blendTracks', 'bakeRecords', 'overrides')
+        wanted = {entry['id'] for key in ('blendTracks', 'bakeRecords', 'overrides','clothingOverrides')
                   for entry in metadata.get(key, ())}
         tokens = {i.split(':')[1] for i in wanted if re.fullmatch(r'action:[0-9a-f]{24}:-?[0-9]+', i)}
         refs = rig.get(ACTION_LINKS, {})

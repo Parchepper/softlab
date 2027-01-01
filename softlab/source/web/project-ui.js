@@ -22,6 +22,7 @@ export function bindProjects(editor) {
       part: $('rigPart').value, solo: $('soloPart').checked, bones: v.bones,
       yaw: v.yaw, pitch: v.pitch, zoom: v.zoom, camera: [...v.camera],
       ...editor.comparison.snapshot(),
+      ...(editor.regions.surface && {clothingView:editor.clothing.snapshot()}),
     }, editor.projectBake.read());
   }
   function consent() {
@@ -80,7 +81,7 @@ export function bindProjects(editor) {
       r.regions.projectChanged = () => recovery.edited();
       name = projectName(filename || r.fileName);
       editor.projectBake.restore(project?.bake);
-      if (!project) return;
+      if (!project) return editor.clothing.restore();
       const v = project.view, view = editor.view;
       editor.showSetup(project.setup);
       $('rigPart').value = v.part;
@@ -102,6 +103,7 @@ export function bindProjects(editor) {
       editor.time = v.time;
       editor.playback.resume();
       editor.comparison.restore(v);
+      editor.clothing.restore(v.clothingView);
       view.dirty = true;
     },
   };

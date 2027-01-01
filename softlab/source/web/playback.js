@@ -203,7 +203,7 @@ export function bindPlayback(editor) {
     // Rebuild after releasing the brush. Reposing a moving mesh between
     // dabs would slide the target out from under the pointer.
     const drag = editor.view.drag?.kind;
-    if (drag === 'paint' || drag === 'erase' || drag === 'smooth') return false;
+    if (['paint','erase','smooth','pin','unpin'].includes(drag)) return false;
     const edited = cache.refresh();
     if (edited) spec = cache.spec;
     const switched = enabled !== $('enableRig').checked;

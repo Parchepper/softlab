@@ -1,4 +1,4 @@
-# SoftLab 2.0.0 Alpha 3 for Blender
+# SoftLab 2.0.0 Alpha 4 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -8,14 +8,23 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
-## Clothing in 2.0.0 Alpha 3
+## Clothing in 2.0.0 Alpha 4
+
+### New in Alpha 4
+
+- Choose an animation and enable **Override clothing for this clip**. Adjust follow strength, collision mode, clearance, push limit, wind or any fabric setting. **Mute clothing** bypasses the binding, loose solver and contact correction. Separately painted body regions remain active. With the override off, changes affect every clip still using the character defaults.
+- Turn the override off to suspend it, turn it back on to restore it, or use **Reset** to remove it. **Copy** takes a snapshot of another clip’s effective clothing settings. Body overrides, painted pins and roles stay independent.
+- Choose a **Fabric part → Paint pins → Pin**. Paint directly on visible, linked fabric. A full pin keeps a cuff or seam on the animated rig, even when correction would push it. Use fractional strength or falloff for softer transitions. **Erase**, **Undo pins**, **Redo** and **Clear part** affect painted anchors on the chosen part only. Automatic top pins are separate and still respond to contact. Use **Ctrl+Z** and **Ctrl+Shift+Z** for pin history while the brush is active. Choose **Done** or press **Escape** to return to the previous view.
+- Turn on **Check baked clothing** in the bake dialog to reopen each exported GLB in memory. SoftLab samples every physics key and the midpoint of each interval, with no new correction. The report lists minimum gaps, peak shortfalls, the largest drop in minimum clearance from the corrected simulation at matching keys, affected poses, time of the largest shortfall and per-mesh shape sizes. A small compression error across a whole garment can still hide a local intersection. Check the reported poses manually.
+- Verification is optional because it needs time and an extra copy of the rig. Exports over 180 MiB or 256 MiB of new expanded shapes skip the extra replay. For more than one million part and key combinations on a clip, the report omits the comparison to the simulated minimum. An incomplete report leaves the GLB available. Gap checks use local samples. They cannot certify a collision-free animation.
+- **Help → Support report** shows median and 95th-percentile intervals for up to 300 recent playback frames along with canvas size. Frame intervals include display pacing. CPU simulation and rendering submission are listed separately. Start playback again to measure a new run.
 
 ### Bind the fabric
 
 1. Keep the skin under the garment and its normals pointing out. Use separate skinned meshes or material primitives for the body, fabric and trim. Model the character upright at the intended scale. SoftLab reads glTF distances in metres.
 2. Choose **Clothing → Bind clothing**. Check the suggested roles. Mark the underlying skin and limbs as **Body**. Use **Garment** for a fitted layer or **Skirt**, **Dress** or **Cape** for a moving panel. Mark nearby edging as **Detail** and unrelated parts as **Ignore**.
 3. Choose **Auto bind**, review the counts and click **Apply binding**. **Search distance** (default 20 mm) controls rest-pose matching for fitted fabric and details. Loose hems can extend farther. Unmatched points retain their original motion. If a detail attaches to the wrong layer, reduce the distance and bind again.
-4. Play a clip or scrub the timeline. Press **C** for a comparison. **Follow Surface** transfers painted body motion to fitted fabric. With strength at 100%, a linked vertex uses that motion once, even if you also painted the garment. Use **Selection → Solo** to reach the skin, then turn Solo off. **Edit binding → Unbind** removes clothing links and keeps your paint.
+4. Play a clip or scrub the timeline. Press **C** for a comparison. **Follow Surface** transfers painted body motion to fitted fabric. With strength at 100%, a linked vertex uses that motion once, even if you also painted the garment. Use **Selection → Solo** to reach the skin, then turn Solo off. **Edit binding → Unbind** removes links, clothing overrides and painted pins. Body paint is preserved. Rebinding keeps pins on vertices that remain linked and retains motion settings for matching roles.
 
 ### Set the clearance and inspect collisions
 
@@ -40,7 +49,7 @@ Choose a **Fabric part** and view **Pins and free fabric**. Blue follows the rig
 
 ### Save, bake and check
 
-Settings apply across the character’s clips. Motion reflects each action, active regions, overrides and blend keys. Editing fabric settings invalidates affected playback checkpoints. Save a project or setup to retain the binding. With **Send Selected Character**, wait for **Regions synced** and save the Blender file. SoftLab rebuilds the links from your choices when you reopen the character.
+Binding roles and painted pins are shared. A clip can override clothing independently from its body physics and blend keys. Editing clothing changes the preview and bake status of affected clips. Save a project or setup to retain the binding, custom pins and overrides. A project also includes the source character, selected fabric, visualization, timeline and bake preferences. It rebuilds playback checkpoints when reopened. Export baked GLBs separately. With **Send Selected Character**, wait for **Regions synced** and save the Blender file. SoftLab rebuilds the links from your choices when you reopen the character.
 
 Single, batch and combined GLB bakes include the fabric, linked details and enabled correction. Inspect the exported animation between samples. For fast motion, try a higher sample rate or **High detail**. Start with a low-resolution garment. The upper limit is 50,000 loose vertices per character and available memory may lower it. A complex body also increases the cost of collision checks.
 

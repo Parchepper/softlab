@@ -1,6 +1,7 @@
 import { inspectClips, makeJob, runBatch, batchName, statusOf } from './bake-queue.js';
 import { canZip, zipBakes, ZIP_LIMIT } from './bake-zip.js';
 import { bakeCombined, combinedDefaults, combinedEstimate, combinedName } from './combined.js';
+import { clearFit,showFit } from './fit-ui.js';
 
 const $ = id => document.getElementById(id);
 const mb = bytes => (bytes / 1e6).toFixed(1) + ' MB';
@@ -182,7 +183,8 @@ export function bindBatch(editor, sending) {
       const record = r.regions.bakeRecords.find(rec => rec.id === clip.id);
       const meta = [clip.duration.toFixed(2) + ' s'];
       if (clip.overridden) meta.push('Override');
-      if (!clip.activeRegions) meta.push('No active regions');
+      if (clip.clothing) meta.push(clip.clothing);
+      if (!clip.activeRegions && !clip.clothing) meta.push('No active regions');
       row.job = null;
       let problem = '';
       try {
@@ -313,6 +315,7 @@ export function bindBatch(editor, sending) {
   }
   function lock() {
     const running = busy();
+    $('verifyClothing').disabled=running;
     $('combinedTab').disabled = combinedSave.disabled = cap.disabled = tolerance.disabled = running;
     for (const id of ['bakeToFile','bakeToBlender','singleTab','batchTab','batchAll','batchNone','batchChanged'])
       $(id).disabled = running;
@@ -376,9 +379,11 @@ export function bindBatch(editor, sending) {
     }
     progress.value = 0;
     status.textContent = 'Preparing ' + jobs.length + ' clips…';
+    clearFit();
     lock();
     try {
       const totals = await runBatch(editor.rig, jobs, {
+        verifyClothing:$('verifyClothing').checked,
         send, signal: controller.signal, returnTime: editor.time, before,
         event({ job, number, type, result, value, stage, message }) {
           const row = rows[job.index];
@@ -390,6 +395,7 @@ export function bindBatch(editor, sending) {
             return;
           }
           if (result) {
+            showFit(result.fit);
             outputs.set(row.index, result);
             drawOutput(row);
             showFiles();
@@ -438,8 +444,10 @@ export function bindBatch(editor, sending) {
     progress.value = 0;
     status.dataset.error = 'false';
     status.textContent = 'Preparing the selected clips…';
+    clearFit();
     try {
       const result = await bakeCombined(editor.rig, jobs, {
+        verifyClothing:$('verifyClothing').checked,
         ...settings(), signal: controller.signal, returnTime: editor.time,
         onProgress(value, stage) {
           progress.value = value;
@@ -448,6 +456,7 @@ export function bindBatch(editor, sending) {
       });
       lastResult = { ...result, key: signature(jobs), recipes: new Map(jobs.map(j => [j.index, j.recipe])) };
       showCombined(lastResult);
+      showFit(result.fit);
       save(result.blob, result.filename);
       status.textContent = 'Download requested. In Godot, play ' + result.clips[0].name + ' in AnimationPlayer.';
     } catch (e) {

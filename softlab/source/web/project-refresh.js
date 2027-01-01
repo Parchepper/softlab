@@ -92,13 +92,13 @@ export function previewRefresh(original, next, project) {
   });
   const motion = m => m.startsWith('clip-') ? 'clip-' + remap[+m.slice(5)] : m;
   const setup = { ...project.setup, id: next.id, file: next.fileName, motion: motion(project.setup.motion) };
-  for (const field of ['blendTracks', 'bakeRecords', 'overrides'])
+  for (const field of ['blendTracks', 'bakeRecords', 'overrides','clothingOverrides'])
     if (setup[field]) setup[field] = setup[field].map(t => ({ ...t, id: ids.get(t.id) }));
   const { single, batch } = project.bake;
   const rows = batch.rows.length ? clips.map(() => ({ checked: true, mode: '', loop: true })) : [];
   batch.rows.forEach((row, i) => { rows[remap[i]] = { ...row }; });
   const bake = {
-    batchTab: project.bake.batchTab, batch: { ...batch, rows },
+    ...project.bake, batch: { ...batch, rows },
     single: single && { ...single, motion: motion(single.motion) },
   };
   return { same: false, changed, added, project: validateSettings({ ...project, clips, setup, bake }) };

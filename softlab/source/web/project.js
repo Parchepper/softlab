@@ -43,7 +43,7 @@ export function validateSettings(project) {
       /^source:\d+-[a-f0-9]{1,8}:\d+$/.test(clip.id) && !ids.has(clip.id));
     ids.add(clip.id);
   }
-  for (const entries of [setup.blendTracks, setup.bakeRecords, setup.overrides]) {
+  for (const entries of [setup.blendTracks, setup.bakeRecords, setup.overrides,setup.clothingOverrides]) {
     if (entries === undefined) continue;
     check(Array.isArray(entries) && entries.every(t => ids.has(t?.id)));
   }
@@ -53,7 +53,10 @@ export function validateSettings(project) {
     between(v.zoom, .3, 22) && between(v.yaw, -1e8, 1e8) && between(v.pitch, -1.58, 1.58) &&
     Array.isArray(v.camera) && v.camera.length === 3 && v.camera.every(x => between(x,-1e7,1e7)) &&
     typeof v.part === 'string' && /^(mesh|bone):\d+$/.test(v.part), 'Invalid project view settings.');
-  check(bake && bool(bake.batchTab));
+  const cv=v.clothingView;
+  if(cv!==undefined) check(setup.surface && cv && Number.isInteger(cv.part) && cv.part>=0 &&
+    bool(cv.map) && bool(cv.only) && ['before','after','points','pins'].includes(cv.display),'Invalid clothing view.');
+  check(bake && bool(bake.batchTab) && (bake.verifyClothing===undefined || bool(bake.verifyClothing)));
   const { single, batch } = bake;
   if (single !== null) check(single && (motionOK(single.motion, n) || single.motion === 'nudge') &&
     bool(single.loop) && rates.includes(single.fps) && qualities.includes(single.compression));
@@ -80,6 +83,8 @@ export function snapshotProject(r, view, bake) {
   // Carry only curves for animations in the file. Live Action references
   // and the local helper's opaque receipt identifiers stay with Blender.
   delete saved.clipBindings;
+  if(saved.clothingOverrides) saved.clothingOverrides=saved.clothingOverrides.filter(t=>portable.has(t.id))
+    .map(t=>({...t,id:portable.get(t.id)}));
   const sceneFps = r.blenderLink?.target?.fps;
   if (!saved.frameRate && Number.isFinite(sceneFps) && sceneFps >= 1 && sceneFps <= 120)
     saved.frameRate = sceneFps;
@@ -159,6 +164,10 @@ export function restoreProject(r, project) {
   r.projectIds = clips.map(c => c.id);
   const regions = new Regions(r);
   regions.load(setup);
+  if(view.clothingView) {
+    const i=view.clothingView.part,stats=regions.surfaceStats;
+    check(stats?.matched[i] && stats.roles[i]!=='detail','The selected fabric is missing.');
+  }
   r.changeMotion(setup.motion);
   r.poseAt(view.time);
   r.e.ch_reset();

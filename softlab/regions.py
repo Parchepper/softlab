@@ -128,6 +128,9 @@ def _metadata(data):
         # Store roles with the persistent object and material block, never a
         # transient glTF node number or any executable solver addresses.
         out['surface'] = dict(version=1, enabled=opts['enabled'], gap=opts['gap'], strength=opts['strength'])
+        _require(type(opts.get('muted',False)) is bool)
+        if opts.get('muted'):
+            out['surface']['muted']=True
         if 'contact' in opts:
             contact = opts['contact']
             _require(isinstance(contact, dict) and contact.get('mode') in ('off', 'detect', 'correct')
@@ -136,6 +139,33 @@ def _metadata(data):
                      and type(contact.get('limit')) is int and 1 <= contact['limit'] <= 60,
                      'Invalid clothing collision settings.')
             out['surface']['contact'] = dict(mode=contact['mode'], clearance=contact['clearance'], limit=contact['limit'])
+    if 'clothingOverrides' in data:
+        rows = data['clothingOverrides']
+        _require('surface' in out and isinstance(rows,list) and len(rows)<=256)
+        seen, accepted = set(), []
+        for row in rows:
+            _require(isinstance(row,dict))
+            key = row.get('id')
+            _require(isinstance(key,str) and len(key)<=128 and key not in seen and
+                     re.fullmatch(r'action:[a-f0-9]{24}:-?\d+|scene:timeline|source:\d+-[a-f0-9]{1,8}:\d+',key))
+            seen.add(key)
+            _require(all(type(row.get(k)) is bool for k in ('enabled','follow','muted')))
+            _require(type(row.get('strength')) is int and 0<=row['strength']<=100)
+            _require(isinstance(row.get('fabrics'),list) and 0<len(row['fabrics'])<=4096)
+            checked=dict(id=key,enabled=row['enabled'],follow=row['follow'],muted=row['muted'],
+                         strength=row['strength'],fabrics=[])
+            for pair in row['fabrics']:
+                _require(isinstance(pair,list) and len(pair)==2 and pair[0] in FABRICS)
+                role, style=pair
+                checked['fabrics'].append([role,None if style is None else _fabric(role,style)])
+            if 'contact' in row:
+                c=row['contact']
+                _require(isinstance(c,dict) and c.get('mode') in ('off','detect','correct') and
+                         type(c.get('clearance')) in (int,float) and 0<=c['clearance']<=30 and
+                         int(c['clearance']*2)==c['clearance']*2 and type(c.get('limit')) is int and 1<=c['limit']<=60)
+                checked['contact']=dict(mode=c['mode'],clearance=c['clearance'],limit=c['limit'])
+            accepted.append(checked)
+        out['clothingOverrides']=accepted
     if 'frameRate' in data:
         rate = data['frameRate']
         _require(type(rate) in (int, float) and (rate == 0 or 1 <= rate <= 120))
@@ -296,6 +326,8 @@ class RegionSync:
             offsets[node, part] = slice(pos, pos+n)
             pos += n
         vectors = np.zeros((len(setup['regions']), self.n), dtype='<f4')
+        pins = None
+        ordering = []
         claimed = set()
         selected = []
         for block in blocks:
@@ -318,7 +350,13 @@ class RegionSync:
                 if 'fabric' in block:
                     row.append(_fabric(role, block['fabric']))
                 selected.append(row)
+                ordering.append(block.get('surfaceOrder',len(ordering)))
             _, size, inverse = self._order(node, part)
+            if 'clothingPins' in block:
+                _require(block.get('surfaceRole') in FABRICS)
+                if pins is None:
+                    pins=np.zeros(self.n,dtype='<f4')
+                pins[offsets[node,part]]=_unpack(block['clothingPins'],size)[inverse]
             _require(len(block['layers']) == len(vectors))
             for values, blob in zip(vectors, block['layers']):
                 if blob is not None:
@@ -327,7 +365,15 @@ class RegionSync:
         if 'surface' in setup:
             assigned = {row[2] for row in selected}
             _require('body' in assigned and assigned.intersection(FABRICS), 'Incomplete saved clothing setup.')
+            # Settings follow object identity even when the GLB exporter
+            # visits material primitives or objects in a different order.
+            _require(sorted(ordering)==list(range(len(selected))))
+            selected=[part for _,part in sorted(zip(ordering,selected))]
             setup['surface']['parts'] = selected
+            for row in setup.get('clothingOverrides',()):
+                _require([s[0] for s in row['fabrics']]==[p[2] for p in selected if p[2] in FABRICS])
+            if pins is not None:
+                setup['clothingPins']=_encode(pins)
         for region, values in zip(setup['regions'], vectors):
             region.update(_encode(values))
         return setup
@@ -343,6 +389,9 @@ class RegionSync:
         layout = [tuple(p) for p in msg['layout']]
         _require(sorted(layout) == sorted(self.layout), 'These regions belong to another mesh layout.')
         layers = [_decode(item, self.n) for item in data['regions']]
+        pins=_decode(data['clothingPins'],self.n) if 'clothingPins' in data else None
+        _require(pins is None or 'surface' in meta)
+        ordering={}
         roles, fabrics = {}, {}
         if 'surface' in meta:
             selected = data['surface'].get('parts')
@@ -354,14 +403,20 @@ class RegionSync:
                 _require((i,j) in allowed and (i,j) not in roles and role in ('body','detail',*FABRICS))
                 if len(row)==4:
                     fabrics[i,j] = _fabric(role,row[3])
+                ordering[i,j]=len(roles)
                 roles[i,j] = role
             _require('body' in roles.values() and set(roles.values()).intersection(FABRICS))
+            for row in meta.get('clothingOverrides',()):
+                _require([s[0] for s in row['fabrics']]==[r for r in roles.values() if r in FABRICS])
         blocks, tokens, checked = [], {}, {}
         keys = [objects[link.object_id].softlab_mesh_key for link in self.binding.nodes.values()
                 if link.object_id in objects]
         pos = 0
         for node, part, n in layout:
             masks = [values[pos:pos+n] for values in layers]
+            anchor=pins[pos:pos+n] if pins is not None else None
+            if anchor is not None and np.any(anchor):
+                _require(roles.get((node,part)) in FABRICS,'Pins must belong to a fabric part.')
             pos += n
             if (node, part) not in roles and not any(np.any(v) for v in masks):
                 continue
@@ -390,6 +445,11 @@ class RegionSync:
                                vertices=vertices, layers=packed))
             if (node, part) in roles:
                 blocks[-1]['surfaceRole'] = roles[node,part]
+                blocks[-1]['surfaceOrder'] = ordering[node,part]
+            if anchor is not None and np.any(anchor):
+                weights=np.zeros(size,dtype='<f4')
+                np.maximum.at(weights,inverse,anchor)
+                blocks[-1]['clothingPins']=base64.b64encode(zlib.compress(weights,2)).decode('ascii')
             if (node, part) in fabrics:
                 blocks[-1]['fabric'] = fabrics[node,part]
         # Validate and encode the entire edit before touching the saved setup.

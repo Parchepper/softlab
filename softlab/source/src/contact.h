@@ -125,7 +125,7 @@ void contacts() {
         // A reflected node reverses the triangle winding in world space.
         const float n2=dot(n,n);
         normal[i]=followDelta(k);
-        world[i]=pose[i]+mixDelta(i);
+        world[i]=pose[i]+mixDelta(i)*mobility(i);
         scratch[rep[i]]=0;
         if (contactFlags) contactFlags[i]=0;
         if (gaps) gaps[i].before=gaps[i].after=1.e20f;
@@ -146,7 +146,7 @@ void contacts() {
         for(int k=0;k<panelLinks;++k) {
             const auto &row=surfaceLinks[k];
             const int i=row.target;
-            world[i]+=normal[i]*min(scratch[rep[i]],contactCap);
+            world[i]+=normal[i]*(min(scratch[rep[i]],contactCap)*mobility(i));
             const int *t=indexBuffer+faceOf(row)*3;
             const V a=world[t[0]],n=cross(world[t[1]]-a,world[t[2]]-a);
             if (dot(n,n)>1.e-24f)
@@ -163,15 +163,15 @@ void contacts() {
         if (contactMode==1) {
             if(gaps) gaps[i].after=gaps[i].before;
             normal[i]=base;
-            world[i]=pose[i]+mixDelta(i);
+            world[i]=pose[i]+mixDelta(i)*mobility(i);
             continue;
         }
         {
             const float amount=scratch[rep[i]];
             const float lift=min(amount,contactCap);
-            if (amount>0) {
+            if (amount>0 && mobility(i)>0) {
                 ++hits.moved;
-                hits.peak=max(hits.peak,lift);
+                hits.peak=max(hits.peak,lift*mobility(i));
                 if (amount>contactCap+mm*.0002f) {
                     ++hits.capped;
                     if (contactFlags) contactFlags[i]=3;
@@ -179,7 +179,7 @@ void contacts() {
             }
             normal[i]=base*followMix+normal[i]*lift;
         }
-        world[i]=pose[i]+finalDelta(i);
+        world[i]=pose[i]+finalDelta(i)*mobility(i);
     }
 }
 

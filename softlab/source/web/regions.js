@@ -5,6 +5,8 @@ import { validateRecords } from './bake-history.js';
 import { setupFormat } from './rig.js';
 import { prepareSurface, installSurface, showSurface, contactSettings, fabricSettings, settingsFor } from './surface.js';
 import { clipId, ClipProfiles } from './overrides.js';
+import { clothingFor,editClothing,rebindClothing,saveClothing,restoreClothing,storeClothing,
+  switchClothing,updatePins,linkedPins } from './clothing-profiles.js';
 
 const palette = [
   '#3df9b5',
@@ -175,6 +177,11 @@ export class Regions {
     this.profiles = new ClipProfiles(this.items);
     this.frameRate = 0;
     this.surface = this.surfaceStats = null;
+    this.baseSurface=null;
+    this.garments=new Map();
+    this.pins=null;
+    this.pinKey='';
+    this.pinUndo=[];this.pinRedo=[];
     this.blendTracks = [];
     this.bakeRecords = [];
     this.animated = null;
@@ -201,7 +208,26 @@ export class Regions {
     return !!this.surface || !!this.profiles.entries.size || !!this.blendTracks.length || !this.defaultLayer || this.current.count > 0;
   }
   setSurface(result) {
+    const pins=result && linkedPins(this.rig,result.stats,this.pins,false,result.data);
+    this.baseSurface=result?.settings || null;
+    rebindClothing(this,this.baseSurface);
+    this.pinUndo=[];this.pinRedo=[];
+    updatePins(this,pins);
     installSurface(this, result);
+    switchClothing(this,this.rig.motion);
+    this.notifyChange();
+  }
+  clothingFor(motion) { return clothingFor(this,motion); }
+  overrideClothing(action,sourceMotion) { editClothing(this,action,sourceMotion); }
+  muteClothing(muted) {
+    if(!this.surface || !!this.surface.muted===muted) return;
+    this.surface={...this.surface};
+    if(muted) this.surface.muted=true;
+    else delete this.surface.muted;
+    const current=this.garments.get(clipId(this.rig));
+    if(current?.enabled) current.value=this.surface;
+    else this.baseSurface=this.surface;
+    showSurface(this,!muted);
     this.notifyChange();
   }
   tuneFabric(index,value) {
@@ -211,31 +237,30 @@ export class Regions {
     if(JSON.stringify(style)===JSON.stringify(stats.styles[index])) return;
     const styles=stats.styles.slice(); styles[index]=style;
     this.surface=settingsFor(this.rig,stats.roles,s.gap,s.strength,s.enabled,s.contact,styles);
+    if(s.muted) this.surface.muted=true;
     stats.styles=styles;
-    showSurface(this);
-    this.notifyChange();
+    storeClothing(this);
   }
   tuneContact(value) {
     if (!this.surface) throw Error('Bind clothing first.');
     const contact=contactSettings(value);
     if (JSON.stringify(this.surface.contact)===JSON.stringify(contact)) return;
     this.surface={...this.surface,contact};
-    showSurface(this);
-    this.notifyChange();
+    storeClothing(this);
   }
   tuneSurface(enabled, strength) {
     if (!this.surface || typeof enabled !== 'boolean' || !Number.isInteger(strength) || strength<0 || strength>100)
       throw Error('Check the Follow Surface settings.');
     if (this.surface.enabled===enabled && this.surface.strength===strength) return;
     this.surface={...this.surface, enabled, strength};
-    showSurface(this);
-    this.notifyChange();
+    storeClothing(this);
   }
   forMotion(motion) {
     return this.profiles.view(this.items, clipId(this.rig, motion));
   }
   activateMotion(motion) {
-    if (!this.profiles.activate(this.items, clipId(this.rig, motion))) return false;
+    const changed=switchClothing(this,motion);
+    if (!this.profiles.activate(this.items, clipId(this.rig, motion)) && !changed) return false;
     this.animated = null;
     this.compile();
     ++this.editRevision;
@@ -435,6 +460,8 @@ export class Regions {
   }
   save() {
     const r = this.rig;
+    const base=this.baseSurface || this.surface;
+    const pins=this.pins && encode(r,{values:this.pins});
     // A JSON backup can accompany Save Source GLB outside Blender.
     const bindings = r.blenderLink?.target?.clips?.map(c => c?.id || null);
     return {
@@ -445,8 +472,9 @@ export class Regions {
       active: this.index,
       ...(bindings && { clipBindings: bindings }),
       ...(this.frameRate && { frameRate: this.frameRate }),
-      ...(this.surface && { surface: { ...this.surface, parts: this.surface.parts.map(row=>row.length===4 ? [...row.slice(0,3),{...row[3]}] : row.slice()),
-        ...(this.surface.contact && { contact:{...this.surface.contact} }) } }),
+      ...(base && {surface:structuredClone(base)}),
+      ...(pins && {clothingPins:{encoding:pins.encoding,data:pins.data}}),
+      ...(this.garments.size && {clothingOverrides:saveClothing(this)}),
       ...(this.profiles.entries.size && { overrides: this.profiles.save(this.items) }),
       ...(this.blendTracks.length && { blendTracks: validateTracks(this.blendTracks) }),
       ...(this.bakeRecords.length && { bakeRecords: validateRecords(this.bakeRecords) }),
@@ -513,6 +541,9 @@ export class Regions {
     if (data.overrides !== undefined && (!Array.isArray(data.overrides) || data.overrides.length > 256))
       throw Error('Invalid animation overrides.');
     const overrides = (data.overrides || []).map(o => ({ ...o }));
+    if(data.clothingOverrides!==undefined && (!Array.isArray(data.clothingOverrides) || data.clothingOverrides.length>256))
+      throw Error('Invalid clothing overrides.');
+    const clothing=(data.clothingOverrides || []).map(o=>({...o}));
     if (!segments && (data.clipBindings || r.blenderLink?.target)) {
       const links = data.clipBindings;
       if (links && (!Array.isArray(links) || links.length !== r.clips.length ||
@@ -525,7 +556,7 @@ export class Regions {
         if (ids.has(previous)) throw Error('Duplicate clip links in this setup.');
         ids.set(previous, motionSpec(r, 'clip-' + i)?.id || previous);
       });
-      for (const entry of [...tracks, ...records, ...overrides]) entry.id = ids.get(entry.id) || entry.id;
+      for (const entry of [...tracks, ...records, ...overrides,...clothing]) entry.id = ids.get(entry.id) || entry.id;
       validateTracks(tracks);
       validateRecords(records);
     }
@@ -562,7 +593,26 @@ export class Regions {
     const profiles = new ClipProfiles(items, overrides);
     const associated = associateTracks(r, tracks);
     const surface = prepareSurface(r, data.surface);
-    if (surface || this.surface) installSurface(this,surface);
+    const garments=restoreClothing(surface?.settings,data.surface,clothing);
+    let pins=null;
+    if(data.clothingPins!==undefined) {
+      let a=decode(r,data.clothingPins);
+      if(segments) {
+        const sorted=new Float32Array(r.n);
+        for(const [i,j,dest] of segments) sorted.set(a.subarray(i,j),dest);
+        a=sorted;
+      }
+      // Use the staged binding. The live links still belong to the open setup.
+      pins=linkedPins(r,surface?.stats,a,true,surface?.data);
+    }
+    this.garments=garments;
+    this.baseSurface=surface?.settings || null;
+    this.pinUndo=[];this.pinRedo=[];
+    if (surface || this.surface) {
+      updatePins(this,pins);
+      installSurface(this,surface);
+      switchClothing(this,r.motion);
+    }
     this.lastBatch = null;
     this.blendTracks = associated;
     this.profiles = profiles;

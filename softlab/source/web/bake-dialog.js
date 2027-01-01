@@ -1,6 +1,9 @@
 import { bakeBlend, bakePlan, bakeGLB, loopIssue } from './bake.js';
 import { bindBatch } from './batch-dialog.js';
 import { motionSpec } from './blend-keys.js';
+import { clearFit,showFit } from './fit-ui.js';
+import { inspectClips,makeJob } from './bake-queue.js';
+import { remember } from './bake-history.js';
 
 const $ = (id) => document.getElementById(id);
 export function outputFile(r, name) {
@@ -73,10 +76,11 @@ export function bindBake(editor) {
   let remembered = null, previewMotion, openedRig;
   editor.projectBake = {
     read() {
-      return { single: dialog.open ? opts() : remembered, ...editor.batchPrefs.read() };
+      return { single: dialog.open ? opts() : remembered,verifyClothing:$('verifyClothing').checked,...editor.batchPrefs.read() };
     },
     restore(state) {
       remembered = state?.single || null;
+      $('verifyClothing').checked=!!state?.verifyClothing;
       previewMotion = editor.rig.motion;
       editor.batchPrefs.restore(state);
     },
@@ -175,7 +179,9 @@ export function bindBake(editor) {
       info.textContent = [
         plan.duration.toFixed(2) + ' s',
         plan.samples + ' samples',
-        regions + ' region' + (regions === 1 ? '' : 's'),
+        ...((regions || !r.regions.surface) ? [regions + ' region' + (regions === 1 ? '' : 's')] : []),
+        ...(plan.garmentMuted ? ['Clothing muted'] : plan.garmentCount ?
+          [plan.garmentCount+' fabric part'+(plan.garmentCount===1?'':'s'),plan.garmentOverride?'Clothing override':'Shared clothing'] : []),
         ...(r.regions.profiles.entries.size ? [r.regions.profiles.forId(motionSpec(r, motion.value)?.id)
           ? 'Animation override' : 'Character defaults'] : []),
         plan.blendTrack ? plan.blendTrack.keys.length + ' blend key' +
@@ -197,6 +203,9 @@ export function bindBake(editor) {
   }
   $('bakeGlb').onclick = () => {
     if (!editor.rig || editor.baking) return;
+    editor.clothing.stop();
+    $('fitChecks').hidden=!editor.regions.surfaceStats;
+    clearFit();
     editor.presets.finishBlend();
     editor.view.finish();
     playing = editor.playing;
@@ -263,12 +272,15 @@ export function bindBake(editor) {
     loop.disabled = true;
     cancel.textContent = 'Stop';
     message.textContent = 'Preparing the character…';
+    clearFit();
+    $('verifyClothing').disabled=true;
     progress.value = 0;
     progress.hidden = false;
     try {
       await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
       const { blob, clipName, plan } = await bakeGLB(editor.rig, {
         ...opts(),
+        verifyClothing:$('verifyClothing').checked,
         returnTime: editor.time,
         signal: controller.signal,
         onProgress: (value, stage) => {
@@ -278,6 +290,18 @@ export function bindBake(editor) {
       });
       const filename = outputFile(editor.rig, clipName);
       showChecks(plan, blob.size);
+      showFit(plan.fit);
+      function completed(reference) {
+        if(plan.idx<0) return;
+        // Use the same recipe and eligibility as the queue. History is
+        // optional for unlinked actions and clips outside the batch limits.
+        try {
+          const info=inspectClips(editor.rig,true),clip=info.clips[plan.idx];
+          const job=makeJob(editor.rig,info,clip,plan.fps,compression.value,plan.closed);
+          remember(editor.regions,{id:job.id,recipe:job.recipe,loop:job.closed,fps:plan.fps,
+            quality:compression.value,result:reference || job.filename});
+        } catch { /* The GLB still belongs to the user. */ }
+      }
       $('bakeTarget').textContent = targetText(editor.rig, send, plan, clipName);
       hint.textContent = 'Exact · ' + plan.shapes + ' new shapes per mesh.';
       if (plan.compressed) {
@@ -311,6 +335,7 @@ export function bindBake(editor) {
           await editor.rig.blenderLink.sync?.flush();
           const receipt = await editor.rig.blenderLink.send(blob, Number(rate.value), plan.closed, plan.idx);
           const link = editor.rig.blenderLink;
+          completed(receipt.id);
           if (plan.idx >= 0) link.receipts = { ...link.receipts, [plan.idx]: receipt.id };
           link.staged = [...new Set([...(link.staged || []), plan.idx < 0 ? clipName : plan.idx])];
           const choice = link.canApply && !link.detached && link.target?.clips[plan.idx]?.kind !== 'AMBIGUOUS'
@@ -327,6 +352,7 @@ export function bindBake(editor) {
         message.textContent =
           'Ready · ' + (blob.size / 1e6).toFixed(1) + ' MB. Choose “' + clipName + '” in Blender or Godot.';
         download.click();
+        completed(/^[a-zA-Z0-9_.-]{1,200}$/.test(filename)?filename:null);
       }
     } catch (err) {
       if (err.name === 'AbortError') {
@@ -342,6 +368,7 @@ export function bindBake(editor) {
     } finally {
       posting = false;
       $('combinedTab').disabled = $('batchTab').disabled = $('singleTab').disabled = false;
+      $('verifyClothing').disabled=false;
       cancel.disabled = toBlender.disabled = toFile.disabled = false;
       controller = null;
       editor.baking = false;

@@ -3,6 +3,26 @@ import pkg from '../package.json' with { type: 'json' };
 // Allowlist every output, even error values. Never copy raw exceptions,
 // model data, names, paths, URLs, connection credentials or browser metadata.
 const number = x => Number.isFinite(x) && x >= 0 ? Math.round(x * 10) / 10 : 0;
+// Draw-to-draw intervals include scheduling and display pacing. CPU work
+// and renderer submission are measured separately by the editor.
+export class FrameWindow {
+  constructor() { this.samples=new Float64Array(300);this.reset(); }
+  reset() { this.last=null;this.total=0; }
+  draw(now,panes,width,height) {
+    if(panes!==this.panes || width!==this.w || height!==this.h) {
+      this.reset();
+      this.panes=panes;this.w=width;this.h=height;
+    }
+    if(this.last!==null && now>this.last) this.samples[this.total++%this.samples.length]=now-this.last;
+    this.last=now;
+  }
+  summary() {
+    const n=Math.min(this.total,this.samples.length);
+    if(!n) return null;
+    const sorted=this.samples.slice(0,n).sort();
+    return {median:(sorted[(n-1)>>1]+sorted[n>>1])/2,p95:sorted[Math.ceil(n*.95)-1],samples:n,width:this.w,height:this.h};
+  }
+}
 export function report(editor) {
   const { rig, view, timing, lastError } = editor;
   return [
@@ -14,6 +34,8 @@ export function report(editor) {
       number(editor.regions.surfaceStats.loose)+' loose · '+(editor.regions.surface.contact?.mode || 'off')] : []),
     timing ? number(timing.fps) + ' fps · ' + number(timing.panes) + ' viewport(s) at last measurement' : 'Play for one second to measure timing',
     timing ? 'CPU per frame · ' + number(timing.sim) + ' ms simulation · ' + number(timing.draw) + ' ms drawing and submission' : '',
+    timing?.window ? 'Frame intervals · '+number(timing.window.median)+' ms median · '+number(timing.window.p95)+
+      ' ms p95 · '+number(timing.window.samples)+' samples · '+number(timing.window.width)+' × '+number(timing.window.height)+' canvas' : '',
     'Last error · ' + (['LOAD','PREVIEW','BAKE','SEND','SETUP','GRAPHICS'].includes(lastError) ? lastError : 'none'),
   ].filter(Boolean).join('\n');
 }
