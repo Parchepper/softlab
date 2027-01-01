@@ -22,6 +22,7 @@ assert(!saved.warning, saved.warning);
 if (restore) {
   layers.loadLinked(saved);
   assert.equal(layers.surface.strength,80);
+  assert.deepEqual(layers.surface.contact,{mode:'correct',clearance:3.5,limit:18});
   assert(layers.surfaceStats.total>0);
   assert.equal(layers.surfaceStats.total,layers.surfaceStats.requested);
   assert(rig.parts[layers.surfaceStats.roles.indexOf('garment')].name.includes('Renamed'));
@@ -48,7 +49,8 @@ if (restore) {
     if (doc.nodes[part.nodeIndex].name === 'Belly') rig.mask.fill(.8, part.begin, part.begin + part.v);
   layers.commitMask();
   const roles=rig.parts.map(p=>({Belly:'body','Test vest':'garment'})[doc.nodes[p.nodeIndex].name] || 'ignore');
-  layers.setSurface(prepareSurface(rig,settingsFor(rig,roles,20,80)));
+  layers.setSurface(prepareSurface(rig,settingsFor(rig,roles,20,80,true,{mode:'correct',clearance:3.5,limit:18})));
+  assert(rig.e.ch_contact_info(2)>0);
   layers.setParameters(layers.current.parameters, 'abdomen');
   const source = list().clips.filter(c => ['Hop','Wave'].includes(c.label));
   assert.equal(source.length, 2);

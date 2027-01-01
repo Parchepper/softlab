@@ -1,6 +1,6 @@
 import { driveBlend, pairFor } from './preset-pairs.js';
 import { motionSpec, trackFor, valueAt } from './blend-keys.js';
-import { includeFollowers } from './surface.js';
+import { includeFollowers, correcting, contactReport } from './surface.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MotionBasis, axesPerBlock } from './pca.js';
 import { GLBWriter, shapeWriter } from './glb-writer.js';
@@ -94,7 +94,7 @@ export function exportLayers(r, motion) {
 
 export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometry) {
   const layers = exportLayers(r, motion);
-  check(layers.length, 'Paint a region or enable an existing region before baking.');
+  check(layers.length || correcting(r.regions), 'Paint a region or enable an existing region before baking.');
   check([5, 10, 15, 24, 30, 60].includes(fps), 'Choose an available sample rate.');
   const idx = /^clip-\d+$/.test(motion) ? Number(motion.slice(5)) : -1;
   const clip = r.clips[idx];
@@ -161,7 +161,9 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   }
   const cached = compressed && active * frames * 12 <= 48 * 1024 ** 2;
   const shapes = compressed ? modes + Math.ceil(modes / axesPerBlock) : frames;
-  const tolerance = high ? 0.0025 : 0.01;
+  // A small local contact can disappear in a fit dominated by an entire
+  // moving panel. Tighten the error target within the user's shape budget.
+  const tolerance = correcting(r.regions) ? (high ? .0005 : .001) : (high ? .0025 : .01);
   const sourceName = clip ? clip.name || 'Animation_' + (idx + 1) : sway ? 'Sway' : kick ? 'Nudge' : 'Settle';
   return {
     idx,
@@ -466,6 +468,14 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
           r.e.ch_local_offsets() >= 0,
           'A selected bone has a collapsed transform. Remove zero scales and bake again.',
         );
+        if (!project && correcting(r.regions)) {
+          const c=contactReport(r);
+          const summary=clipPlan.contact ??= { active:0,limited:0,invalid:0,peak:0 };
+          if (c.moved) ++summary.active;
+          if (c.capped) ++summary.limited;
+          if (c.invalid) ++summary.invalid;
+          summary.peak=Math.max(summary.peak,c.push);
+        }
         for (const group of groups.values()) {
           // Shared fits store only unique rows. Copy the first row at
           // each closed clip's endpoint when writing the final sampler.

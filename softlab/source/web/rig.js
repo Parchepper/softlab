@@ -356,6 +356,7 @@ export class Rig {
     // Capture the skinned bind pose once. Binding must be independent of
     // the currently selected animation, expression weights and playhead.
     self.restPose = self.pose.slice();
+    for (const p of self.parts) p.reflected = p.mesh.matrixWorld.determinant() < 0;
     if (!e.ch_setup()) fail('The mesh has invalid connectivity.');
     await preparePreview(self);
     self.totalSelected = 0;

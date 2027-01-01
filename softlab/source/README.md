@@ -1,4 +1,4 @@
-# SoftLab editor · Engine 2.0.0 Alpha 1
+# SoftLab editor · Engine 2.0.0 Alpha 2
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
@@ -16,16 +16,26 @@ Launch the editor from Blender to return a bake. The sidebar checks the destinat
 
 For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
 
-## Fitted clothing in 2.0.0 Alpha 1
+## Fitted clothing and body collisions in 2.0.0 Alpha 2
 
 1. Start with a copy of your character. Keep the body under the fabric and export clothing as separate meshes or material primitives. Use **Selection → Solo** to paint the body, then turn Solo off.
 2. Choose **Clothing → Bind clothing**. Check the suggested roles. **Body** drives the motion, **Garment** follows the body and **Detail** follows matched garment faces. Use **Ignore** for hair, accessories and unrelated parts. The filter and **Assigned only** help with long lists.
 3. Choose **Auto bind**. SoftLab searches the rest pose for nearby triangles within **Search distance** (default 20 mm). Review the linked counts and choose **Apply binding**. Points outside the search keep their own motion. A larger distance can attach fabric to the wrong limb.
-4. Play a clip or scrub the timeline. **Follow strength** blends the garment’s existing response with body motion. At 100% the linked points use the transferred motion once, even where you already painted the garment. At 0% or with **Follow Surface** off, they use their original response. **Edit binding → Unbind** removes links and keeps the paint.
+4. Play a clip or scrub the timeline. **Follow strength** blends the garment’s existing response with body motion. At 100% the linked points use the transferred motion once, even where you already painted the garment. At 0% or with **Follow Surface** off, they keep their own response. Collision correction is independent. **Edit binding → Unbind** removes links and keeps the paint.
 
 The binding and strength apply to all clips. Motion reflects each clip’s active regions, overrides and blend keys. Single, batch and combined bakes include linked clothing automatically. Save the project or setup to keep the binding. When using **Send Selected Character**, wait for **Regions synced** and save the .blend. Reopening rebuilds links from the saved roles and distance.
 
-Alpha 1 transfers secondary motion to fitted clothing. It cannot repair an existing intersection, fill missing body geometry or simulate loose fabric, contact or self-collision. Check the result in extreme poses before baking.
+### Check and correct clipping
+
+New bindings start with **Clothing → Body collisions → Auto correct**. Bindings saved with Alpha 1 open with collisions **Off** so existing work keeps its original appearance.
+
+- **Detect only** counts contact samples before correction without moving the garment. **Inside** tracks negative gaps. **Below clearance** includes penetrations and points too close to the skin. One vertex can contribute more than one sample.
+- **Auto correct** pushes linked fabric out from the animated body and carries attached details with it. Default **Clearance** is 2 mm. **Max push** limits outward correction to 25 mm by default. These settings apply to all clips, even with no paint or a muted region. Turn off both collision correction and Follow Surface to restore the garment’s original response.
+- **Show contact points** draws through the character on the simulated side. Yellow indicates a gap below clearance, red indicates penetration and violet indicates a correction limited by Max push. The overlay never enters a bake. Inspect the garment from several angles with markers off as well.
+- Check the readout while scrubbing. If a point hits the limit, review mesh scale, normals, roles and fit before raising the cap. Unstable or collapsed triangles can cause checks to be skipped. **Search distance** controls which points bind in the rest pose. **Clearance** controls the gap to aim for during animation.
+- **Auto correct** is included in single, batch and combined GLB exports. Corrected bakes aim for tighter compression within the shape budget. Use a higher sample rate or **High detail** for fast motion. Inspect the exported animation, especially between samples.
+
+This is a local, one-way correction for fitted clothing with underlying skin and outward-facing body triangles. It cannot guarantee separation everywhere. Unbound points, contacts with other limbs, edge crossings and fast motion between samples can still clip. Loose cloth dynamics, friction and self-collision are outside this alpha.
 
 ## Animation overrides and frame controls in 1.22.1
 
@@ -267,7 +277,7 @@ Export the armature and bound mesh together as a binary GLB. Include the animati
 - The loader uses the default scene, primitive-level selection, the first four joint influences, animated node transforms and position morphs. Meshopt is supported. Static meshes can also be painted and moved with Test sway.
 - The preview shows material colors, vertex colors, basic texture and alpha cutout shading. It simplifies transparency and lighting. It skips advanced PBR maps. Per-map preview size is capped at 2,048 pixels on the longer side with a shared 16-megapixel budget.
 - Linked files, required Draco or KTX2 compression and GPU-instanced meshes are unsupported. Hard limits include 180 MiB of input, one million imported vertices, two million triangles and 4,096 mesh primitives. Split vertices count toward the limit. Memory and frame rate depend on geometry, selected area, screen size and hardware. A lower-detail game mesh usually gives a smoother preview.
-- The editor adds spring motion to the animated surface. It does not generate an internal volume mesh or solve collisions between clothing, skin or limbs. Use **Save setup** for editable SoftLab parameters and **Bake GLB** for a playable animation.
+- The editor adds spring motion to the animated surface. Body collisions can correct local gaps on linked fitted garments. The solver does not generate an internal volume mesh. Use **Save setup** for editable SoftLab parameters and **Bake GLB** for a playable animation.
 
 ### Character implementation
 
@@ -324,7 +334,7 @@ npm run build
 npm test
 ```
 
-Use `npm run web` for UI changes that reuse the compiled character module. The extension loads the files in `../app/`. Copy the contents of `dist/` there before packaging the extension. Run `python tests/local.py` to test a complete GLB round trip with Mica.
+Use `npm run web` for UI changes that reuse the compiled character module. The extension loads the files in `../app/`. Keep `web/character.html` in the source folder when packaging. Blender’s local helper serves this UI fragment only to the active session. Start the editor from the SoftLab panel in Blender. Copy the contents of `dist/` there before packaging the extension. Run `python tests/local.py` to test a complete GLB round trip with Mica.
 
 ## Verification
 

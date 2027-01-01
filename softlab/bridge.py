@@ -348,7 +348,7 @@ class Request(BaseHTTPRequestHandler):
 
     def do_GET(self):
         s = self.server
-        private = self.path in ('/session', '/source.glb', '/project.softlab', '/regions', '/presets',
+        private = self.path in ('/session', '/panel', '/source.glb', '/project.softlab', '/regions', '/presets',
                                 '/recovery', '/recovery.softlab')
         if not self.allowed(private):
             return self.reply(403, {'error': 'Open this editor from Blender.'})
@@ -359,6 +359,15 @@ class Request(BaseHTTPRequestHandler):
                 return self.reply(200, read_presets(s.presets_file))
             except (OSError, ValueError, RecursionError):
                 return self.reply(409, {'error': 'Cannot read the preset library. Existing presets are protected.'})
+        if self.path == '/panel':
+            # Serve the fixed, packaged UI fragment after the local session check.
+            try:
+                panel = (APP.parent / 'source' / 'web' / 'character.html').read_bytes()
+            except OSError:
+                return self.reply(404, {'error': 'Missing editor panel. Reinstall the Blender add-on.'})
+            self.headers_for(200, 'text/html; charset=utf-8', len(panel))
+            self.wfile.write(panel)
+            return
         if self.path == '/session':
             status = dict(name=s.source.name, size=s.size, canApply=s.can_apply, regions=s.regions)
             if s.source.suffix.lower() == '.softlab':

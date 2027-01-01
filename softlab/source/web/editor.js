@@ -573,7 +573,9 @@ export class CharacterEditor {
       this.last = now;
       if (this.view.dirty) {
         const t = performance.now();
+        if (this.regions?.surface?.contact && !$('enableRig').checked) this.rig.e.ch_follow();
         this.view.draw();
+        this.clothing.reportContacts(now);
         this.layout.updateClock();
         this.viewMs += performance.now() - t;
         ++this.frames;
@@ -770,6 +772,7 @@ export class CharacterEditor {
       this.view.finish();
       this.regions.notifyChange();
       this.rig.e.ch_reset();
+      if (!$('enableRig').checked) this.rig.e.ch_follow();
       this.playback.resume();
       this.refreshCount();
       ++this.rig.shapeVersion;

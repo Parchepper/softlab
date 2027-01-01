@@ -4,7 +4,7 @@ import { motionSpec, validateTracks } from './blend-keys.js';
 import { bindingDigest, clipDigest, fingerprint, remember } from './bake-history.js';
 import { pairFor } from './preset-pairs.js';
 import { physicsSliders } from './regions.js';
-import { activeSurface } from './surface.js';
+import { surfaceRecipe, correcting } from './surface.js';
 
 function safe(text) {
   return text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '-')
@@ -26,7 +26,7 @@ export function inspectClips(r, enabled) {
   let geometry, error;
   try {
     if (!enabled) throw Error('Turn on All physics in Regions before baking.');
-    if (!r.regions.items.some(l => l.count && (l.enabled || r.regions.profiles.entries.size)))
+    if (!correcting(r.regions) && !r.regions.items.some(l => l.count && (l.enabled || r.regions.profiles.entries.size)))
       throw Error('Paint or enable at least one region before baking.');
     if (!r.regions.profiles.entries.size) geometry = bakeGeometry(r);
   } catch (e) { error = e.message; }
@@ -46,7 +46,7 @@ export function inspectClips(r, enabled) {
     const params = layers.map(l => [physicsSliders.map(k => l.parameters[k]), pairFor(l)?.id || '']);
     const scope = JSON.stringify([layers.map(l => l.color), params]);
     if (!signatures.has(scope)) signatures.set(scope, fingerprint(['softlab-1.21.0', binding,
-      ...(activeSurface(r.regions) ? ['follow-1',r.regions.surface] : []),
+      ...surfaceRecipe(r.regions),
       ...layers.flatMap((l, j) => [l.values, ...params[j]])]));
     const shared = signatures.get(scope);
     let layout = geometry;

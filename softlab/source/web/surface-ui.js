@@ -1,4 +1,4 @@
-import { prepareSurface, settingsFor, suggestRoles } from './surface.js';
+import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport } from './surface.js';
 
 const $ = id => document.getElementById(id);
 const count = n => n.toLocaleString('en-US');
@@ -9,6 +9,34 @@ export function bindClothing(editor) {
   const gap = $('surfaceGap'), only = $('surfaceOnly'), report = $('surfaceReport');
   const button = $('bindSurface'), apply = $('applySurface'), remove = $('removeSurface');
   const slider = $('surfaceStrength'), toggle = $('surfaceEnabled');
+  const mode=$('contactMode'), margin=$('contactGap'), cap=$('contactLimit');
+  const status=$('contactStatus'), note=$('contactNote');
+  const map=$('contactMap');
+  map.onchange=()=>{
+    $('contactLegend').hidden=!map.checked;
+    editor.view.dirty=true;
+  };
+  let lastPaint=-Infinity;
+  function reportContacts(now=Infinity) {
+    const c=editor.regions?.surface?.contact;
+    if (!c || c.mode==='off' || !editor.rig) return;
+    if (editor.playing && now-lastPaint<100) return;
+    lastPaint=Number.isFinite(now) ? now : -Infinity;
+    if (!$('enableRig').checked) {
+      status.textContent='Turn on All physics to check clothing.';
+      note.textContent='';
+      return;
+    }
+    const q=contactReport(editor.rig), auto=c.mode==='correct';
+    status.textContent=count(q.inside)+' inside · '+count(q.near)+' below clearance';
+    const notes=[];
+    if (auto) notes.push(count(q.moved)+' vertices pushed · '+q.push.toFixed(1)+' mm peak');
+    else notes.push(q.inside ? 'Deepest contact '+q.depth.toFixed(1)+' mm' : 'Checking only · Fabric unchanged');
+    if (q.capped) notes.push(count(q.capped)+' at limit');
+    if (q.invalid) notes.push(count(q.invalid)+' checks skipped');
+    note.textContent=notes.join(' · ');
+    note.classList.toggle('warning',!!(q.capped || q.invalid || (!auto && q.inside)));
+  }
   let rig, roles, rows = [], proposal = null, running = false;
   function render() {
     const { surface: opts, surfaceStats: stats } = editor.regions;
@@ -23,6 +51,18 @@ export function bindClothing(editor) {
     const skipped = stats.requested-stats.total;
     $('surfaceCount').textContent = count(stats.total) + ' linked' +
       (skipped ? ' · ' + count(skipped) + ' unmatched' : '') + ' · All clips';
+    const c=opts.contact || {...defaultContact,mode:'off'};
+    mode.value=c.mode;
+    $('contactMapRow').hidden=!editor.rig.e.ch_ptr(43);
+    $('contactLegend').hidden=!map.checked || $('contactMapRow').hidden;
+    $('contactPanel').hidden=c.mode==='off';
+    $('contactLimitRow').hidden=c.mode!=='correct';
+    for (const [field,value] of [[margin,c.clearance],[cap,c.limit]]) {
+      field.value=value;
+      field.style.setProperty('--fill',((value-Number(field.min))/(Number(field.max)-Number(field.min))*100)+'%');
+      $(field.id+'Value').value=value+' mm';
+    }
+    reportContacts();
   }
   function refresh() {
     if (!$('enableRig').checked) editor.rig.e.ch_follow();
@@ -32,6 +72,11 @@ export function bindClothing(editor) {
   toggle.onchange = slider.oninput = () => {
     if (!editor.regions.surface || editor.busy || editor.baking) return;
     editor.regions.tuneSurface(toggle.checked, Number(slider.value));
+    refresh();
+  };
+  mode.onchange=margin.oninput=cap.oninput=()=>{
+    if (!editor.regions?.surface || editor.busy || editor.baking) return;
+    editor.regions.tuneContact({mode:mode.value,clearance:margin.valueAsNumber,limit:cap.valueAsNumber});
     refresh();
   };
   function filter() {
@@ -134,7 +179,9 @@ export function bindClothing(editor) {
   };
   button.onclick=async()=>{
     if (running || !rig || editor.rig!==rig) return;
-    const opts=settingsFor(rig,roles,gap.valueAsNumber,editor.regions.surface?.strength ?? 100);
+    const prior=editor.regions.surface;
+    const opts=settingsFor(rig,roles,gap.valueAsNumber,prior?.strength ?? 100,prior?.enabled ?? true,
+      prior ? prior.contact : defaultContact);
     running=true;
     dialog.setAttribute('aria-busy','true');
     report.className='';
@@ -168,13 +215,13 @@ export function bindClothing(editor) {
       rig.strength.subarray(p.begin,p.begin+p.v).some(x=>x>.001));
     dialog.close();
     editor.notify(!next ? 'Clothing unbound. All paint retained.' :
-      !driving ? 'Bound. Paint a Body mesh or enable its region to see motion.' :
+      !driving && next.settings.contact?.mode!=='correct' ? 'Bound. Paint a Body mesh or enable its region to see motion.' :
       'Follow Surface linked '+count(next.stats.total)+' vertices across all clips.');
   }
   apply.onclick=()=>{if (proposal) commit(proposal);};
   remove.onclick=()=>{
     if (window.confirm('Remove clothing links for this character? Your regions and paint will stay.')) commit(null);
   };
-  return { render };
+  return { render, reportContacts };
 }
 

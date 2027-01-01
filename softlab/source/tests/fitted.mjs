@@ -2,7 +2,7 @@
 // attributes so the fixture exercises skinning, mesh order and UV-free data.
 import { GLBWriter } from '../web/glb-writer.js';
 
-export async function fitted(source) {
+export async function fitted(source,inset=0) {
   const writer = new GLBWriter(source.slice(0)), d = writer.doc;
   const core = d.nodes.find(n=>n.name==='Belly');
   const base = d.meshes[core.mesh].primitives[0];
@@ -18,7 +18,8 @@ export async function fitted(source) {
       const first=P.length/3, cols=17;
       for(let row=lo;row<=hi;row++) for(let col=1;col<=cols;col++){
         const i=row*36+col;
-        P.push(pos[3*i],pos[3*i+1],pos[3*i+2]+distance);
+        const dent=inset*Math.max(0,1-((col-9)/6)**2-((row-9)/5)**2);
+        P.push(pos[3*i],pos[3*i+1],pos[3*i+2]+distance-dent);
         J.push(...joints.subarray(i*4,i*4+4));
         W.push(...weights.subarray(i*4,i*4+4));
         if(col<cols && row<hi) {

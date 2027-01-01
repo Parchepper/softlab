@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync as read, readdirSync } from 'node:fs';
 const load = (p) => read(new URL('../' + p, import.meta.url), 'utf8');
-const page = load('dist/index.html'),
+const shell = load('dist/index.html');
+const panel = load('web/character.html');
+assert.equal(shell, load('web/index.html'));
+assert.ok(shell.includes('id="blenderLaunch"') && !shell.includes('id="characterApp"'));
+assert.ok(!/<(?:script|iframe|object|html|body)\b/i.test(panel));
+const page = shell + panel,
   js = load('dist/app.js'),
   style = load('dist/style.css');
 const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
 assert.equal(ids.length, new Set(ids).size);
 assert.equal((page.match(/<main\b/g) || []).length, 1);
-assert.ok(page.includes('SoftLab · Character Editor'));
+assert.ok(page.includes('SoftLab for Blender · Character Editor'));
 assert.ok(page.includes('data-tool="smooth"'));
 assert.ok(page.includes('data-layout="blender"'));
 assert.equal(page.match(/data-switch-view/g).length, 2);
@@ -21,6 +26,7 @@ for (const id of [
   'frameNumber', 'prevFrame', 'nextFrame', 'previewFps', 'autoFps', 'fpsSource',
   'clipOverride', 'copySource', 'copyOverride', 'resetOverride', 'clipScope', 'clipSettings',
   'surfaceDialog', 'openSurface', 'surfaceList', 'surfaceEnabled', 'surfaceStrength', 'bindSurface', 'applySurface',
+  'contactMode', 'contactPanel', 'contactGap', 'contactLimit', 'contactStatus', 'contactNote', 'contactMap', 'contactLegend',
   'compareView', 'holdOriginal', 'splitHandle', 'originalBadge', 'physicsBadge',
   'bakeChecks', 'bakeTarget', 'bakeTotals', 'bakeMeshes', 'copyReport', 'supportText',
   'batchTab', 'batchStart', 'batchList', 'batchResume', 'batchZip', 'batchRetry',

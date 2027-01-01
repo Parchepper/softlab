@@ -55,10 +55,9 @@ await build({
   legalComments: 'none',
   banner: { js: '/*! Licenses in THIRD_PARTY.txt */' },
 });
-const page = read('web/index.html', 'utf8')
-  .replace('<!-- CHARACTER_EDITOR -->', () => read('web/character.html', 'utf8'));
+// The editor panel is served only to the connected Blender session.
+copy('web/index.html', 'dist/index.html');
 const css = ['style', 'character', 'blender'].map((name) => read('web/' + name + '.css', 'utf8')).join('\n');
-write('dist/index.html', page);
 write('dist/style.css', css);
 copy('web/Mica.glb', 'dist/Mica.glb');
 copy('web/fonts/inter.woff2', 'dist/inter.woff2');

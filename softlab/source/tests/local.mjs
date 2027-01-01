@@ -13,6 +13,12 @@ const { origin, key } = JSON.parse(read(0, 'utf8'));
 const transport = (path, opts) =>
   fetch(origin + path, { ...opts, headers: { ...opts.headers, Origin: origin } });
 const client = localClient(key, transport);
+const launch = await (await fetch(origin + '/')).text();
+assert.ok(launch.includes('id="blenderLaunch"') && !launch.includes('id="characterApp"'));
+assert.equal((await fetch(origin + '/panel')).status, 403);
+await assert.rejects(localClient('wrong-session', transport).panel(), /Open this editor/);
+assert.equal(await client.panel(), read(new URL('../web/character.html', import.meta.url), 'utf8'));
+console.log('PASS  Blender panel requires the current local session');
 await assert.rejects(localClient('wrong-session', transport).source(), /Open this editor/);
 const info = await client.info(),
   bytes = await client.source();

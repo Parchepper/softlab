@@ -82,5 +82,5 @@ export function driveBlend(regions, percent) {
       },
     };
   }
-  regions.retune();
+  regions.retune(true);
 }

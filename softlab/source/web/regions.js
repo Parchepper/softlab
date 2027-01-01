@@ -3,7 +3,7 @@
 import { associateTracks, motionSpec, validateTracks } from './blend-keys.js';
 import { validateRecords } from './bake-history.js';
 import { setupFormat } from './rig.js';
-import { prepareSurface, installSurface, showSurface } from './surface.js';
+import { prepareSurface, installSurface, showSurface, contactSettings } from './surface.js';
 import { clipId, ClipProfiles } from './overrides.js';
 
 const palette = [
@@ -204,6 +204,14 @@ export class Regions {
     installSurface(this, result);
     this.notifyChange();
   }
+  tuneContact(value) {
+    if (!this.surface) throw Error('Bind clothing first.');
+    const contact=contactSettings(value);
+    if (JSON.stringify(this.surface.contact)===JSON.stringify(contact)) return;
+    this.surface={...this.surface,contact};
+    showSurface(this);
+    this.notifyChange();
+  }
   tuneSurface(enabled, strength) {
     if (!this.surface || typeof enabled !== 'boolean' || !Number.isInteger(strength) || strength<0 || strength>100)
       throw Error('Check the Follow Surface settings.');
@@ -356,7 +364,7 @@ export class Regions {
   response(layer) {
     return this.animated?.settings(layer) ?? layer.parameters;
   }
-  retune() {
+  retune(deferDraw=false) {
     const { e, staging, activeIds } = this.rig;
     const count = e.ch_retune_begin();
     for (const layer of this.items) {
@@ -367,6 +375,7 @@ export class Regions {
         p.rigCohesion / 100, p.rigTravel * 0.032);
     }
     e.ch_retune_end();
+    if (!deferDraw && this.surface) e.ch_cache_show();
     ++this.rig.shapeVersion;
   }
   compile() {
@@ -425,7 +434,8 @@ export class Regions {
       active: this.index,
       ...(bindings && { clipBindings: bindings }),
       ...(this.frameRate && { frameRate: this.frameRate }),
-      ...(this.surface && { surface: { ...this.surface, parts: this.surface.parts.map(row=>row.slice()) } }),
+      ...(this.surface && { surface: { ...this.surface, parts: this.surface.parts.map(row=>row.slice()),
+        ...(this.surface.contact && { contact:{...this.surface.contact} }) } }),
       ...(this.profiles.entries.size && { overrides: this.profiles.save(this.items) }),
       ...(this.blendTracks.length && { blendTracks: validateTracks(this.blendTracks) }),
       ...(this.bakeRecords.length && { bakeRecords: validateRecords(this.bakeRecords) }),

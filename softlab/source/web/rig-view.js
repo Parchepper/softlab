@@ -213,10 +213,14 @@ export class RigView extends Viewer {
     }
     // Floor and annotations each occupy their own persistent layer. Only the
     // deformed surface needs to be refreshed on a normal playback frame.
-    if (this.bones || this.overlayKey !== key) {
-      this.overlayKey = this.bones ? null : key;
+    const contact=r.regions?.surface?.contact;
+    const markers=contact && contact.mode!=='off' && $('contactMap').checked &&
+      $('enableRig').checked && r.e.ch_ptr(43);
+    if (markers || this.bones || this.overlayKey !== key) {
+      this.overlayKey = this.bones || markers ? null : key;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
+      if (markers) this.contactPoints(markers);
       if (this.bones) this.eachPane(g, () => this.skeleton());
       if (this.blender || w > 740) this.axes();
     }
@@ -238,6 +242,36 @@ export class RigView extends Viewer {
         : 'WebGL 2 is unavailable. Enable hardware acceleration in your browser for faster playback.';
     }
     this.dirty = false;
+  }
+  // Project the garment points above either renderer, only on the physics
+  // pane. A small screen grid keeps dense panels readable while orbiting.
+  contactPoints(ptr) {
+    const pane=this.panes.find(p=>!p.original);
+    if (!pane) return;
+    const r=this.rig, g=this.g, {panels}=r.regions.surfaceStats;
+    const levels=new Uint8Array(r.e.memory.buffer,ptr,r.n);
+    const links=new Int32Array(r.e.memory.buffer,r.e.ch_ptr(42),panels*4);
+    const solo=r.parts[r.soloIndex], source=r.world;
+    const size=4, cols=Math.ceil(pane.width/size), rows=Math.ceil(this.h/size);
+    if (this.dots?.length!==cols*rows) this.dots=new Uint8Array(cols*rows);
+    this.dots.fill(0);
+    const [a,b,c]=this.camera, [rx,,rz]=this.right, [ux,uy,uz]=this.up;
+    for(let k=0;k<panels;k++){
+      const i=links[k*4], level=levels[i];
+      if (!level || (solo && (i<solo.begin || i>=solo.begin+solo.v))) continue;
+      const x=source[i*3]-a,y=source[i*3+1]-b,z=source[i*3+2]-c;
+      const u=Math.floor((pane.width*.5+this.scale*(x*rx+z*rz))/size);
+      const v=Math.floor((this.h*.5-this.scale*(x*ux+y*uy+z*uz))/size);
+      if(u>=0&&u<cols&&v>=0&&v<rows) this.dots[v*cols+u]=Math.max(this.dots[v*cols+u],level);
+    }
+    g.save();
+    g.beginPath();g.rect(pane.x,0,pane.width,this.h);g.clip();
+    const colors=['','#ffcc54','#ff524e','#cc85ff'];
+    for(let i=0;i<this.dots.length;i++) if(this.dots[i]){
+      g.fillStyle=colors[this.dots[i]];
+      g.fillRect(pane.x+(i%cols)*size,Math.floor(i/cols)*size,3,3);
+    }
+    g.restore();
   }
   ensurePick() {
     if (this.pickKey === this.projectionKey) return;

@@ -106,7 +106,7 @@ void nearest(int node,V p, Link &best,float &limit) {
         if (da<=limit) nearest(a,p,best,limit);
     }
 }
-bool pass(int from,int to,float gap) {
+bool prepare(int from) {
     int total=0;
     for(int f=0;f<faces;++f){
         const int *index=indices+3*f;
@@ -117,6 +117,9 @@ bool pass(int from,int to,float gap) {
     }
     if (!total) return false;
     used=1;build(0,0,total);
+    return true;
+}
+void pass(int to,float gap) {
     for (int i=0;i<verts;++i) if (roles[i]==to) {
         const V p=points[i];
         float best=gap*gap;
@@ -127,7 +130,6 @@ bool pass(int from,int to,float gap) {
         links[size++]=l;
         roles[i]|=128;
     }
-    return true;
 }
 extern "C" {
 EMSCRIPTEN_KEEPALIVE int sl_bind_layout(int n,int f) {
@@ -140,17 +142,26 @@ EMSCRIPTEN_KEEPALIVE int sl_bind_layout(int n,int f) {
 }
 EMSCRIPTEN_KEEPALIVE int sl_bind_ptr(int slot) {return slot>=0 && slot<4 ? int(slots[slot]) : 0;}
 EMSCRIPTEN_KEEPALIVE int sl_bind_panels() {return panels;}
+EMSCRIPTEN_KEEPALIVE int sl_bind_count() {return size;}
 EMSCRIPTEN_KEEPALIVE int sl_bind(float gap,int details) {
     if (!points || !(gap>0 && std::isfinite(gap))) return -1;
     for(int i=0;i<verts;i++)
         if (!std::isfinite(dot(points[i],points[i])) || roles[i]>3) return -1;
     for(int i=0;i<faces*3;i++) if (indices[i]<0 || indices[i]>=verts) return -1;
     size=panels=0;
-    if (!pass(1,2,gap)) return -2;
+    if (!prepare(1)) return -2;
+    pass(2,gap);
     panels=size;
     // Only fully matched panel faces may drive details. A panel can never
     // read from a detail, and the second pass cannot be its own source.
-    if (details && size) pass(2|128,3,gap);
+    // One row per vertex at most. Store body-to-panel queries after the
+    // followers so they never enter a mask or drive a body displacement.
+    if (size && prepare(2|128)) {
+        if (details) pass(3,gap);
+        const int followers=size;
+        pass(1,gap);
+        return followers;
+    }
     return size;
 }
 }

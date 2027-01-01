@@ -48,7 +48,8 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[43], top;
+uintptr_t buffers[44], top;
+unsigned char *contactFlags;
 surface::Link *surfaceLinks;
 int panelLinks, totalLinks;
 float followMix;
@@ -77,9 +78,10 @@ inline V transform(const float *m, V p) {
 // Followers do not feed back into the body integrator or its checkpoints.
 // Reuse the normal scratch until the next display pass. Panel displacements
 // are interpolated first, so trim receives the strength exactly once.
+inline int faceOf(const surface::Link &l) { return l.face<0 ? ~l.face : l.face; }
 inline V followDelta(int k) {
     const auto &link=surfaceLinks[k];
-    const int *tri=indexBuffer+3*link.face;
+    const int *tri=indexBuffer+3*faceOf(link);
     const auto source=[k](int i){return k<panelLinks ? weighted[rep[i]] : normal[i];};
     return source(tri[0])*(1-link.b-link.c)+source(tri[1])*link.b+source(tri[2])*link.c;
 }
@@ -87,6 +89,7 @@ inline V mixDelta(int i) {
     const V raw=normal[i];
     return followMix==1 ? raw : raw*followMix+weighted[rep[i]]*(1-followMix);
 }
+#include "contact.h"
 void output() {
     // Contiguous copy for the unchanged skin, sparse corrections for the mask.
     if (affected < nv / 2) {
@@ -99,7 +102,8 @@ void output() {
         for (int i = 0; i < nv; ++i)
             world[i] = pose[i] + weighted[rep[i]];
     }
-    if (followMix>0) for(int k=0;k<totalLinks;k++){
+    if (contactMode) contacts();
+    else if (followMix>0) for(int k=0;k<totalLinks;k++){
         const int i=surfaceLinks[k].target;
         normal[i]=followDelta(k);
         world[i]=pose[i]+mixDelta(i);
@@ -279,10 +283,16 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     mirror = reserve<int>(41, n);
     surfaceLinks=nullptr;
     totalLinks=panelLinks=0;
+    contactMode=reverseCount=0;
+    hits={};
     followMix=0;
     buffers[42]=0;
     if (top+16+sizeof(surface::Link)*n <= 510u*1024*1024)
         surfaceLinks=reserve<surface::Link>(42,n);
+    buffers[43]=0;
+    contactFlags=nullptr;
+    if (surfaceLinks && top+16+n<=510u*1024*1024)
+        contactFlags=reserve<unsigned char>(43,n);
     mirrorBegin = mirrorEnd = mirrorHits = 0;
     activeColor = 0xb5f93d;
     regional = false;
@@ -290,12 +300,36 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     return int(top);
 }
 EMSCRIPTEN_KEEPALIVE int ch_ptr(int slot) {
-    return slot >= 0 && (slot <= 33 || slot == 37 || slot == 40 || slot == 41 || slot == 42) ? int(buffers[slot]) : 0;
+    return slot >= 0 && (slot <= 33 || slot == 37 || (slot>=40 && slot<=43)) ? int(buffers[slot]) : 0;
 }
 EMSCRIPTEN_KEEPALIVE void ch_surface(int panels,int total,float amount) {
     if (!surfaceLinks || panels<0 || total<panels || total>nv) total=panels=0;
     panelLinks=panels; totalLinks=total;
     followMix=total && std::isfinite(amount) ? unit(amount) : 0;
+    contactMode=reverseCount=0;
+    hits={};
+}
+EMSCRIPTEN_KEEPALIVE void ch_contacts(int mode,int reverse,float scale,float clearance,float cap) {
+    if (!panelLinks || reverse<0 || reverse>nv-totalLinks || mode<1 || mode>2 ||
+        !(scale>0 && std::isfinite(scale) && clearance>=0 && clearance<=10 && cap>=1 && cap<=60)) return;
+    contactMode=mode;
+    reverseCount=reverse;
+    mm=scale;
+    contactGap=clearance*mm;
+    contactCap=cap*mm;
+}
+EMSCRIPTEN_KEEPALIVE float ch_contact_info(int field) {
+    switch (field) {
+        case 0: return hits.inside;
+        case 1: return hits.close;
+        case 2: return hits.moved;
+        case 3: return hits.capped;
+        case 4: return hits.invalid;
+        case 5: return contactMode ? hits.depth/mm : 0;
+        case 6: return contactMode ? hits.peak/mm : 0;
+        case 7: return hits.interior;
+        default: return 0;
+    }
 }
 static inline void skinPoint(int i) {
     const int j = i * 4;
@@ -384,7 +418,7 @@ EMSCRIPTEN_KEEPALIVE int ch_setup() {
     clear();
     return 1;
 }
-EMSCRIPTEN_KEEPALIVE void ch_reset() { clear(); }
+EMSCRIPTEN_KEEPALIVE void ch_reset() { clear(); if(contactMode) output(); }
 EMSCRIPTEN_KEEPALIVE int ch_cache_count() { return regional ? count : 0; }
 EMSCRIPTEN_KEEPALIVE int ch_cache_buffer() { return int(playbackPage); }
 EMSCRIPTEN_KEEPALIVE int ch_cache_capacity() { return pageSize; }
@@ -411,7 +445,7 @@ EMSCRIPTEN_KEEPALIVE int ch_cache_page(int first, int restore) {
     return n;
 }
 EMSCRIPTEN_KEEPALIVE void ch_cache_show() { output(); }
-EMSCRIPTEN_KEEPALIVE void ch_follow() { std::memcpy(world, pose, nv * sizeof(V)); }
+EMSCRIPTEN_KEEPALIVE void ch_follow() { hits={}; std::memcpy(world, pose, nv * sizeof(V)); }
 // The editor binds only the selected region to the brush and frame tools.
 EMSCRIPTEN_KEEPALIVE int ch_weld() {
     int selected = 0;
@@ -674,11 +708,15 @@ EMSCRIPTEN_KEEPALIVE void ch_advance(int steps) {
 // bone transforms, non-uniform scales and the optional preview motion.
 // Uses the picking buffer while drawing is suspended for export.
 EMSCRIPTEN_KEEPALIVE int ch_local_offsets() {
-    const int rows=followMix>0 ? totalLinks : 0;
+    // Intermediate integration ticks skin only painted representatives.
+    // At recorded samples the full contact geometry must match the preview.
+    const bool corrected=contactMode==2;
+    if (corrected) { ch_skin(); output(); }
+    const int rows=followMix>0 || corrected ? totalLinks : 0;
     for (int k = 0; k < affected+rows; ++k) {
         const int i = k<affected ? painted[k] : surfaceLinks[k-affected].target;
-        if (k>=affected) normal[i]=followDelta(k-affected);
-        const V d = k<affected ? weighted[rep[i]] : mixDelta(i);
+        if (k>=affected && !corrected) normal[i]=followDelta(k-affected);
+        const V d = k<affected ? weighted[rep[i]] : (corrected ? finalDelta(i) : mixDelta(i));
         if (k>=affected && !d.x && !d.y && !d.z) {
             projected[i]={};
             continue;

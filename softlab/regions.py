@@ -112,6 +112,14 @@ def _metadata(data):
         # Store roles with the persistent object and material block, never a
         # transient glTF node number or any executable solver addresses.
         out['surface'] = dict(version=1, enabled=opts['enabled'], gap=opts['gap'], strength=opts['strength'])
+        if 'contact' in opts:
+            contact = opts['contact']
+            _require(isinstance(contact, dict) and contact.get('mode') in ('off', 'detect', 'correct')
+                     and type(contact.get('clearance')) in (int, float) and 0 <= contact['clearance'] <= 10
+                     and int(2 * contact['clearance']) == 2 * contact['clearance']
+                     and type(contact.get('limit')) is int and 1 <= contact['limit'] <= 60,
+                     'Invalid clothing collision settings.')
+            out['surface']['contact'] = dict(mode=contact['mode'], clearance=contact['clearance'], limit=contact['limit'])
     if 'frameRate' in data:
         rate = data['frameRate']
         _require(type(rate) in (int, float) and (rate == 0 or 1 <= rate <= 120))

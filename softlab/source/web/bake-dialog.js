@@ -44,6 +44,11 @@ function showChecks(plan, size) {
   $('bakeFootnote').textContent = plan.fps + ' fps · ' + plan.samples + ' samples · ' +
     Math.ceil(mb) + ' MB estimated for new shape positions and normals on import. ' +
     (plan.compressed ? 'RMS estimates motion error after compression.' : 'Exact samples use no compression.');
+  if (result && plan.contact) {
+    const c=plan.contact;
+    $('bakeFootnote').textContent+=' Clothing moved in '+c.active+' samples. Peak push '+c.peak.toFixed(1)+
+      ' mm. '+c.limited+' samples hit the cap, '+c.invalid+' had skipped checks. Inspect the exported fit.';
+  }
 }
 
 export function bindBake(editor) {

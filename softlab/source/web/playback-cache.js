@@ -160,7 +160,8 @@ export class PlaybackCache {
     const until = milliseconds === Infinity ? Infinity : performance.now() + milliseconds;
     if (!this.count) {
       this.pose(goal, false);
-      e.ch_follow();
+      if (this.layers.surface?.contact && this.layers.surface.contact.mode!=='off') e.ch_cache_show();
+      else e.ch_follow();
       this.cursor = goal;
     } else {
       const from = this.anchor(goal);

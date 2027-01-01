@@ -1,5 +1,4 @@
 import { bindRegionSync } from './sync.js';
-import { browserRecovery } from './recovery.js';
 
 // A different port and capability per Blender session. No file paths travel
 // from the page to the helper. Only a source opened by Blender gets a return link.
@@ -57,6 +56,9 @@ export function localClient(key, transport = fetch) {
 
   return {
     online: true,
+    async panel() {
+      return (await request('/panel')).text();
+    },
     async info() {
       return (await request('/session')).json();
     },
@@ -119,13 +121,12 @@ export function localClient(key, transport = fetch) {
   };
 }
 
-export async function openFromBlender(editor) {
+export function blenderSession() {
   const key = sessionKey();
-  if (!key) {
-    editor.projects.recovery.connect(browserRecovery());
-    return editor.open();
-  }
-  const link = localClient(key);
+  return key ? localClient(key) : null;
+}
+
+export async function openFromBlender(editor, link) {
   editor.open(true);
   editor.status('Connecting to Blender…');
   try {
