@@ -11,7 +11,7 @@ struct Point {
     uint32_t neighbours;
 };
 struct Report {
-    int self,between,blocked,capped,crossed,moved,dragged,gripped;
+    int self,between,blocked,capped,crossed,moved,dragged,gripped,refined,danger,extra;
     float peak;
 };
 struct Box {V lo,hi;};
@@ -28,7 +28,7 @@ int *faces;
 int used,total,original,mode,passes;
 int *triangles,*firstEdge,*neighbour;
 float gap,cap,minimum,friction,grip;
-bool sliding;
+bool sliding,adaptive,critical;
 bool self,between,ready,seed;
 Report report;
 inline bool active() { return mode || grip>0; }
@@ -37,6 +37,7 @@ inline int rows() { return active() ? panelLinks+cloth::size : 0; }
 inline int target(int k) { return surfaceLinks[k].target; }
 inline V delta(int i) { const auto &p=points[rep[i]];return p.shift+p.skin; }
 #include "proxy.h"
+#include "refine.h"
 void layout() {
     mode=0;grip=0;points=nullptr;
     const int n=nf/2+2;
@@ -62,6 +63,7 @@ void build() {
     }
     used=original=total=0;
     proxy::reduced=false;
+    refine::count=0;refine::skipped=false;
     if(!mode) return;
     for(int f=0;f<nf;f++) {
         const int *t=indexBuffer+3*f;
@@ -73,7 +75,10 @@ void build() {
         faces[total++]=f;
     }
     original=total;
+    if(adaptive && between && mode==2 && proxy::quality && refine::tree)
+        std::copy_n(faces,original,refine::order);
     proxy::reduced=proxy::make(original);
+    refine::build();
     triangles=proxy::reduced ? proxy::triangles : indexBuffer;
     firstEdge=proxy::reduced ? proxy::offsets : start;
     neighbour=proxy::reduced ? proxy::edges : link;
@@ -183,6 +188,7 @@ void constrain(const int *ids,const float *coeff,int n,V axis,float need,bool cr
     // Relative displacement of the same two material points, including
     // the previous solver correction. Shared motion cancels. Oppose only
     // tangential travel and spend at most mu times the normal correction.
+    if(denom>=1.e-7f && (crossed || need>=gap*.93f)) critical=true;
     V direction=axis;
     bool resisted=false;
     if(sliding && denom>=1.e-7f) {
@@ -470,6 +476,7 @@ void expand(bool moved) {
         world[i]=points[i].base+points[rep[i]].shift;
     }
 }
+#include "refine-pass.h"
 void solve(bool moving) {
     sliding=moving && friction>0 && mode==2;
     bool moved=false;
@@ -497,7 +504,10 @@ void solve(bool moving) {
     }
     if(!mode || !possible(moving)) return;
     const V pad={gap,gap,gap};
-    for(int pass=0;pass<passes && total;++pass) {
+    int budget=passes;
+    for(int pass=0;pass<budget && total;++pass) {
+        critical=false;
+        if(pass>=passes) points[target(0)].flags+=512;
         for(int k=0;k<count;++k) {
             auto &p=points[target(k)];
             p.sum={};p.votes=0;
@@ -523,18 +533,21 @@ void solve(bool moving) {
         }
         if(!changed) break;
         moved=true;
+        if(adaptive && critical && pass+1==budget && budget<passes+2) ++budget;
         for(int k=0;k<count;++k) {
             const int i=target(k);
             world[i]=points[i].base+points[rep[i]].shift;
         }
     }
     if(proxy::reduced) expand(moved);
+    if(refine::count>1) refine::run(moving);
 }
 void apply(bool tick,bool measure) {
     if(!active()) return;
     const bool run=tick || !ready;
     if(run) solve(tick && ready);
     report={};
+    if(rows()) report.extra=points[target(0)].flags>>9;
     for(int k=0;k<rows();++k) {
         const int i=target(k);
         auto &p=points[rep[i]];
@@ -551,6 +564,8 @@ void apply(bool tick,bool measure) {
         }
         if(rep[i]!=i) continue;
         if(tick && correcting() && k>=panelLinks) cloth::points[k-panelLinks].lift+=delta(i);
+        if(p.flags&128) ++report.refined;
+        if(p.flags&256) ++report.danger;
         if(p.flags&32) ++report.dragged;
         if(p.flags&64) ++report.gripped;
         if(p.flags&1) ++report.self;
@@ -579,16 +594,16 @@ EMSCRIPTEN_KEEPALIVE void ch_fabric_part(int first,int end,int part,int layer) {
 }
 EMSCRIPTEN_KEEPALIVE int ch_proxy_available() {return fabric::proxy::owner!=nullptr;}
 EMSCRIPTEN_KEEPALIVE void ch_fabric_set(int action,int folds,int layers,float spacing,int iterations,float maximum,int restart,
-    int friction,int quality,int skin) {
+    int friction,int quality,int skin,int fixedPasses) {
     if(!fabric::points || !(folds || layers) || action<1 || action>2 || !totalLinks ||
        !(mm>0 && spacing>=.5f && spacing<=20 && iterations>=1 && iterations<=5 && maximum>=1 && maximum<=60)) action=0;
     const float drag=friction>0 && friction<=100 ? friction*.01f:0;
     const float grip=fabric::points && totalLinks && contactMode==2 && skin>0 && skin<=100 ? skin*.01f:0;
     if(quality<0 || quality>2) quality=0;
-    if(!restart && action==fabric::mode && bool(folds)==fabric::self && bool(layers)==fabric::between &&
+    if(!restart && (!fixedPasses)==fabric::adaptive && action==fabric::mode && bool(folds)==fabric::self && bool(layers)==fabric::between &&
        drag==fabric::friction && grip==fabric::grip && quality==fabric::proxy::quality &&
        spacing*mm==fabric::gap && maximum*mm==fabric::cap && iterations==fabric::passes) return;
-    fabric::mode=action;
+    fabric::mode=action;fabric::adaptive=!fixedPasses;
     fabric::self=folds;fabric::between=layers;
     fabric::gap=spacing*mm;fabric::cap=maximum*mm;fabric::passes=iterations;
     fabric::friction=drag;fabric::grip=grip;fabric::proxy::quality=quality;
@@ -614,6 +629,10 @@ EMSCRIPTEN_KEEPALIVE float ch_fabric_info(int field) {
         case 9:return r.dragged;
         case 10:return r.gripped;
         case 11:return fabric::original;
+        case 12:return r.refined;
+        case 13:return r.extra;
+        case 14:return r.danger;
+        case 15:return fabric::refine::skipped;
         default:return 0;
     }
 }

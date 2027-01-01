@@ -48,6 +48,7 @@ write('dist/THIRD_PARTY.txt', licenses);
 await build({
   entryPoints: ['web/main.js'],
   bundle: true,
+  loader: { '.softlab': 'binary' },
   format: 'iife',
   target: 'es2020',
   minify: true,

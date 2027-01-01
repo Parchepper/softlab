@@ -1,4 +1,5 @@
-import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport, sweepReport } from './surface.js';
+import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport, sweepReport, residuals } from './surface.js';
+import {garments,preset,isPanel,recommend,guidedContact} from './garment-presets.js';
 import { fabricUI } from './fabric-ui.js';
 import { clothingTools } from './clothing-tools.js';
 
@@ -32,13 +33,17 @@ export function bindClothing(editor) {
       return;
     }
     const q=contactReport(editor.rig), auto=c.mode==='correct';
-    status.textContent=count(q.inside)+' inside · '+count(q.near)+' below clearance';
+    const left=auto?residuals(editor.rig):q;
+    status.textContent=count(left.inside)+' inside · '+count(left.near)+' below clearance'+(auto?' after correction':'');
     const notes=[];
     if (auto) notes.push(count(q.moved)+' vertices pushed · '+q.push.toFixed(1)+' mm peak');
     else notes.push(q.inside ? 'Deepest contact '+q.depth.toFixed(1)+' mm' : 'Checking body contacts only');
     if(auto && c.skinFriction) notes.push(count(editor.rig.e.ch_fabric_info(10))+' with skin friction');
     if (q.capped) notes.push(count(q.capped)+' at limit');
     if (q.invalid) notes.push(count(q.invalid)+' checks skipped');
+    if(left.locked) notes.push(count(left.locked)+' locked below target. Soften pins where motion is needed.');
+    if(left.inside) notes.push(!auto?'Use Auto correct.':q.capped?'Check pins or increase Max push.':'Inspect the clearance map and check binding or pins.');
+    else if(left.near && auto) notes.push('Below target without detected penetration. Check the clearance map.');
     const fast=c.swept && sweepReport(editor.rig);
     if(fast) {
       notes.push(count(fast.crossings)+' swept in 50 ms');
@@ -47,7 +52,7 @@ export function bindClothing(editor) {
       if(fast.push) notes.push(fast.push.toFixed(1)+' mm sweep push');
     }
     note.textContent=notes.join(' · ');
-    note.classList.toggle('warning',!!(fast?.capped || fast?.pinned || q.capped || q.invalid || (!auto && q.inside)));
+    note.classList.toggle('warning',!!(fast?.capped || fast?.pinned || q.capped || q.invalid || left.inside));
   }
   let rig, roles, rows = [], proposal = null, running = false;
   function render() {
@@ -102,11 +107,78 @@ export function bindClothing(editor) {
       skinFriction:grip.valueAsNumber,swept:sweep.checked,threshold:threshold.valueAsNumber});
     refresh();
   };
+  let step=0,choices=[];
+  const back=$('guidedBack'),next=$('guidedNext'),defaults=$('guidedPhysics');
+  const baseStyles=()=>roles.map((role,i)=>{
+    const p=rig.parts[i];
+    const old=editor.regions.baseSurface?.parts.find(a=>a[0]===p.nodeIndex && a[1]===p.primitiveIndex && a[2]===role)?.[3];
+    return step ? preset(role,choices[i],old) : old;
+  });
+  function updateSteps() {
+    const guided=step>0;
+    dialog.dataset.step=String(step);
+    $('guidedStart').hidden=guided;
+    $('guidedManual').hidden=$('guideTask').hidden=!guided;
+    $('manualHelp').hidden=guided;
+    $('guidedDefaults').hidden=step!==3 || !!proposal;
+    back.hidden=step<2;
+    next.hidden=!guided || step===3;
+    $('surfaceSuggest').hidden=$('surfaceClear').hidden=guided;
+    $('surfaceOnly').closest('label').hidden=guided && step<3;
+    gap.parentElement.hidden=guided && step<3;
+    remove.hidden=guided || !editor.regions.baseSurface;
+    button.hidden=!!proposal || guided && step<3;
+    if(!guided) { $('guideStage').textContent=''; return; }
+    const skin=roles.includes('body'),hasCloth=roles.some(isPanel);
+    $('guideStage').textContent=['','1 / 3   Body','2 / 3   Clothing','3 / 3   Review'][step];
+    $('guideTask').textContent=[
+      '',
+      'Check the skin and limbs beneath the clothing. Leave the garments unchecked.',
+      'Choose a role for each fabric part. Use Garment for fitted pieces and Detail for trim. Select a preset to set motion or clearance.',
+      proposal ? 'Review the linked counts. Apply to share this binding across clips, or go back to edit.' :
+        'Check roles, search distance and collision settings. Auto bind previews the links before you apply.'
+    ][step];
+    next.disabled=step===1 ? !skin || roles.every(x=>x==='body') : !skin || !hasCloth;
+    next.textContent=step===1?'Choose clothing':'Review';
+    if(step===1) report.textContent=rig.parts.length<2?'Export skin and clothing as separate meshes or materials.':
+      next.disabled?'Choose at least one body part and leave a separate fabric part.':'The checked meshes will act as body colliders.';
+    if(step===2) report.textContent=hasCloth?'Presets affect shared settings. Existing clip overrides keep their own values for unchanged roles.':'Choose at least one fabric part.';
+    if(step===3) {
+      const q=recommend(rig,roles,baseStyles());
+      const contacts=rig.e.ch_fabric_available() && (q.loose || q.parts>1);
+      $('guidedAdvice').textContent='Enable body correction'+(contacts?' and '+(q.loose?'folds':'')+
+        (q.parts>1?(q.loose?' + layers':'layers'):'')+' · '+q.label:'')+' · '+q.explanation;
+    }
+    for (const row of rows) {
+      const role=roles[row.index];
+      row.skin.hidden=step!==1;
+      row.menu.hidden=step!==2;
+      row.readout.hidden=step!==3;
+      row.menu.options[1].disabled=step===2;
+      row.skin.checked=role==='body';
+      row.readout.textContent=labels[role]+(garments[role]?.[choices[row.index]] ? ' · '+garments[role][choices[row.index]][0] : '');
+      row.material.hidden=step!==2 || !isPanel(role) || !rig.e.ch_ptr(44);
+    }
+  }
+  function go(n) {
+    step=n;
+    if(!n) choices=[];
+    const values=roles.slice();
+    fill(values);
+    only.checked=n===3;
+    filter();
+    list.scrollTop=0;
+  }
+  $('guidedStart').onclick=()=>go(1);
+  $('guidedManual').onclick=()=>go(0);
+  back.onclick=()=>go(step-1);
+  next.onclick=()=>go(step+1);
+  defaults.onchange=edit;
   function filter() {
     const query = search.value.toLowerCase().trim();
     let shown = 0;
     for (const row of rows) {
-      row.hidden = (only.checked && roles[row.index] === 'ignore') || !row.term.includes(query);
+      row.hidden = (step===2 && roles[row.index]==='body') || (only.checked && roles[row.index] === 'ignore') || !row.term.includes(query);
       if (!row.hidden) shown++;
     }
     list.classList.toggle('empty', !shown);
@@ -139,6 +211,7 @@ export function bindClothing(editor) {
       binding.value==='prefer' ? 'Compare skin weights within the search distance. If no good match exists, use the nearest surface. Loose fabric keeps its own rig.' :
       'Use the nearest surface in the rest pose. The current binding stays unchanged until you apply.';
     reportCounts(null);
+    updateSteps();
   }
   function fill(next) {
     roles=next.slice();
@@ -158,12 +231,33 @@ export function bindClothing(editor) {
       for (const [id,text] of Object.entries(labels)) select.add(new Option(text,id));
       select.value=roles[i];
       row.dataset.role=roles[i];
+      const skin=document.createElement('input'),material=document.createElement('select'),readout=document.createElement('small');
+      skin.type='checkbox';
+      skin.setAttribute('aria-label','Body · '+p.label);
+      skin.onchange=()=>{
+        roles[i]=row.dataset.role=skin.checked?'body':'ignore';
+        choices[i]=undefined;
+        select.value=roles[i];
+        edit();filter();
+      };
+      readout.className='guideRole';
+      material.setAttribute('aria-label','Preset for '+p.label);
+      const listPresets=()=>{
+        material.replaceChildren(new Option('Keep settings',''));
+        for(const [k,[label]] of (garments[roles[i]]||[]).entries()) material.add(new Option(label,k));
+        material.value=choices[i]??'';
+      };
+      listPresets();
+      material.onchange=()=>{choices[i]=material.value;edit();};
+      row.skin=skin;row.menu=select;row.material=material;row.readout=readout;
+      skin.hidden=material.hidden=readout.hidden=true;
       select.onchange=()=>{
         roles[i]=row.dataset.role=select.value;
+        choices[i]=undefined;listPresets();
         edit();
         filter();
       };
-      row.append(title,select);
+      row.append(title,skin,select,material,readout);
       row.index=i;
       row.stats=stats;
       row.term=p.label.toLowerCase();
@@ -197,6 +291,7 @@ export function bindClothing(editor) {
     editor.setPlaying(false);
     rig=editor.rig;
     const l=editor.regions;
+    step=0;choices=[];defaults.checked=!l.surface;
     gap.value=l.surface?.gap ?? 20;
     binding.value=l.surface ? l.surface.binding || 'distance' : 'prefer';
     remove.hidden=!l.surface;
@@ -217,11 +312,11 @@ export function bindClothing(editor) {
   button.onclick=async()=>{
     if (running || !rig || editor.rig!==rig) return;
     const prior=editor.regions.baseSurface;
+    const styles=baseStyles();
+    const contact=step===3 && defaults.checked ? guidedContact(rig,prior?.contact,recommend(rig,roles,styles)) :
+      prior ? prior.contact : defaultContact;
     const opts=settingsFor(rig,roles,gap.valueAsNumber,prior?.strength ?? 100,prior?.enabled ?? true,
-      prior ? prior.contact : defaultContact,roles.map((role,i)=>{
-        const p=rig.parts[i];
-        return prior?.parts.find(a=>a[0]===p.nodeIndex && a[1]===p.primitiveIndex && a[2]===role)?.[3];
-      }),binding.value);
+      contact,styles,binding.value);
     if(prior?.muted) opts.muted=true;
     running=true;
     dialog.setAttribute('aria-busy','true');
@@ -246,6 +341,7 @@ export function bindClothing(editor) {
       running=false;
       dialog.removeAttribute('aria-busy');
       dialog.querySelectorAll('button,select,input').forEach(el=>el.disabled=false);
+      updateSteps();
     }
   };
   function commit(next) {

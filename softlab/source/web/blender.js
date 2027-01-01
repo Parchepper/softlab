@@ -40,6 +40,9 @@ export function localClient(key, transport = fetch) {
         ...options,
         cache: 'no-store',
         mode: 'same-origin',
+        // The document suppresses referrers. WebKit otherwise sends an
+        // opaque origin on local POSTs. The bridge requires its own origin.
+        referrerPolicy: 'same-origin',
         credentials: 'omit',
         redirect: 'error',
         headers: { ...options.headers, 'X-SoftLab-Session': key },

@@ -1,8 +1,9 @@
 import { clothDefaults, clothRanges, looseRole, fabricDefaults, fabricActive, fabricReport, defaultContact } from './surface.js';
 
+import {garments,preset,recommend} from './garment-presets.js';
 const $=id=>document.getElementById(id);
 const legends={
-  fabric:[['Self','#b87cff'],['Between','#2aeee0'],['Blocked','#ffc541'],['At limit','#ff642e']],
+  fabric:[['Self','#b87cff'],['Between','#2aeee0'],['Blocked','#ffc541'],['At limit','#ff642e'],['Refined','#559dff'],['Tight','#ff435c']],
   sweeps:[['Crossed','#2aeee0'],['At limit','#ff562e'],['Pinned','#ffc541']],
   points:[['Close','#ffcc54'],['Inside','#ff524e'],['At limit','#cc85ff']],
   clearance:[['Inside','#ff593f'],['Close','#ffcb48'],['Clear','#44e49d'],['Far','#2793cb']],
@@ -17,7 +18,21 @@ export function fabricUI(editor,refresh) {
   const mode=$('fabricMode'),self=$('fabricSelf'),between=$('fabricBetween'),layer=$('fabricLayer');
   const spacing=$('fabricGap'),passes=$('fabricPasses'),limit=$('fabricLimit');
   const readout=$('gapReadout'),friction=$('fabricFriction'),detail=$('fabricDetail');
-  let previous=null;
+  const adaptive=$('fabricAdaptive'), material=$('garmentPreset');
+  let previous=null,advice;
+  $('applyGarment').onclick=()=>{
+    const role=editor.regions.surfaceStats.roles[+select.value];
+    const item=garments[role]?.[material.value];
+    if(!item || editor.busy || editor.baking) return;
+    commit(preset(role,material.value,style()));
+    editor.notify(item[0]+' applied. '+(editor.regions.surface.contact?.mode==='correct'?'Check the fit in motion.':'Enable body correction to apply clearance.'));
+  };
+  $('useQuality').onclick=()=>{
+    if(!advice || editor.busy || editor.baking) return;
+    detail.value=advice.detail;
+    passes.value=advice.passes;
+    detail.onchange();
+  };
   function setSlider(field,value,unit) {
     field.value=value;
     field.style.setProperty('--fill',100*(value-Number(field.min))/(Number(field.max)-Number(field.min))+'%');
@@ -38,10 +53,10 @@ export function fabricUI(editor,refresh) {
     $(id).oninput=()=>commit({...style(),[key]:$(id).valueAsNumber});
   }
   layer.onchange=()=>commit({...style(),layer:Number(layer.value)});
-  detail.onchange=friction.oninput=mode.onchange=self.onchange=between.onchange=spacing.oninput=passes.oninput=limit.oninput=()=>{
+  adaptive.onchange=detail.onchange=friction.oninput=mode.onchange=self.onchange=between.onchange=spacing.oninput=passes.oninput=limit.oninput=()=>{
     if(editor.busy || editor.baking || !editor.regions.surface) return;
     const prior=editor.regions.surface.contact || {...defaultContact,mode:'off'};
-    editor.regions.tuneContact({...prior,fabric:{mode:mode.value,self:self.checked,between:between.checked,
+    editor.regions.tuneContact({...prior,fabric:{mode:mode.value,adaptive:adaptive.checked,self:self.checked,between:between.checked,
       friction:friction.valueAsNumber,detail:detail.value,gap:spacing.valueAsNumber,passes:passes.valueAsNumber,limit:limit.valueAsNumber}});
     refresh();
   };
@@ -67,9 +82,15 @@ export function fabricUI(editor,refresh) {
       if(q.crossed) notes.push(q.crossed+' crossed');
       if(q.blocked) notes.push(q.blocked+' blocked');
       if(q.capped) notes.push(q.capped+' at limit');
+      if(q.extra) notes.push('+'+q.extra+' passes');
+      if(q.refined) notes.push(q.refined+' refined');
+      if(q.refineSkipped) notes.push('Layer refinement unavailable. Use fewer panels or reduce geometry.');
+      if(q.danger) notes.push(q.danger+' vertices under 40% of the gap. Check layer order, pins and push limit.');
+      else if(q.blocked) notes.push('Check pins or body clearance.');
+      else if(q.capped) notes.push('Inspect tight areas before raising Max fabric push.');
     }
     $('fabricNote').textContent=notes.join(' · ');
-    $('fabricNote').classList.toggle('warning',!!(q.blocked||q.capped));
+    $('fabricNote').classList.toggle('warning',!!(q.blocked||q.capped||q.danger||q.refineSkipped));
   }
   override.onchange=()=>{
     const s={...style()};
@@ -121,6 +142,20 @@ export function fabricUI(editor,refresh) {
     const role=stats.roles[+select.value],s=style(),loose=looseRole(role);
     const f=c.fabric || fabricDefaults;
     mode.value=f.mode;
+    adaptive.checked=f.adaptive!==false;
+    $('adaptiveRow').hidden=f.mode!=='correct';
+    if(material.dataset.part!==role+select.value) {
+      material.dataset.part=role+select.value;
+      material.replaceChildren(...(garments[role]||[]).map(([label],i)=>new Option(label,i)));
+    }
+    $('garmentPresets').hidden=$('presetHint').hidden=!editor.rig.e.ch_ptr(44);
+    $('presetHint').textContent=(loose?'Sets motion, top pins and clearance.':'Sets clearance for this part.')+
+      (c.mode!=='correct'?' Enable body correction to use clearance.':'');
+    advice=recommend(editor.rig,stats.roles,stats.styles,stats.matched);
+    $('qualityAdvice').hidden=!editor.rig.e.ch_fabric_available() || !advice.parts || (f.mode==='off' && stats.panels<1024);
+    $('qualityText').textContent=advice.explanation+' · Suggested for preview · '+advice.label;
+    $('useQuality').disabled=advice.detail===(f.detail||'full') && advice.passes===f.passes;
+    $('useQuality').textContent=$('useQuality').disabled?'Using recommended settings':'Use recommendation';
     detail.value=f.detail || 'full';
     detail.disabled=!editor.rig.e.ch_proxy_available();
     $('fabricDetailRow').hidden=stats.panels<1024 && f.mode==='off' && !f.detail;
@@ -180,6 +215,27 @@ export function fabricUI(editor,refresh) {
       ' · '+inside+' inside · '+near+' below target';
     readout.classList.toggle('warning',!!inside);
     $('pinWarning').textContent=blocked ? blocked+' fully pinned below target. Check the fit or soften these pins.' : '';
+  }
+  // Dragging a range should not rebuild a dense contact hierarchy for
+  // each pointer event. Keyboard edits and final release commit directly.
+  for(const slider of $('surfacePanel').querySelectorAll('input[type=range]')) {
+    slider.addEventListener('pointerdown',()=>{
+      if(!(editor.regions?.surfaceStats?.panels>=3000) || !slider.oninput) return;
+      const original=slider.oninput,owner=editor.regions,key=editor.rig.motion;
+      let changed=false;
+      slider.oninput=()=>{
+        changed=true;
+        const output=slider.id==='surfaceStrength'?$('surfaceValue'):$(slider.id+'Value');
+        if(output) output.value=slider.value+output.value.replace(/^[-\d.]+/,'');
+        slider.style.setProperty('--fill',100*(+slider.value-slider.min)/(slider.max-slider.min)+'%');
+      };
+      function finish() {
+        for(const event of ['pointerup','pointercancel','blur']) window.removeEventListener(event,finish,true);
+        slider.oninput=original;
+        if(changed && owner===editor.regions && key===editor.rig.motion) original();
+      }
+      for(const event of ['pointerup','pointercancel','blur']) window.addEventListener(event,finish,true);
+    });
   }
   return {render,report,reportContacts};
 }

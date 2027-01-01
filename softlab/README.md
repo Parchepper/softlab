@@ -1,4 +1,4 @@
-# SoftLab 2.0.0 Alpha 7 for Blender
+# SoftLab 2.0.0 Alpha 8 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -8,7 +8,17 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
-## Clothing in 2.0.0 Alpha 7
+## Clothing in 2.0.0 Alpha 8
+
+### New in Alpha 8
+
+- **Mica · Layered Cape** opens a bound example from the Blender sidebar. Play Twist, switch the clothing override off and on, and use Compare to check the lining and shell.
+- **Bind clothing → Guided setup** walks through skin, clothing and review. Choose a garment role and optional preset, check the suggested quality, then review linked counts before applying. Manual setup remains available.
+- **Fabric part** offers nine presets across fitted pieces, skirts, dresses and capes. Fitted presets set body clearance. Loose presets also set top pinning and motion. They leave your brush pins, collision layers and other parts alone. Use a clip override to change one animation.
+- **Use recommendation** adjusts detail and pass count using the included parts, vertex and triangle counts. It leaves friction and paint unchanged. It does not turn on disabled collision checks.
+- **Adaptive refinement** retries severe fabric contacts and checks high-resolution vertices against nearby garments after a reduced mesh solve. Blue marks local refinement. Red warns of very tight layers after retries. Correction is bounded by pinning, body clearance and maximum push. This setting is on by default, including when opening older projects. Turn it off for fixed fabric passes. Recheck existing bakes after upgrading.
+- **Check baked clothing** measures full-resolution exported keys and midpoints. Review the time, affected mesh and guidance. A gap below target does not necessarily mean the surfaces crossed. Very fast motion, tight or inverted folds, fixed pins and the space between samples may still produce clipping.
+- **Character guide → Support report → Measure playback** runs a five-second test from the preview range start. Compare matching view sizes, speed, quality and cache conditions. Results remain local until you copy them.
 
 ### New in Alpha 7
 

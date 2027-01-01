@@ -1,7 +1,7 @@
 import { bakeBlend, bakePlan, bakeGLB, loopIssue } from './bake.js';
 import { bindBatch } from './batch-dialog.js';
 import { motionSpec } from './blend-keys.js';
-import { clearFit,showFit } from './fit-ui.js';
+import { clearFit,showFit,advice } from './fit-ui.js';
 import { inspectClips,makeJob } from './bake-queue.js';
 import { remember } from './bake-history.js';
 
@@ -58,6 +58,7 @@ function showChecks(plan, size) {
   if(result && plan.fabric) {
     const f=plan.fabric;
     if(f.faces<f.original) $('bakeFootnote').textContent+=' Approximate fabric contacts used '+f.faces+' of '+f.original+' triangles.';
+    if(f.extra) $('bakeFootnote').textContent+=' Extra passes ran on '+f.extra+' ticks, with local refinement on '+f.refined+'.';
     if(f.dragged) $('bakeFootnote').textContent+=' Fabric friction acted on '+f.dragged+' ticks.';
     $('bakeFootnote').textContent+=' Fabric contact in '+f.self+' solver ticks within parts and '+f.between+
       ' between garments. Peak push '+f.peak.toFixed(1)+' mm. '+f.blocked+' ticks blocked, '+f.capped+' at the limit.';
@@ -68,6 +69,7 @@ function showChecks(plan, size) {
     $('bakeFootnote').textContent+=' Clothing moved in '+c.active+' samples. Peak push '+c.peak.toFixed(1)+
       ' mm. '+c.limited+' samples hit the cap, '+c.invalid+' had skipped checks. Inspect the exported fit.';
   }
+  if(result) $('bakeFootnote').textContent+=' '+advice(plan);
 }
 
 export function bindBake(editor) {
@@ -212,7 +214,13 @@ export function bindBake(editor) {
             (plan.compressed ? 'Fewer affected meshes use less memory.' : 'Try Compressed.')
           : plan.kick
             ? 'Nudge starts on ' + editor.regions.current.name + '. All enabled regions are simulated.'
-            : 'Bakes at normal speed and full mesh detail. Live mouse drags are excluded.';
+            : 'Bakes all vertices at normal speed using this clip’s collision detail. Live mouse drags are excluded.';
+      const surface=r.regions.clothingFor(motion.value);
+      if(surface && !surface.muted) {
+        const f=surface.contact?.fabric;
+        if(f?.mode==='detect' || surface.contact?.mode==='detect') message.textContent+=' Detect only reports contact without correcting it.';
+        if(f?.mode==='correct' && (f.self || f.between) && f.detail) message.textContent+=' '+(f.detail==='fast'?'Fast':'Balanced')+' can miss folds. Enable Check baked clothing to inspect the exported mesh.';
+      }
     } catch (err) {
       error(err.message);
     }

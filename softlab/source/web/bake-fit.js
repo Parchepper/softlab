@@ -79,7 +79,9 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
       if(fabricActive({surface:s})) {
         // Inspect the delivered geometry independently of any simulation proxy.
         contact.fabric={...contact.fabric,mode:'detect',detail:'full'};
-        clip.fabric={keys:0,midpoints:0,self:0,between:0,gap:contact.fabric.gap,minimum:null,at:null};
+        clip.fabric={keys:0,midpoints:0,self:0,between:0,gap:contact.fabric.gap,minimum:null,at:null,touching:0,
+          mode:s.contact.fabric.mode,passes:s.contact.fabric.passes,adaptive:s.contact.fabric.adaptive!==false,
+          reduced:!!plan.fabric && plan.fabric.faces<plan.fabric.original};
       }
       const binding=prepareSurface(v,{...s,contact,enabled:false,strength:0});
       const stats=binding.stats;
@@ -110,6 +112,7 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
           if(q.self || q.between) {
             ++f[mid?'midpoints':'keys'];
             const gap=v.e.ch_fabric_info(8);
+            if(gap<=.001) ++f.touching;
             if(f.minimum===null || gap<f.minimum) {f.minimum=gap;f.at=time;}
           }
           if(q.self) ++f.self;
@@ -142,7 +145,7 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
           p.pinned=Math.max(p.pinned,blocked[h]);
         }
         ++count;
-        if(performance.now()-last>36) {
+        if(performance.now()-last>16) {
           onProgress(.99+.009*count/total,'Checking '+name+' · '+(k+1)+' / '+(times.length*2-1));
           await new Promise(resolve=>setTimeout(resolve,0));
           last=performance.now();

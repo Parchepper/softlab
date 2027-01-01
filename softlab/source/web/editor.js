@@ -2,6 +2,7 @@ import { bindComparison } from './compare.js';
 import { bindProjects } from './project-ui.js';
 import { unpackProject, restoreProject } from './project.js';
 import { previewRefresh, confirmRefresh } from './project-refresh.js';
+import capeProject from './Mica-Cape.softlab';
 import { bindReport,FrameWindow } from './diagnostics.js';
 import { bindTimeline } from './blend-timeline.js';
 import { bindPlayback } from './playback.js';
@@ -93,6 +94,7 @@ export class CharacterEditor {
     const mica = sample === 'mica';
     let filename = file?.name || 'Mica.glb';
     if (this.busy) return;
+    this.measurement?.reset();
     this.open(true);
     this.busy = true;
     $('pickGlb').disabled = $('sampleRig').disabled = true;
@@ -261,6 +263,7 @@ export class CharacterEditor {
   setPlaying(on) {
     if(on) this.clothing.stop();
     if(on) (this.frameWindow ??= new FrameWindow()).reset();
+    if(!on) this.measurement?.stop();
     this.playing = on;
     this.playback?.playing(on);
     this.acc = 0;
@@ -558,7 +561,12 @@ export class CharacterEditor {
     this.setPlaying(true);
   }
   advance(steps) {
-    if (this.playback.advance(steps)) return;
+    if (this.playback.advance(steps)) return steps;
+    // The normal transport already slices work. Limit uncached edits
+    // and impulses too, while preserving the fixed integration interval.
+    if(this.regions.surfaceStats?.panels>=3000 && !this.regions.surface.muted)
+      steps=Math.min(steps,this.editBudget || 1);
+    const started=performance.now(),consumed=steps;
     const enabled = $('enableRig').checked;
     if (!this.timeline.advance(steps, enabled)) {
       // Live cloth edits and manual tests use the same fixed integration
@@ -579,22 +587,24 @@ export class CharacterEditor {
     }
     ++this.rig.shapeVersion;
     this.view.dirty = true;
+    this.editBudget=Math.max(1,Math.min(12,Math.floor(8*consumed/Math.max(.1,performance.now()-started))));
+    return consumed;
   }
   frame(now) {
     if (this.baking) return;
     try {
       this.presets.flushBlend();
+      const frameStart=performance.now();
       if (this.playback.pump()) this.acc = 0;
       else if (this.playing) {
         this.acc = Math.min(20, this.acc + clampTime(now - this.last) * 0.12 * +$('rigRate').value);
         const steps = Math.min(20, Math.floor(this.acc));
         if (steps > 0) {
-          const t = performance.now();
-          this.advance(steps);
-          this.simMs += performance.now() - t;
-          this.acc -= steps;
+          this.acc -= this.advance(steps);
         }
       }
+      const sim=performance.now()-frameStart;
+      if(this.playing) this.simMs+=sim;
       this.last = now;
       if (this.view.dirty) {
         const t = performance.now();
@@ -607,7 +617,9 @@ export class CharacterEditor {
         }
         this.clothing.reportContacts(now);
         this.layout.updateClock();
-        this.viewMs += performance.now() - t;
+        const draw=performance.now()-t;
+        this.viewMs += draw;
+        this.measurement?.sample(now,sim,draw);
         ++this.frames;
       }
       if (this.playing && now - this.fpsSince > 800) {
@@ -746,6 +758,11 @@ export class CharacterEditor {
     click('importGlb', () => this.open());
     click('pickGlb', () => $('glbFile').click());
     click('sampleRig', () => this.load(null, 'mica'));
+    click('sampleCape', () => {
+      if(this.busy || this.baking) return;
+      if(this.regions?.hasWork && !window.confirm('Open the layered cape project? Save your current work first. This replaces the editor session.')) return;
+      this.load(Object.assign(new Blob([capeProject]),{name:'Mica-Cape.softlab'}));
+    });
     click('dismissImport', () => {
       if (this.rig) $('importBox').close();
     });

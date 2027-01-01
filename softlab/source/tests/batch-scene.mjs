@@ -11,6 +11,8 @@ import { inspectClips, makeJob, runBatch, statusOf } from '../web/bake-queue.js'
 const { origin, key, wasm, restore } = JSON.parse(readFileSync(0, 'utf8'));
 const link = localClient(key, (path, opts) =>
   fetch(origin + path, { ...opts, headers: { ...opts.headers, Origin: origin } }));
+const contact={mode:'correct',clearance:3.5,limit:18,
+  fabric:{mode:'off',gap:4,passes:2,limit:14,detail:'balanced',self:true,between:true,adaptive:false}};
 const file = await link.info();
 const bytes = await link.source();
 const rig = await Rig.load(bytes, file.name, new WebAssembly.Module(readFileSync(wasm)));
@@ -22,7 +24,7 @@ assert(!saved.warning, saved.warning);
 if (restore) {
   layers.loadLinked(saved);
   assert.equal(layers.surface.strength,80);
-  assert.deepEqual(layers.surface.contact,{mode:'correct',clearance:3.5,limit:18});
+  assert.deepEqual(layers.surface.contact,contact);
   assert(layers.surfaceStats.total>0);
   assert.equal(layers.surfaceStats.total,layers.surfaceStats.requested);
   assert(rig.parts[layers.surfaceStats.roles.indexOf('garment')].name.includes('Renamed'));
@@ -49,7 +51,7 @@ if (restore) {
     if (doc.nodes[part.nodeIndex].name === 'Belly') rig.mask.fill(.8, part.begin, part.begin + part.v);
   layers.commitMask();
   const roles=rig.parts.map(p=>({Belly:'body','Test vest':'garment'})[doc.nodes[p.nodeIndex].name] || 'ignore');
-  layers.setSurface(prepareSurface(rig,settingsFor(rig,roles,20,80,true,{mode:'correct',clearance:3.5,limit:18})));
+  layers.setSurface(prepareSurface(rig,settingsFor(rig,roles,20,80,true,contact)));
   assert(rig.e.ch_contact_info(2)>0);
   layers.setParameters(layers.current.parameters, 'abdomen');
   const source = list().clips.filter(c => ['Hop','Wave'].includes(c.label));

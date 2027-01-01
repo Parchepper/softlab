@@ -120,7 +120,7 @@ export function bindPlayback(editor) {
     enabled = $('enableRig').checked;
     tick = clampTick(tick, spec);
     let reached = tick;
-    if (enabled) reached = cache.move(tick, 10);
+    if (enabled) reached = cache.move(tick, editor.regions.surfaceStats?.panels>3000 ? 7 : 10);
     else {
       cache.detach();
       driveBlend(editor.regions, cache.curve?.enabled ? valueAt(cache.curve, tick) : null);
@@ -301,6 +301,14 @@ export function bindPlayback(editor) {
   $('rangeOut').onclick = () => { end = current(); configureRange(); };
   $('fullRange').onclick = () => { start = 0; end = spec.ticks; configureRange(); };
   return { attach, restart, seek, step, stepFrame, refreshFrames, advance, interact, pump, playing, resume, cancel,
+    benchmark(cold) {
+      if(!spec || editor.busy || editor.baking) return;
+      cancel();
+      if(cold) cache.clear();
+      seek(start);
+      return [seconds(start),seconds(end)];
+    },
+    get coverage() { return spec && cache?.bytes ? Math.floor(100*cache.through/spec.ticks) : 0; },
     get target() { return target; },
     get time() { return target !== null ? tickTime(target, spec) : editor.time; },
   };

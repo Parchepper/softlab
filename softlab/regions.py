@@ -102,6 +102,9 @@ def _sweeps(src, dst):
         dst['fabric'] = {k: f[k] for k in ('mode', 'self', 'between', 'gap', 'passes', 'limit')}
         friction = f.get('friction', 0)
         detail = f.get('detail', 'full')
+        _require(type(f.get('adaptive', True)) is bool, 'Invalid adaptive refinement setting.')
+        if f.get('adaptive') is False:
+            dst['fabric']['adaptive'] = False
         _require(type(friction) is int and 0 <= friction <= 100, 'Invalid fabric friction.')
         _require(detail in ('full', 'balanced', 'fast'), 'Invalid collision detail.')
         if friction:

@@ -1,7 +1,7 @@
 import { driveBlend, pairFor } from './preset-pairs.js';
 import { verifyBaked,captureClearance } from './bake-fit.js';
 import { motionSpec, trackFor, valueAt } from './blend-keys.js';
-import { includeFollowers, correcting, clothActive, sweepActive, contactReport, fabricActive, fabricCorrecting, fabricReport, skinActive } from './surface.js';
+import { residuals, includeFollowers, correcting, clothActive, sweepActive, contactReport, fabricActive, fabricCorrecting, fabricReport, skinActive } from './surface.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MotionBasis, axesPerBlock } from './pca.js';
 import { GLBWriter, shapeWriter } from './glb-writer.js';
@@ -433,7 +433,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
     ratio = 0;
   async function pulse(force = false) {
     checkAbort();
-    if (!force && performance.now() - last < 30) return;
+    if (!force && performance.now() - last < 16) return;
     onProgress(ratio, stage);
     await pause();
     checkAbort();
@@ -458,6 +458,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
     const logSweeps=!project && sweepActive(r.regions);
     const logFabric=!project && fabricActive(r.regions);
     if(logFabric) clipPlan.fabric={self:0,between:0,blocked:0,capped:0,peak:0,dragged:0,
+      refined:0,extra:0,danger:0,refineSkipped:false,detect:r.regions.surface.contact.fabric.mode==='detect',
       detail:r.regions.surface.contact.fabric.detail || 'full'};
     if(logSweeps) clipPlan.sweep={ticks:0,crossings:0,capped:0};
     const capture=!project && options.verifyClothing ? captureClearance(r,take) : null;
@@ -485,7 +486,9 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
       }
       if(logFabric && tick>=0) {
         const q=fabricReport(r),stats=clipPlan.fabric;
-        for(const field of ['self','between','blocked','capped','dragged']) if(q[field]) ++stats[field];
+        for(const field of ['self','between','blocked','capped','dragged','refined','extra','danger']) if(q[field]) ++stats[field];
+        stats.refineSkipped ||= q.refineSkipped;
+        if(q.danger && stats.firstTight===undefined) stats.firstTight=tick/120;
         stats.peak=Math.max(stats.peak,q.peak);
         stats.faces=q.faces;stats.original=q.original;
       }
@@ -497,7 +500,12 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
         if (!project && correcting(r.regions)) {
           capture?.(key);
           const c=contactReport(r);
-          const summary=clipPlan.contact ??= { active:0,limited:0,invalid:0,peak:0 };
+          const summary=clipPlan.contact ??= { active:0,limited:0,invalid:0,peak:0,inside:0,near:0,locked:0,worst:0 };
+          const left=residuals(r);
+          if(left.inside) ++summary.inside;
+          if(left.near) ++summary.near;
+          if(left.locked) ++summary.locked;
+          if(left.worst>summary.worst) {summary.worst=left.worst;summary.at=normalized(tick);}
           if (c.moved) ++summary.active;
           if (r.e.ch_fabric_info(10)) summary.gripped=(summary.gripped || 0)+1;
           if (c.capped) ++summary.limited;
@@ -513,7 +521,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
         }
         key++;
       }
-      if (performance.now() - last >= 30) {
+      if (performance.now() - last >= 16) {
         ratio = start + ((tick + warm) / (ticks + warm)) * (end - start);
         stage = tick < 0 ? 'Warming up the loop' : project ? 'Fitting motion' : 'Simulating motion';
         await pulse();
@@ -540,7 +548,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
         for (let k = 0; k < plan.frames; ++k) {
           for (const g of groups.values()) g.fit.project(k);
           ratio = split + (0.22 * k) / plan.frames;
-          if (performance.now() - last >= 30) await pulse();
+          if (performance.now() - last >= 16) await pulse();
         }
       } else {
         // Long or dense recordings replay the deterministic simulation instead

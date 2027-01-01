@@ -22,7 +22,8 @@ export const fabricCorrecting=layers=>fabricActive(layers) && layers.surface.con
 export function fabricReport(r) {
   const read=r.e.ch_fabric_info;
   return {self:read(0),between:read(1),blocked:read(2),capped:read(3),crossed:read(4),
-    moved:read(5),peak:read(6),faces:read(7),dragged:read(9),gripped:read(10),original:read(11)};
+    moved:read(5),peak:read(6),faces:read(7),dragged:read(9),gripped:read(10),original:read(11),
+    refined:read(12),extra:read(13),danger:read(14),refineSkipped:!!read(15)};
 }
 const percent=x=>x===undefined || (Number.isInteger(x) && x>=0 && x<=100);
 const details=['full','balanced','fast'];
@@ -31,9 +32,10 @@ function fabricContacts(f) {
     typeof f.self==='boolean' && typeof f.between==='boolean' && validGap(f.gap) && f.gap>=.5 && f.gap<=20 &&
     Number.isInteger(f.passes) && f.passes>=1 && f.passes<=5 &&
     Number.isInteger(f.limit) && f.limit>=1 && f.limit<=60,'Invalid fabric collision settings.');
+  check(f.adaptive===undefined || typeof f.adaptive==='boolean','Invalid adaptive refinement setting.');
   check(percent(f.friction) && (f.detail===undefined || details.includes(f.detail)),'Check fabric friction and collision detail.');
   return {mode:f.mode,self:f.self,between:f.between,gap:f.gap,passes:f.passes,limit:f.limit,
-    ...(f.friction && {friction:f.friction}), ...(f.detail && f.detail!=='full' && {detail:f.detail})};
+    ...(f.adaptive===false && {adaptive:false}), ...(f.friction && {friction:f.friction}), ...(f.detail && f.detail!=='full' && {detail:f.detail})};
 }
 export const clothActive=layers=>!!layers?.surfaceStats?.loose && !layers.surface?.muted;
 const validGap=x=>typeof x==='number' && Number.isInteger(x*2) && x>=0 && x<=30;
@@ -86,6 +88,23 @@ export function contactReport(r) {
   return {inside:read(0),near:read(1),moved:read(2),capped:read(3),invalid:read(4),
     depth:read(5),push:read(6),interior:read(7)};
 }
+// The contact counters describe the incoming pose. Read the final
+// distances separately so a successful correction does not raise a warning.
+export function residuals(r) {
+  let inside=0,near=0,locked=0,worst=0;
+  const l=r.regions,c=l?.surface?.contact;
+  if(c?.mode!=='correct' || !l.surfaceStats || !r.e.ch_ptr(44)) return {inside,near,locked,worst};
+  const mm=r.fit.elements[0]*.001;
+  const gaps=new Float32Array(r.e.memory.buffer,r.e.ch_ptr(44),3*r.n);
+  const links=new Int32Array(r.e.memory.buffer,r.e.ch_ptr(42),4*l.surfaceStats.panels);
+  for(let j=0;j<links.length;j+=4) {
+    const i=links[j],v=gaps[i*3+1]/mm;
+    const goal=gaps[i*3+2]<0 ? c.clearance : gaps[i*3+2]/mm;
+    if(v<-.001) {++inside;worst=Math.max(worst,-v);}
+    if(v<goal-.001) {++near;if(l.pins?.[i]>=.999) ++locked;}
+  }
+  return {inside,near,locked,worst};
+}
 // Detection is diagnostic. Turning correction off restores the original
 // Alpha 1 recipe, even when the user retains custom clearance values.
 export function surfaceRecipe(layers) {
@@ -100,15 +119,15 @@ export function surfaceRecipe(layers) {
       return Object.keys(style).length?[...p.slice(0,3),style]:p.slice(0,3);
     });
     const base=surfaceRecipe({...layers,surface:{...opts,parts,contact:opts.contact && body}});
-    return fabricCorrecting(layers) ? ['fabric-1',fabric,opts.parts,opts.binding,opts.gap,...base] : base;
+    return fabricCorrecting(layers) ? [fabric.adaptive===false ? 'fabric-1':'fabric-2',fabric,opts.parts,opts.binding,opts.gap,...base] : base;
   }
   if(opts?.binding && (clothActive(layers) || correcting(layers) || activeSurface(layers))) {
     const {binding,...surface}=opts;
     return ['binding-1',binding,...surfaceRecipe({...layers,surface})];
   }
-  if (clothActive(layers)) return ['cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
+  if (clothActive(layers)) return [correcting(layers)?'cloth-2':'cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
     correcting(layers) ? opts.contact : null];
-  if (correcting(layers)) return ['contact-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
+  if (correcting(layers)) return ['contact-2',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
   if (!activeSurface(layers)) return [];
   const {contact,...legacy}=opts;
   return ['follow-1',legacy];
@@ -322,7 +341,7 @@ export function showSurface(layers,bind=false) {
     r.e.ch_contacts(c.mode==='detect' ? 1 : 2, stats.probes, r.fit.elements[0]*.001, c.clearance, c.limit);
   r.e.ch_sweep_set(+swept,action?.threshold ?? 4,+restart);
   r.e.ch_fabric_set(useFabric ? (f.mode==='correct'?2:1) : 0,+f.self,+f.between,f.gap,f.passes,f.limit,+restartFabric,
-    f.friction || 0,details.indexOf(f.detail || 'full'),useSkin ? action.skinFriction : 0);
+    f.friction || 0,details.indexOf(f.detail || 'full'),useSkin ? action.skinFriction : 0,+(f.adaptive===false));
   if(swept && restart) layers.clothRevision=(layers.clothRevision || 0)+1;
   r.e.ch_cache_show();
   ++r.shapeVersion;

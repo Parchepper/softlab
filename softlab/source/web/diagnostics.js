@@ -1,3 +1,4 @@
+import {bindMeasurement,bindCleanup} from './measure.js';
 import pkg from '../package.json' with { type: 'json' };
 
 // Allowlist every output, even error values. Never copy raw exceptions,
@@ -35,9 +36,11 @@ export function report(editor) {
       ' · '+(editor.regions.surface.binding || 'distance')+
       (editor.regions.surface.contact?.fabric ? ' · Fabric '+editor.regions.surface.contact.fabric.mode+
         ' · '+editor.regions.surface.contact.fabric.gap+' mm · '+editor.regions.surface.contact.fabric.passes+' passes'+
-        ' · '+(editor.regions.surface.contact.fabric.friction || 0)+'% fabric friction · '+(editor.regions.surface.contact.fabric.detail || 'full') : '')+
+        ' · '+(editor.regions.surface.contact.fabric.friction || 0)+'% fabric friction · '+(editor.regions.surface.contact.fabric.detail || 'full')+
+        (editor.regions.surface.contact.fabric.adaptive===false?' · fixed passes':' · adaptive') : '')+
       ' · '+(editor.regions.surface.contact?.skinFriction || 0)+'% skin friction'+
       (editor.regions.surface.contact?.swept ? ' · sweeps ≥ '+editor.regions.surface.contact.threshold+' mm/tick' : '')] : []),
+    editor.measurement?.result || '',
     timing ? number(timing.fps) + ' fps · ' + number(timing.panes) + ' viewport(s) at last measurement' : 'Play for one second to measure timing',
     timing ? 'CPU per frame · ' + number(timing.sim) + ' ms simulation · ' + number(timing.draw) + ' ms drawing and submission' : '',
     timing?.window ? 'Frame intervals · '+number(timing.window.median)+' ms median · '+number(timing.window.p95)+
@@ -49,6 +52,8 @@ export function report(editor) {
 export function bindReport(editor) {
   const $ = id => document.getElementById(id);
   const panel = $('support'), field = $('supportText'), status = $('copyResult');
+  bindCleanup();
+  editor.measurement=bindMeasurement(editor,()=>{field.value=report(editor);});
   panel.ontoggle = () => {
     status.textContent = '';
     if (panel.open && editor.rig) field.value = report(editor);

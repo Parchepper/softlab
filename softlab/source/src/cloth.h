@@ -129,7 +129,22 @@ void collide(bool display,bool integrate=false,bool measure=true) {
             V n={};
             const float gap=distance(pos,n);
             const float amount=max(0.f,goalGap(i)-gap);
-            if (contactMode==2) lift=n*(min(contactCap,amount)*free);
+            if (contactMode==2) {
+                lift=n*(min(contactCap,amount)*free);
+                if(gap<0 && free==1.f && amount<contactCap) {
+                    // A second skin face may become closest at an elbow.
+                    // Accept a retry only when the signed gap improves.
+                    V out={};
+                    float d=distance(pos+lift,out);
+                    for(int pass=0;d<-.001f*mm && pass<2;pass++) {
+                        const V candidate=limit(lift+out*((goalGap(i)-d)*free),contactCap*free);
+                        V axis={};
+                        const float next=distance(pos+candidate,axis);
+                        if(next<=d || dot(candidate,n)+mm*.0002f<amount*free) break;
+                        lift=candidate;d=next;out=axis;
+                    }
+                }
+            }
             if(display) {
                 gaps[i].before=gap;
                 gaps[i].after=measure && amount>0 && contactMode==2 ? distance(pos+lift,n) : gap;
@@ -138,7 +153,7 @@ void collide(bool display,bool integrate=false,bool measure=true) {
                     markContact(i,gap);
                     if(contactMode==2 && free>0) {
                         ++hits.moved;
-                        hits.peak=max(hits.peak,min(contactCap,amount)*free);
+                        hits.peak=max(hits.peak,norm(lift));
                         if(amount>contactCap+mm*.0002f) {++hits.capped;contactFlags[i]=3;}
                     }
                 }

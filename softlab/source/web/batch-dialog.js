@@ -1,7 +1,7 @@
 import { inspectClips, makeJob, runBatch, batchName, statusOf } from './bake-queue.js';
 import { canZip, zipBakes, ZIP_LIMIT } from './bake-zip.js';
 import { bakeCombined, combinedDefaults, combinedEstimate, combinedName } from './combined.js';
-import { clearFit,showFit } from './fit-ui.js';
+import { clearFit,showFit,advice } from './fit-ui.js';
 
 const $ = id => document.getElementById(id);
 const mb = bytes => (bytes / 1e6).toFixed(1) + ' MB';
@@ -102,6 +102,7 @@ export function bindBatch(editor, sending) {
     const detail = [name, job.options.fps + ' fps', job.compressed ? 'Compressed' : 'Exact',
       job.closed ? 'Loop' : 'Once', out.shapes + ' shapes', mb(out.size)];
     if (out.fabric) detail.push('Fabric ticks · '+out.fabric.self+' self, '+out.fabric.between+' between, '+out.fabric.blocked+' blocked, '+out.fabric.capped+' limited, '+out.fabric.dragged+' with friction'+(out.fabric.faces<out.fabric.original?' · '+out.fabric.detail+' proxy':''));
+    if(advice(out)) detail.push(advice(out));
     if (out.sweep) detail.push(out.sweep.crossings+' swept crossings, '+out.sweep.capped+' limited');
     if (out.rms != null) detail.push((out.rms * 100).toFixed(2) + '% RMS');
     const label = element('span', '', detail.join(' · '));
@@ -435,7 +436,7 @@ export function bindBatch(editor, sending) {
     $('combinedNames').replaceChildren(...clips.map(c => element('div', '',
       c.name + ' · ' + c.fps + ' fps · ' + c.samples + ' samples · ' + (c.closed ? 'Loop' : 'Once')+
       (c.fabric?' · Fabric ticks · '+c.fabric.self+' self, '+c.fabric.between+' between, '+c.fabric.blocked+' blocked, '+c.fabric.capped+' limited, '+c.fabric.dragged+' with friction'+(c.fabric.faces<c.fabric.original?' · '+c.fabric.detail+' proxy':''):'')+
-      (c.sweep?' · '+c.sweep.crossings+' swept crossings, '+c.sweep.capped+' limited':''))),
+      (c.sweep?' · '+c.sweep.crossings+' swept crossings, '+c.sweep.capped+' limited':'')+(advice(c)?' · '+advice(c):''))),
       ...meshStats.map(m => element('div', '', m.name + ' · ' + m.old + ' existing + ' + m.added + ' physics')));
   }
   async function runCombined() {

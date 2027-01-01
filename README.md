@@ -1,30 +1,24 @@
 # SoftLab for Blender
 
-Animate soft tissue and clothing on a rigged character. Compare the simulation with the original motion, then bake it to Blender shape keys or export multiple clips in one GLB for Godot.
+Paint soft-body regions, simulate layered clothing and compare the result with the original animation. Bake the motion to shape keys on your Blender rig or export several clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Alpha 7 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-7.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Alpha 8 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-8.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.7) · [Install or update](./downloads/README.md#install-or-update) · [Alpha 6](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.6) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.8) · [Install or update](./downloads/README.md#install-or-update) · [Alpha 7](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.7) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## New in 2.0.0 Alpha 7
+## New in 2.0.0 Alpha 8
 
-**Control how fabric slides.** A skirt can grip the legs while a jacket slides over its lining. **Skin friction** and **Fabric friction** work independently. Both resist sliding only where surfaces touch.
+**Try layered clothing in a minute.** In Blender’s 3D Viewport, press **N** and choose **SoftLab → Mica · Layered Cape**. Play **Twist** in Compare. Watch the lining and red shell on the right, then toggle **Override clothing for this clip** to compare the two friction settings. [Walk through the sample](./downloads/README.md#try-the-layered-cape).
 
-**Speed up dense garments.** Choose **Balanced** or **Fast** to test fabric contacts on fewer triangles. SoftLab transfers the motion to the original vertices, so the rendered and exported mesh keeps its detail.
-
-### Try it on a clothed character
-
-1. Send a character from Blender. Under **Clothing → Bind clothing**, assign the skin as **Body** and the clothing as **Garment**, **Skirt**, **Dress** or **Cape**. Choose **Auto bind**, review the links and select **Apply binding**.
-2. Set **Body collisions → Auto correct** and try **25% Skin friction**. For layers, set **Fabric collisions → Auto correct**, enable **Between garments** and try **40% Fabric friction**. Use **Self-collision** for folds within one piece.
-3. For a dense outfit, start with **Collision detail → Balanced** and one solver pass. Try **Fast** for a lighter preview. Press **C** to compare the result with the original rig.
-4. Enable **Override clothing for this clip** before editing a single action. SoftLab saves friction and detail with the character and uses each clip’s settings for cached playback and baking.
-
-In a two-layer cape test, **Fast** reduced the fabric contact mesh from 14,848 to 1,097 triangles. Median time per simulation step fell from 101.41 ms to 11.94 ms. [See the benchmark and tradeoffs](./downloads/README.md#choose-collision-detail).
+- **Set up your character.** [Guided setup](./downloads/README.md#guided-setup) takes you through body meshes, fabric roles and binding. Pick from nine presets for fitted clothes, skirts, dresses and capes. SoftLab suggests a collision detail level and pass count for your outfit.
+- **Separate tight layers.** [Adaptive refinement](./downloads/README.md#adaptive-refinement) retries deep contacts and checks the original vertices of dense garments after a reduced mesh solve. The fabric map shows where it intervened and where layers are still too close.
+- **Find problems after export.** [Check baked clothing](./downloads/README.md#check-baked-clothing) tests the exported mesh at each key and midpoint. Use the reported time and part to inspect a fold, a pin or a loss of clearance from compression.
+- **Measure your results.** Time five seconds of [playback](./downloads/README.md#measure-playback) or [compare cleanup time](./downloads/README.md#compare-cleanup-time) on the same animation.
 
 > [!IMPORTANT]
-> Back up your scene and projects before upgrading. Older projects start with **0%** friction and **Full mesh** detail. Reduced detail can miss narrow folds or fast crossings. Inspect problem areas at **Full mesh** before rebaking. **Check baked clothing** always inspects the full exported mesh.
+> Back up your scene and projects before upgrading. Adaptive refinement starts **on** for older projects too. Existing bakes stay intact. Review the motion before rebaking, especially around fast limbs, tight folds and locked pins. Turn refinement off for fixed fabric passes.
 
-[Adjust friction](./downloads/README.md#adjust-friction) · [Collision detail](./downloads/README.md#choose-collision-detail) · [Fabric collisions and layers](./downloads/README.md#separate-folds-and-garments) · [Binding modes](./downloads/README.md#choose-a-binding-mode) · [Follow Surface](./downloads/README.md#bind-fitted-clothing) · [Swept collisions](./downloads/README.md#check-fast-motion) · [Paint pins](./downloads/README.md#paint-pins) · [Clip overrides](./downloads/README.md#override-clothing-for-one-clip) · [Check baked clothing](./downloads/README.md#check-baked-clothing)
+[Bind clothing](./downloads/README.md#bind-clothing) · [Adjust friction](./downloads/README.md#adjust-friction) · [Collision detail](./downloads/README.md#choose-collision-detail) · [Fabric layers](./downloads/README.md#separate-folds-and-garments) · [Swept collisions](./downloads/README.md#check-fast-motion) · [Paint pins](./downloads/README.md#paint-pins) · [Clip overrides](./downloads/README.md#override-clothing-for-one-clip)
 
 ## Tune body physics for individual animations
 
@@ -40,7 +34,7 @@ Overrides travel with the Blender character, saved setups and SoftLab projects. 
 
 ## Try it with Mica
 
-The included robot has two clips for testing the physics and animation controls. To test clothing, send your own rig with a separate garment.
+Choose the original **Mica** sample for these two animation exercises. Choose **Mica · Layered Cape** to try the clothing controls on **Twist**.
 
 1. In Blender, open **Edit → Preferences → Get Extensions**. Use the top-right menu to choose **Install from Disk**, select the downloaded ZIP intact and enable **SoftLab**.
 2. In the 3D Viewport, press **N**, open **SoftLab** and choose **Mica**. The editor opens in a local browser tab.
@@ -59,7 +53,7 @@ The included robot has two clips for testing the physics and animation controls.
 | Workflow | How to use the result |
 | --- | --- |
 | **Send Selected Character** from your current scene | Use **Apply to Original** for one action or **Apply Selected** for a batch. |
-| **Open SoftLab Project**, **Open GLB in SoftLab** or **Mica** in Blender | Use **Import as New Copy**. Reopened projects have no live link to an earlier rig. |
+| **Open SoftLab Project**, **Open GLB in SoftLab** or either **Mica** sample in Blender | Use **Import as New Copy**. Reopened projects have no live link to an earlier rig. |
 | **One GLB · Godot** | Download one GLB with all selected bakes. The Blender scene stays unchanged. |
 | **Batch → GLB file** | Download one GLB per animation or a ZIP of separate files. |
 
@@ -102,6 +96,6 @@ Both views share one camera and playhead.
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md) or the [full user guide](./softlab/README.md). For development, open the [source folder](./softlab/source/) and follow the [Alpha 7 build and test instructions](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md) or the [full user guide](./softlab/README.md). For development, open the [source folder](./softlab/source/) and follow the [Alpha 8 build and test instructions](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

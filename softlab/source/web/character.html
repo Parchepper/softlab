@@ -173,7 +173,12 @@
               <option value="fast">Fast</option>
             </select><i data-i="chev"></i></div>
           </div>
+          <div id="qualityAdvice">
+            <div id="qualityText"></div>
+            <button id="useQuality" class="secondary" type="button">Use recommendation</button>
+          </div>
           <div id="fabricContactPanel" hidden>
+            <label class="toggle" id="adaptiveRow" title="Retry deep contacts and check nearby layers after reduced mesh transfer. Adds work when surfaces are close."><input id="fabricAdaptive" type="checkbox" role="switch" checked><span class="track"></span>Adaptive refinement</label>
             <label class="toggle" title="Check non-neighbouring folds within each fabric part."><input id="fabricSelf" type="checkbox" role="switch"><span class="track"></span>Self-collision</label>
             <label class="toggle" title="Check contact between separate bound clothing parts."><input id="fabricBetween" type="checkbox" role="switch"><span class="track"></span>Between garments</label>
             <label class="slider" title="Target distance between the two fabric surfaces.">
@@ -198,6 +203,11 @@
           <div id="fabricSettings">
             <label for="fabricPart">Fabric part</label>
             <div class="selectbox"><select id="fabricPart"></select><i data-i="chev"></i></div>
+            <div id="garmentPresets">
+              <select id="garmentPreset" aria-label="Garment preset"></select>
+              <button class="secondary" id="applyGarment" type="button">Apply</button>
+            </div>
+            <small id="presetHint"></small>
             <div class="row contactMode" id="fabricLayerRow" title="Equal layers share the push. Higher layers yield to lower ones. Exclude skips both fabric tests for this part.">
               <label for="fabricLayer">Collision layer</label>
               <div class="selectbox"><select id="fabricLayer">
@@ -605,6 +615,7 @@
     <button type="button" class="secondary" id="sampleRig" title="Open Mica with the belly selected. Try Nudge, Wave or Hop.">
       <i data-i="robot"></i><span><strong>Mica</strong><small>Robot · Wave &amp; Hop</small></span>
     </button>
+    <button type="button" class="secondary" id="sampleCape"><i data-i="layers"></i><span><strong>Mica · Layered cape</strong><small>Twist · Compare the shell and lining</small></span></button>
     <p id="sampleLinkTip" hidden>Opening Mica here switches to GLB downloads. To send a bake to Blender, open Mica from the SoftLab sidebar.</p>
   </div>
   <button type="button" class="layoutSwitch" data-switch-view><i data-i="layout"></i><span>Classic view</span></button>
@@ -613,9 +624,16 @@
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
     <h2 id="surfaceTitle">Bind clothing</h2>
-    <span class="surfaceTag">2.0.0 · Alpha 7</span>
+    <span class="surfaceTag">2.0.0 · Alpha 8</span>
   </div>
-  <p>Assign <strong>Body</strong> to skin and <strong>Garment</strong> to fitted clothing. Choose <strong>Skirt</strong>, <strong>Dress</strong> or <strong>Cape</strong> for loose fabric. The top stays attached to the rig. Use <strong>Detail</strong> for trim.</p>
+  <div id="guideSteps">
+    <button type="button" id="guidedStart" class="secondary">Guided setup</button>
+    <strong id="guideStage"></strong>
+    <button type="button" id="guidedManual" class="plain" hidden>Manual setup</button>
+  </div>
+  <p id="guideTask" aria-live="polite" hidden></p>
+  <label id="guidedDefaults" hidden><input id="guidedPhysics" type="checkbox" checked> <span id="guidedAdvice"></span></label>
+  <p id="manualHelp">Assign <strong>Body</strong> to skin and <strong>Garment</strong> to fitted clothing. Choose <strong>Skirt</strong>, <strong>Dress</strong> or <strong>Cape</strong> for loose fabric. The top stays attached to the rig. Use <strong>Detail</strong> for trim.</p>
   <div class="surfaceTools">
     <input type="search" id="surfaceSearch" aria-label="Filter meshes" placeholder="Filter meshes or materials">
     <button type="button" id="surfaceSuggest" class="secondary">Suggest roles</button>
@@ -636,6 +654,8 @@
   <div class="surfaceActions">
     <button type="button" id="removeSurface" class="plain" hidden>Unbind</button>
     <button type="button" id="closeSurface" class="secondary">Cancel</button>
+    <button type="button" class="secondary" id="guidedBack" hidden>Back</button>
+    <button type="button" id="guidedNext" hidden>Next</button>
     <button type="button" id="bindSurface">Auto bind</button>
     <button type="button" id="applySurface" hidden>Apply binding</button>
   </div>
@@ -645,13 +665,31 @@
   <details id="support">
     <summary>Support report</summary>
     <p>Review the details before sharing them. SoftLab only copies this text to your clipboard.</p>
+    <p>Measure five seconds from the start of your preview range. The test plays the current animation, then pauses. Keep the tab visible and the settings unchanged.</p>
+    <div class="row benchmarkLine"><button type="button" id="runBenchmark" class="secondary">Measure playback</button>
+      <label><input id="benchmarkFresh" type="checkbox" checked> Clear cache first</label></div>
+    <p id="benchmarkStatus" role="status"></p>
     <textarea id="supportText" aria-label="Support report" rows="7" readonly spellcheck="false"></textarea>
     <div class="row"><button type="button" class="secondary" id="copyReport">Copy report</button><span id="copyResult" role="status"></span></div>
+  </details>
+  <details id="cleanupTrial">
+    <summary>Compare cleanup time</summary>
+    <p>Time two passes to the same visual standard. The timer keeps running when you close this guide. Enter the number of frames where you still see clipping. Results stay in this tab until you reset or reload it.</p>
+    <div class="trialGrid">
+      <span></span><span>Minutes</span><span>Clipped frames</span><span></span>
+      <strong>Manual</strong><input id="manualMinutes" type="number" min="0" step="0.01" aria-label="Manual minutes"><input id="manualFrames" type="number" min="0" step="1" aria-label="Manual clipping frames"><button id="clockManual" class="secondary" type="button">Time pass</button>
+      <strong>SoftLab</strong><input id="guidedMinutes" type="number" min="0" step="0.01" aria-label="SoftLab minutes"><input id="guidedFrames" type="number" min="0" step="1" aria-label="SoftLab clipping frames"><button id="clockGuided" class="secondary" type="button">Time pass</button>
+    </div>
+    <div class="row"><span id="trialResult" role="status"></span><button id="trialClear" class="plain" type="button">Reset</button></div>
   </details>
   <p>Use <strong>Classic view</strong> in the top bar to switch layouts. Choose <strong>Blender view</strong> to switch back. In Blender view, choose a brush in the left toolbar, click X, Y or Z to align the view, and click the same axis again to flip sides. Press F to frame the character.</p>
   <h3>Compare in one minute</h3>
   <p>Choose <strong>Mica</strong>, select <strong>Hop</strong> and press <strong>C</strong> for Compare. Watch the belly as Mica lands. Use Space to pause, then press the period key to step. The left side always shows the source animation. Pull or paint on the right. The two views share a camera and clock.</p>
   <p>Drag the divider to resize or double-click to center it. Hold <strong>O</strong> for a full-width look at the original. Release to return. Use <strong>C</strong> again to close Compare. Comparison changes only the viewport. To try a bake, start Mica from the SoftLab sidebar, choose <strong>Bake for Blender</strong> and use <strong>Import as New Copy</strong> in Blender.</p>
+  <h3>Guided clothing setup</h3>
+  <p>Try <strong>Mica · Layered cape</strong> from the sample list. Play Twist in Compare and watch the red shell over its lining. Turn on the fabric contact display to see where the layers touch. Change friction or switch the clip override off to compare.</p>
+  <p>For a new model, choose <strong>Bind clothing → Guided setup</strong>. Check the skin, choose each fabric role and optional preset, then review the suggested collision detail before binding. Apply only after checking the linked counts. A new binding is shared across clips.</p>
+  <p>After binding, choose a Fabric part to apply a preset to that part. Fitted presets adjust body clearance. Loose presets also set motion and the top pin percentage. Painted pins and layer order stay intact. Turn on a clothing override first to change one clip.</p>
   <h3>Bind clothing</h3>
   <p>Choose <strong>Clothing → Bind clothing</strong>. Mark skin and limbs as Body, fitted fabric as Garment and nearby trim as Detail. For loose pieces choose Skirt, Dress or Cape. Review <strong>Auto bind</strong> and choose <strong>Apply binding</strong>. Search distance limits rest-pose matching for fitted pieces and trim. Loose hems can reach farther.</p>
   <p><strong>Prefer matching bones</strong> compares skin weights inside the search distance. Check the redirected and fallback counts. <strong>Require shared weights</strong> leaves points with less than 25% overlap unbound. Choose <strong>Distance only</strong> for independent rigs or the original nearest-surface behavior.</p>
@@ -667,6 +705,8 @@
   <p>Start with <strong>Detect only</strong> and turn on <strong>Show visualization → Fabric contacts</strong>. Violet marks a fold within one part. Turquoise marks different parts touching. Yellow means motion was blocked by pins or skin. Orange marks the push limit. Counts refer to vertices contacted during the current solver tick.</p>
   <p>Choose <strong>Auto correct</strong> to separate the surfaces. Use Self-collision for folds and Between garments for separate mesh parts. Select a Fabric part and give a coat a higher Collision layer than its lining. Equal layers share the push. Exclude skips both fabric checks on that part. Layers decide which piece moves. Start with the clothing on the correct side.</p>
   <p>Start at a 4 mm gap. Use fewer passes for playback or more to settle crowded folds. Reduce the gap on fine meshes. Inspect the exported motion with Check baked clothing.</p>
+  <h3>Adaptive refinement</h3>
+  <p>With fabric correction on, deep contacts can trigger up to two extra passes. Fast and Balanced also check the original vertices against nearby garments after transfer, with up to two local corrections. The fabric map marks refined areas in blue and severe remaining layer gaps in red. Pins, body clearance and maximum push still take priority. Switch refinement off to compare the fixed pass result.</p>
   <h3>Friction and dense clothing</h3>
   <p>With <strong>Auto correct</strong> enabled, try 25% <strong>Skin friction</strong> to reduce sliding against the body or 40% <strong>Fabric friction</strong> for folds and layers. Play the clip to see the effect. Friction needs contact and relative motion. At 0% the surfaces slip freely. Use painted pins for a permanent attachment.</p>
   <p>For dense clothing, set <strong>Collision detail</strong> before enabling fabric checks. <strong>Fast</strong> uses fewer triangles. <strong>Balanced</strong> keeps more detail. Both build a temporary mesh for fabric contacts and transfer corrections to the original vertices. The triangle count shows the actual reduction. Small pieces can stay at full resolution. Use <strong>Full mesh</strong> for fine folds, narrow straps or final checks.</p>

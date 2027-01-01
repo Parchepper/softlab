@@ -26,8 +26,20 @@ export function showFit(report) {
       add('Fabric below '+f.gap+' mm at '+f.keys+' keys and '+f.midpoints+' midpoints · '+f.self+
         ' poses within a part · '+f.between+' between garments'+
         (f.minimum===null?'':' · Smallest gap '+gap(f.minimum)+' at '+f.at.toFixed(3)+' s'),'p',issue);
-      if(issue) ++warnings;
+      if(issue) {
+        ++warnings;
+        const zero=f.touching>0;
+        const next=f.mode==='detect'?'Switch Fabric collisions to Auto correct.':
+          f.midpoints && !f.keys?'Try a higher sample rate.':
+          f.reduced?'Try Full mesh for this clip.':!f.adaptive?'Turn on adaptive refinement.':
+          f.passes<5?'Try another solver pass.':'Check Max fabric push and the rest fit.';
+        add((zero?f.touching+' poses at effectively zero separation. Contact or crossing is possible. ':
+          'A gap shortfall alone does not establish clipping. ')+
+          (f.between?'Check shell and lining order. ':'')+(f.self?'Check the fold and local pins. ':'')+
+          next,'p',zero);
+      }
     }
+    if(c.invalid) add('Inspect collapsed faces or sharp folds, then rebind and repeat the check.','p',true);
     if(c.invalid || c.inside) add(c.inside+' poses with detected intersections · '+c.invalid+' checks skipped','p',true);
     if(c.inside || c.invalid || c.parts.some(p=>p.below)) ++warnings;
     for(const p of c.parts) {
@@ -37,6 +49,11 @@ export function showFit(report) {
         (p.exportLoss!==null?' · Largest drop in minimum gap from simulation '+gap(p.exportLoss)+
           (p.exportLoss>=.005?' at '+p.exportTime.toFixed(3)+' s':''):'')+
         (p.pinned?' · Up to '+p.pinned+' locked below target':''),'p',!!p.below);
+      if(p.below) add(p.pinned?'Soften local pins or adjust the rest fit.':
+        p.exportLoss>.25?'Try High detail compression. Recheck the same time.':
+        p.keys>=p.target && p.midpoints<p.target?'Try a higher bake rate to reduce interpolation loss.':
+        p.inside?'Check binding and Max push. Use sweeps for fast limbs.':
+        'Short of the requested gap. Inspect Clearance · After at the listed time.');
     }
   }
   add('GLB '+size(report.bytes)+' · New shape data by mesh','strong');
@@ -48,4 +65,22 @@ export function showFit(report) {
   $('fitSummary').textContent='Clothing checks · '+files+' GLB'+(files===1?'':'s')+(warnings?' · Review gaps or skipped checks':'');
   $('fitReport').hidden=false;
   $('fitReport').open=!!warnings;
+}
+
+// Count poses and ticks separately. A push against a cap is a constraint
+// event and does not by itself prove clipping in the delivered mesh.
+export function advice({fabric:f,contact:c,sweep}) {
+  const notes=[];
+  if(c?.inside) notes.push('Body penetration at '+c.inside+' samples. Inspect '+c.at.toFixed(3)+' s ('+
+    c.worst.toFixed(2)+' mm deep). '+(c.locked?'Soften nearby pins.':c.limited?'Check Max push and the rest fit.':'Check the binding and enable swept collisions for fast moves.'));
+  else if(c?.near) notes.push(c.near+' samples below body clearance without detected penetration. '+
+    (c.locked?'Check fixed pins.':'Review the clearance map.'));
+  if(c?.invalid) notes.push('Some checks were skipped. Inspect sharp folds and collapsed triangles, then rebind.');
+  if(f?.refineSkipped) notes.push('Layer refinement unavailable. Reduce panel count or geometry.');
+  if(f?.danger) notes.push('Tight layers at '+f.firstTight.toFixed(3)+' s. Check layer order, pins and Max fabric push.');
+  else if(f?.detect && (f.self || f.between)) notes.push('Fabric detection only. Enable Auto correct to separate these contacts.');
+  else if(f?.faces<f?.original) notes.push('For tight folds, try Full mesh and Check baked clothing.');
+  else if(f?.blocked || f?.capped) notes.push('Inspect the fabric map for pinned or limited areas.');
+  if(sweep?.capped) notes.push('Fast motion reached the push limit. Inspect the swept contact map.');
+  return notes.join(' ');
 }

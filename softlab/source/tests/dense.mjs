@@ -38,9 +38,9 @@ const original=indices.slice(),outer=parts[2].begin;
 const layers={rig:r,pins:view(51,n)};
 layers.pins.fill(1,outer,outer+width);
 const saved=[];
-function setup(detail,mode='correct') {
+function setup(detail,mode='correct',adaptive=true) {
   pose.set(r.restPose);
-  const fabric={mode,self:false,between:true,passes:1,gap:4,limit:10,detail,friction:45};
+  const fabric={mode,adaptive,self:false,between:true,passes:1,gap:4,limit:10,detail,friction:45};
   const recipe=settingsFor(r,['body','garment','garment'],100,0,false,
     {mode:'off',limit:15,clearance:2,fabric},[,,{layer:2}]);
   installSurface(layers,prepareSurface(r,recipe));
@@ -49,7 +49,11 @@ function setup(detail,mode='correct') {
   return fabricReport(r);
 }
 for(const detail of ['fast','balanced']) {
+  const fixed=setup(detail,'correct',false);
+  assert.equal(fixed.refined,0);assert.equal(fixed.extra,0);
   const q=setup(detail);
+  assert(q.refined>0 && q.extra>0 && q.extra<=4 && q.danger && !q.refineSkipped);
+  // Tight pins are reported. The denser pass may not move a locked row.
   assert.equal(q.original,faces*2);
   assert(q.faces>0 && q.faces<q.original/2,'Unexpected face count '+q.faces);
   assert(q.between && !q.self && q.moved>vertices*.75);
@@ -77,8 +81,9 @@ for(const detail of ['fast','balanced']) {
     }
     assert.equal(i,2*vertices);
   };
+  const stats=fabricReport(r);
   transfer(false);advance();const after=world.slice();
-  pose.set(p);e.ch_reset();transfer(true);assert.deepEqual(world,before);
+  pose.set(p);e.ch_reset();transfer(true);assert.deepEqual(world,before);assert.deepEqual(fabricReport(r),stats);
   advance();assert.deepEqual(world,after);
   saved.push(JSON.stringify(surfaceRecipe(layers)));
   console.log('PASS ',detail,q.faces,'of',q.original,'faces, full vertex transfer, pins, cache rewind and exact replay');

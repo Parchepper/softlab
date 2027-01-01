@@ -88,21 +88,38 @@ inline void foldContact(int row) {
 // through the middle. Test the current projection, not the rest weights.
 // Accumulate the largest required lift rather than summing overlapping
 // contacts. UV splits share a single correction magnitude.
-inline void interiorContact(const surface::Link &row, bool after=false) {
+inline void interiorContact(const surface::Link &row, bool after=false, bool *retry=nullptr) {
     const int *tri=indexBuffer+3*row.face;
     const int i=tri[0], j=tri[1], k=tri[2];
     const V a=world[i], ab=world[j]-a, ac=world[k]-a, ap=world[row.target]-a;
     V n=cross(ab,ac);
     const float n2=dot(n,n);
-    if (!(n2>1.e-24f)) { if(!after) ++hits.invalid; return; }
+    if (!(n2>1.e-24f)) { if(!after && !retry) ++hits.invalid; return; }
     // Only projections on this finite panel face can produce a constraint.
     const float v=dot(cross(ap,ac),n), w=dot(cross(ab,ap),n);
     if (v<-.00001f*n2 || w<-.00001f*n2 || v+w>1.00001f*n2) return;
     const V ref=normal[i]+normal[j]+normal[k];
     n=n*((dot(n,ref)<0 ? -1.f : 1.f)/std::sqrt(n2));
     const float x=dot(n,normal[i]),y=dot(n,normal[j]),z=dot(n,normal[k]);
-    if (!(min(x,min(y,z))>.35f)) { if(!after) ++hits.invalid; return; }
+    if (!(min(x,min(y,z))>.35f)) { if(!after && !retry) ++hits.invalid; return; }
     const float distance=-dot(n,ap);
+    if(retry) {
+        // Movement at neighbouring constraints can rotate the triangle
+        // into the skin. Only revisit a finite, still penetrating face.
+        if(distance>=-.001f*mm || mobility(i)<1.f || mobility(j)<1.f || mobility(k)<1.f) return;
+        for(int t=0;t<3;t++) {
+            const int v=tri[t],root=rep[v];
+            const float before=scratch[root];
+            if(before>=contactCap || !mobility(v)) continue;
+            const float next=before+(goalGap(v)-distance)/dot(n,normal[v]);
+            const float gain=min(next,contactCap)-before;
+            scratch[root]=next;
+            int u=v;
+            do {world[u]+=normal[u]*(gain*mobility(u));u=seam[u];} while(u!=v);
+            *retry=true;
+        }
+        return;
+    }
     for(int t=0;t<3;++t) measured(tri[t],distance,after);
     if (after) return;
     const float need=deficit(distance,goalGap(i));
@@ -141,12 +158,26 @@ void contacts(bool measure) {
     for(int k=0;k<panelLinks;++k) foldContact(k);
     for(int k=0;k<reverseCount;++k) interiorContact(surfaceLinks[totalLinks+k]);
 
+    // Recheck body probes on the lifted surface. This must run in
+    // unmeasured integration ticks too, or caching and baking diverge.
+    const bool review=contactMode==2 && reverseCount && (hits.interior || hits.inside);
+    if(review) {
+        for(int k=0;k<panelLinks;++k) {
+            const int i=surfaceLinks[k].target;
+            world[i]+=normal[i]*(min(scratch[rep[i]],contactCap)*mobility(i));
+        }
+        for(int pass=0;pass<2;pass++) {
+            bool changed=false;
+            for(int k=0;k<reverseCount;k++) interiorContact(surfaceLinks[totalLinks+k],false,&changed);
+            if(!changed) break;
+        }
+    }
     // Measure the actual remaining gap before recycling the contact normals.
     if (measure && gaps && contactMode==2) {
         for(int k=0;k<panelLinks;++k) {
             const auto &row=surfaceLinks[k];
             const int i=row.target;
-            world[i]+=normal[i]*(min(scratch[rep[i]],contactCap)*mobility(i));
+            if(!review) world[i]+=normal[i]*(min(scratch[rep[i]],contactCap)*mobility(i));
             const int *t=indexBuffer+faceOf(row)*3;
             const V a=world[t[0]],n=cross(world[t[1]]-a,world[t[2]]-a);
             if (dot(n,n)>1.e-24f)

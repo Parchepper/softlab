@@ -297,12 +297,13 @@ class SOFTLAB_OT_recover_project(bpy.types.Operator):
 
 
 class SOFTLAB_OT_open_sample(bpy.types.Operator):
-    """Open Mica with the belly selected. Try Nudge, Wave or Hop"""
+    """Try Mica with body motion or a layered cape"""
     bl_idname = 'softlab.open_sample'
     bl_label = 'Open SoftLab Sample'
     sample: EnumProperty(
         name='Sample', options={'SKIP_SAVE'},
-        items=[('MICA', 'Mica', 'Robot with a selected belly, Wave and Hop')])
+        items=[('MICA', 'Mica', 'Robot with a selected belly, Wave and Hop'),
+               ('CAPE', 'Mica · Layered cape', 'Try fabric collisions on a moving shell and lining')])
 
     def invoke(self, context, event):
         if _session:
@@ -313,6 +314,9 @@ class SOFTLAB_OT_open_sample(bpy.types.Operator):
         return self.execute(context)
 
     def execute(self, context):
+        if self.sample == 'CAPE':
+            path = _ROOT / 'source' / 'web' / 'Mica-Cape.softlab'
+            return bpy.ops.softlab.open_project('EXEC_DEFAULT', filepath=str(path))
         try:
             path = _ROOT / 'app' / 'Mica.glb'
             sample = Session(path, layout_file=_layout_file())
@@ -822,6 +826,7 @@ class SOFTLAB_PT_main(bpy.types.Panel):
             layout.operator('softlab.recover_project', icon='RECOVER_LAST')
         samples = layout.column(align=True)
         samples.label(text='Try a sample')
+        samples.operator('softlab.open_sample', text='Mica · Layered Cape', icon='MOD_CLOTH').sample = 'CAPE'
         samples.operator('softlab.open_sample', text='Mica', icon='MESH_CUBE')
         if s is None:
             col = layout.column(align=True)

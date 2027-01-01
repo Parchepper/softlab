@@ -25,6 +25,8 @@ for (const id of [
   'stepBack', 'reversePlay', 'rangeIn', 'rangeOut', 'fullRange',
   'frameNumber', 'prevFrame', 'nextFrame', 'previewFps', 'autoFps', 'fpsSource',
   'clipOverride', 'copySource', 'copyOverride', 'resetOverride', 'clipScope', 'clipSettings',
+  'guidedStart','guidedNext','guidedAdvice','guidedBack','guidedManual','guideStage','guidedPhysics',
+  'sampleCape','fabricAdaptive','qualityText','useQuality','applyGarment','garmentPreset','runBenchmark','benchmarkFresh','cleanupTrial','trialResult',
   'surfaceBinding', 'sweepEnabled', 'sweepThreshold', 'surfaceDialog', 'openSurface', 'surfaceList', 'surfaceEnabled', 'surfaceStrength', 'bindSurface', 'applySurface',
   'fabricMode','fabricFriction','skinFriction','fabricDetail','fabricLayer','fabricSelf','fabricBetween','fabricGap','fabricPasses','fabricLimit','fabricStatus','fabricContactPanel',
   'contactMode', 'contactPanel', 'contactGap', 'contactLimit', 'contactStatus', 'contactNote', 'contactMap', 'contactLegend',
@@ -61,7 +63,7 @@ for (const id of [
   'refreshGlb', 'animationFile',
 ])
   assert.ok(ids.includes(id), id);
-for (const file of ['editor', 'surface-ui', 'fabric-ui', 'clothing-tools', 'fit-ui', 'playback', 'override-ui', 'project-ui', 'recovery', 'compare', 'diagnostics', 'blend-timeline', 'blender', 'layout', 'sync', 'bake-dialog', 'batch-dialog', 'rig-view', 'preset-ui', 'bone-paint-ui']) {
+for (const file of ['editor', 'surface-ui', 'fabric-ui', 'clothing-tools', 'fit-ui', 'playback', 'override-ui', 'project-ui', 'recovery', 'compare', 'diagnostics', 'measure', 'blend-timeline', 'blender', 'layout', 'sync', 'bake-dialog', 'batch-dialog', 'rig-view', 'preset-ui', 'bone-paint-ui']) {
   const src = load('web/' + file + '.js');
   for (const m of src.matchAll(/(?:\$|click)\('([^']+)'/g))
     assert.ok(ids.includes(m[1]), file + ' needs ' + m[1]);

@@ -48,7 +48,7 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[66], top;
+uintptr_t buffers[69], top;
 // Separate from the body paint layer. A full pin follows the original rig,
 // including morphs. An inactive mask keeps the older bake path unchanged.
 float *fabricPins;
@@ -363,6 +363,7 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     sweep::layout();
     fabric::layout();
     fabric::proxy::layout();
+    fabric::refine::layout();
     mirrorBegin = mirrorEnd = mirrorHits = 0;
     activeColor = 0xb5f93d;
     regional = false;
@@ -391,7 +392,8 @@ EMSCRIPTEN_KEEPALIVE void ch_heatmap(int kind,int first,int end) {
         }
         if(kind==5) {
             const int code=fabric::mode ? fabric::points[rep[i]].flags : 0;
-            heat[i]=pack(code&8 ? V{255,100,46} : code&4 ? V{255,197,65} :
+            heat[i]=pack(code&256 ? V{255,67,92} : code&8 ? V{255,100,46} : code&4 ? V{255,197,65} :
+                         code&128 ? V{85,157,255} :
                          code&2 ? V{42,238,224} : code&1 ? V{184,124,255} : V{59,74,102});
             continue;
         }
