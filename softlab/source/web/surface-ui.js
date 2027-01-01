@@ -13,6 +13,7 @@ export function bindClothing(editor) {
   const slider = $('surfaceStrength'), toggle = $('surfaceEnabled');
   const mode=$('contactMode'), margin=$('contactGap'), cap=$('contactLimit');
   const binding=$('surfaceBinding'),sweep=$('sweepEnabled'),threshold=$('sweepThreshold');
+  const grip=$('skinFriction');
   const status=$('contactStatus'), note=$('contactNote');
   const fabric=fabricUI(editor,refresh);
   const tools=clothingTools(editor,refresh);
@@ -35,6 +36,7 @@ export function bindClothing(editor) {
     const notes=[];
     if (auto) notes.push(count(q.moved)+' vertices pushed · '+q.push.toFixed(1)+' mm peak');
     else notes.push(q.inside ? 'Deepest contact '+q.depth.toFixed(1)+' mm' : 'Checking body contacts only');
+    if(auto && c.skinFriction) notes.push(count(editor.rig.e.ch_fabric_info(10))+' with skin friction');
     if (q.capped) notes.push(count(q.capped)+' at limit');
     if (q.invalid) notes.push(count(q.invalid)+' checks skipped');
     const fast=c.swept && sweepReport(editor.rig);
@@ -71,7 +73,12 @@ export function bindClothing(editor) {
     fabric.render(stats,c);
     tools.render(editor.regions);
     $('contactPanel').hidden=c.mode==='off';
-    $('contactLimitRow').hidden=c.mode!=='correct';
+    $('contactLimitRow').hidden=$('skinFrictionRow').hidden=c.mode!=='correct';
+    grip.disabled=!editor.rig.e.ch_fabric_available();
+    grip.title=grip.disabled?'Reduce mesh resolution to enable skin friction.':'Slide freely at 0%. Increase for more grip.';
+    grip.value=c.skinFriction || 0;
+    grip.style.setProperty('--fill',grip.value+'%');
+    $('skinFrictionValue').value=grip.value+'%';
     for (const [field,value] of [[margin,c.clearance],[cap,c.limit],[threshold,c.threshold ?? 4]]) {
       field.value=value;
       field.style.setProperty('--fill',((value-Number(field.min))/(Number(field.max)-Number(field.min))*100)+'%');
@@ -89,10 +96,10 @@ export function bindClothing(editor) {
     editor.regions.tuneSurface(toggle.checked, Number(slider.value));
     refresh();
   };
-  sweep.onchange=threshold.oninput=mode.onchange=margin.oninput=cap.oninput=()=>{
+  grip.oninput=sweep.onchange=threshold.oninput=mode.onchange=margin.oninput=cap.oninput=()=>{
     if (!editor.regions?.surface || editor.busy || editor.baking) return;
     editor.regions.tuneContact({...editor.regions.surface.contact,mode:mode.value,clearance:margin.valueAsNumber,limit:cap.valueAsNumber,
-      swept:sweep.checked,threshold:threshold.valueAsNumber});
+      skinFriction:grip.valueAsNumber,swept:sweep.checked,threshold:threshold.valueAsNumber});
     refresh();
   };
   function filter() {

@@ -101,7 +101,7 @@ export function bindBatch(editor, sending) {
     const name = out.receipt ? out.name : job.filename;
     const detail = [name, job.options.fps + ' fps', job.compressed ? 'Compressed' : 'Exact',
       job.closed ? 'Loop' : 'Once', out.shapes + ' shapes', mb(out.size)];
-    if (out.fabric) detail.push('Fabric ticks · '+out.fabric.self+' self, '+out.fabric.between+' between, '+out.fabric.blocked+' blocked, '+out.fabric.capped+' limited');
+    if (out.fabric) detail.push('Fabric ticks · '+out.fabric.self+' self, '+out.fabric.between+' between, '+out.fabric.blocked+' blocked, '+out.fabric.capped+' limited, '+out.fabric.dragged+' with friction'+(out.fabric.faces<out.fabric.original?' · '+out.fabric.detail+' proxy':''));
     if (out.sweep) detail.push(out.sweep.crossings+' swept crossings, '+out.sweep.capped+' limited');
     if (out.rms != null) detail.push((out.rms * 100).toFixed(2) + '% RMS');
     const label = element('span', '', detail.join(' · '));
@@ -434,7 +434,7 @@ export function bindBatch(editor, sending) {
       (worst.error ? 'Largest RMS error ' + (100 * worst.error).toFixed(2) + '% on ' + worst.name + ' / ' + worst.mesh : 'No compression error');
     $('combinedNames').replaceChildren(...clips.map(c => element('div', '',
       c.name + ' · ' + c.fps + ' fps · ' + c.samples + ' samples · ' + (c.closed ? 'Loop' : 'Once')+
-      (c.fabric?' · Fabric ticks · '+c.fabric.self+' self, '+c.fabric.between+' between, '+c.fabric.blocked+' blocked, '+c.fabric.capped+' limited':'')+
+      (c.fabric?' · Fabric ticks · '+c.fabric.self+' self, '+c.fabric.between+' between, '+c.fabric.blocked+' blocked, '+c.fabric.capped+' limited, '+c.fabric.dragged+' with friction'+(c.fabric.faces<c.fabric.original?' · '+c.fabric.detail+' proxy':''):'')+
       (c.sweep?' · '+c.sweep.crossings+' swept crossings, '+c.sweep.capped+' limited':''))),
       ...meshStats.map(m => element('div', '', m.name + ' · ' + m.old + ' existing + ' + m.added + ' physics')));
   }

@@ -145,6 +145,10 @@
               <span class="row"><span>Max push</span><output id="contactLimitValue" for="contactLimit"></output></span>
               <input id="contactLimit" aria-label="Maximum push in millimetres" type="range" min="1" max="60" step="1" value="25">
             </label>
+            <label class="slider" id="skinFrictionRow" title="Resist sliding at active body contacts. A value of zero lets fabric slip freely.">
+              <span class="row"><span>Skin friction</span><output id="skinFrictionValue" for="skinFriction">0%</output></span>
+              <input id="skinFriction" aria-label="Skin friction" type="range" min="0" max="100" step="1" value="0">
+            </label>
             <label class="toggle" title="Check the moving body between poses. This adds work during playback and baking."><input id="sweepEnabled" type="checkbox" role="switch"><span class="track"></span>Swept collisions</label>
             <label class="slider" id="sweepThresholdRow" hidden title="Minimum relative travel in one 120 Hz tick. Lower values also catch slower motion.">
               <span class="row"><span>Min. travel per tick</span><output id="sweepThresholdValue" for="sweepThreshold"></output></span>
@@ -161,12 +165,24 @@
               <option value="correct">Auto correct</option>
             </select><i data-i="chev"></i></div>
           </div>
+          <div class="row contactMode" id="fabricDetailRow" title="Choose how many triangles to test for fabric contacts. Rendering, body checks and exported meshes keep all vertices.">
+            <label for="fabricDetail">Collision detail</label>
+            <div class="selectbox"><select id="fabricDetail">
+              <option value="full">Full mesh</option>
+              <option value="balanced">Balanced</option>
+              <option value="fast">Fast</option>
+            </select><i data-i="chev"></i></div>
+          </div>
           <div id="fabricContactPanel" hidden>
             <label class="toggle" title="Check non-neighbouring folds within each fabric part."><input id="fabricSelf" type="checkbox" role="switch"><span class="track"></span>Self-collision</label>
             <label class="toggle" title="Check contact between separate bound clothing parts."><input id="fabricBetween" type="checkbox" role="switch"><span class="track"></span>Between garments</label>
             <label class="slider" title="Target distance between the two fabric surfaces.">
               <span class="row"><span>Fabric gap</span><output id="fabricGapValue" for="fabricGap"></output></span>
               <input id="fabricGap" aria-label="Fabric gap in millimetres" type="range" min="0.5" max="20" step="0.5" value="4">
+            </label>
+            <label class="slider" id="fabricFrictionRow" title="Resist sliding between touching layers and folds. The effect increases with contact pressure.">
+              <span class="row"><span>Fabric friction</span><output id="fabricFrictionValue" for="fabricFriction">0%</output></span>
+              <input id="fabricFriction" aria-label="Fabric friction" type="range" min="0" max="100" step="1" value="0">
             </label>
             <label class="slider" id="fabricPassesRow" title="More passes can help close folds and cost more time per tick.">
               <span class="row"><span>Solver passes</span><output id="fabricPassesValue" for="fabricPasses"></output></span>
@@ -433,7 +449,7 @@
   </div>
   <div id="fitChecks" hidden>
     <label class="toggle"><input type="checkbox" role="switch" id="verifyClothing"><span class="track"></span>Check baked clothing</label>
-    <div>Replay the exported GLB at each sample and halfway between samples. This adds bake time.</div>
+    <div>Check the full mesh at every exported sample and midpoint. This can take much longer on dense clothing.</div>
     <details id="fitReport" hidden><summary id="fitSummary"></summary><div id="fitResults"></div></details>
   </div>
   <div id="singleBake">
@@ -597,7 +613,7 @@
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
     <h2 id="surfaceTitle">Bind clothing</h2>
-    <span class="surfaceTag">2.0.0 · Alpha 6</span>
+    <span class="surfaceTag">2.0.0 · Alpha 7</span>
   </div>
   <p>Assign <strong>Body</strong> to skin and <strong>Garment</strong> to fitted clothing. Choose <strong>Skirt</strong>, <strong>Dress</strong> or <strong>Cape</strong> for loose fabric. The top stays attached to the rig. Use <strong>Detail</strong> for trim.</p>
   <div class="surfaceTools">
@@ -651,6 +667,10 @@
   <p>Start with <strong>Detect only</strong> and turn on <strong>Show visualization → Fabric contacts</strong>. Violet marks a fold within one part. Turquoise marks different parts touching. Yellow means motion was blocked by pins or skin. Orange marks the push limit. Counts refer to vertices contacted during the current solver tick.</p>
   <p>Choose <strong>Auto correct</strong> to separate the surfaces. Use Self-collision for folds and Between garments for separate mesh parts. Select a Fabric part and give a coat a higher Collision layer than its lining. Equal layers share the push. Exclude skips both fabric checks on that part. Layers decide which piece moves. Start with the clothing on the correct side.</p>
   <p>Start at a 4 mm gap. Use fewer passes for playback or more to settle crowded folds. Reduce the gap on fine meshes. Inspect the exported motion with Check baked clothing.</p>
+  <h3>Friction and dense clothing</h3>
+  <p>With <strong>Auto correct</strong> enabled, try 25% <strong>Skin friction</strong> to reduce sliding against the body or 40% <strong>Fabric friction</strong> for folds and layers. Play the clip to see the effect. Friction needs contact and relative motion. At 0% the surfaces slip freely. Use painted pins for a permanent attachment.</p>
+  <p>For dense clothing, set <strong>Collision detail</strong> before enabling fabric checks. <strong>Fast</strong> uses fewer triangles. <strong>Balanced</strong> keeps more detail. Both build a temporary mesh for fabric contacts and transfer corrections to the original vertices. The triangle count shows the actual reduction. Small pieces can stay at full resolution. Use <strong>Full mesh</strong> for fine folds, narrow straps or final checks.</p>
+  <p>Playback and baking use the selected detail. A reduced mesh can miss contacts or bridge gaps. <strong>Check baked clothing</strong> inspects the exported mesh at full resolution and can be slow. Use a clothing override for settings specific to one clip.</p>
   <h3>Skirts, dresses and capes</h3>
   <p>Choose <strong>Pins and free fabric</strong> and adjust <strong>Pinned from top</strong> so blue covers the waistband, bodice or collar. Green swings freely. Each piece uses its upright rest height. Increase stiffness to resist stretching, damping to settle faster or inertia to swing farther behind the rig. Adjust gravity, travel and side wind for the shot.</p>
   <p>Loose motion works without paint and with body collisions off. Save your project or setup to keep these settings for all clips. Bakes include the motion and any automatic correction. Visualization stays in the editor.</p>

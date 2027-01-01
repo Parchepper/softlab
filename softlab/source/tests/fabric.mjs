@@ -6,7 +6,7 @@ const wasm=new WebAssembly.Module(read(new URL('../dist/character.wasm',import.m
 const tri=(z,s=.04)=>[-s,-s,z,s,-s,z,0,s,z];
 const base={...fabricDefaults,mode:'correct'};
 const near=(x,n)=>assert(Math.abs(x-n)<2e-6, x+' ≠ '+n);
-function trial({same=false,config={},body='off',layer=1,pin=0,loose=false,
+function trial({same=false,config={},body='off',skinFriction=0,layer=1,pin=0,loose=false,
     a=tri(.005),b=tri(.006),seam=false}={}) {
   const e=new WebAssembly.Instance(wasm,{}).exports;
   e._initialize?.();
@@ -21,7 +21,7 @@ function trial({same=false,config={},body='off',layer=1,pin=0,loose=false,
   e.ch_regions_begin(0);e.ch_regions_finish();
   const parts=Array.from({length:same?2:3},(_,i)=>({first:i,faces:i&&same?2:1,v:i&&same?6:3,begin:3*i,nodeIndex:i,primitiveIndex:0}));
   const r={e,n:9,f:3,parts,pose,world,indices,restPose:pose.slice(),shapeVersion:0,solverModule:wasm,fit:{elements:[1]}};
-  const contact={mode:body,limit:20,clearance:5,fabric:{...base,...config}};
+  const contact={mode:body,skinFriction,limit:20,clearance:5,fabric:{...base,...config}};
   const setup=settingsFor(r,['body','garment',loose?'cape':'garment'],100,100,true,contact,[,,{layer}]);
   const layers={rig:r};
   if(pin) {layers.pins=view(51,9);layers.pins.fill(pin,6);}
@@ -89,6 +89,55 @@ for(const f of [{gap:0},{limit:61},{passes:1.5},{between:3},{self:null},{mode:'b
   assert.throws(()=>contactSettings({mode:'off',limit:20,clearance:2,fabric:{...base,...f}}));
 for(const layer of [-1,5,.5,true]) assert.throws(()=>fabricSettings('garment',{layer}));
 console.log('PASS  Swept panel crossing, checkpoint reconstruction and settings validation');
+
+// Displace the smaller panel parallel to a wide contact triangle. The
+// gap needs 3 mm of lift, so 50% friction may resist at most 1.5 mm.
+function slip({friction=50,skinFriction=0,move=.004,carry=false,layer=2,pin=0,
+    body='off',mode='correct',z=.006,same=false}={}) {
+  const t=trial({a:tri(.005,.085),b:tri(z,.018),layer,pin,body,skinFriction,same,config:{friction,mode,passes:1}});
+  const initial=t.world.slice();
+  for(let i=carry?0:18;i<27;i+=3) t.pose[i]+=move;
+  t.e.ch_advance(1);
+  t.travel=t.world[18]-initial[18];
+  return t;
+}
+near(slip().travel,.0025);
+near(slip({friction:0}).travel,.004);
+near(slip({friction:100,move:.001}).travel,0);
+near(slip({carry:true}).travel,.004);
+near(slip({pin:1}).travel,.004);
+near(slip({layer:0}).travel,.004);
+near(slip({mode:'detect'}).travel,.004);
+near(slip({z:.012}).travel,.004);
+assert(slip().stats().dragged>0);
+assert.equal(slip({friction:0}).stats().dragged,0);
+assert(slip({same:true,layer:1}).stats().dragged>0);
+const skin={body:'correct',mode:'off',skinFriction:50,z:.002};
+near(slip(skin).travel,.0025);
+near(slip({...skin,body:'detect'}).travel,.004);
+near(slip({...skin,carry:true}).travel,.004);
+near(slip({...skin,pin:1}).travel,.004);
+near(slip({...skin,z:.01}).travel,.004);
+for(const q of [slip(),slip(skin),slip({...skin,mode:'correct'})]) {
+  const {e,pose,world}=q;
+  const a=world.slice();
+  e.ch_cache_show();e.ch_cache_show();assert.deepEqual(world,a);
+  assert.equal(e.ch_cache_page(0,0),6);
+  const prev=pose.slice();
+  pose[18]+=.002;
+  e.ch_bake_step();
+  const b=world.slice();
+  pose.set(prev);e.ch_reset();e.ch_cache_page(0,1);
+  assert.deepEqual(world,a);
+  pose[18]+=.002;
+  e.ch_advance(1);assert.deepEqual(world,b);
+}
+for(const value of [-1,.5,101,true,'25',null]) {
+  assert.throws(()=>trial({config:{friction:value}}));
+  assert.throws(()=>trial({skinFriction:value}));
+}
+for(const detail of [0,'draft',null,false]) assert.throws(()=>trial({config:{detail}}));
+console.log('PASS  Pressure-limited skin and fabric friction, sliding, sticking, pins, restarts, co-motion and validation');
 
 // Fold a single connected skinned ribbon back over itself. No painted
 // vertices, loose solver or body correction can move the test surface.

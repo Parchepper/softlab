@@ -244,7 +244,7 @@ export class Regions {
   tuneContact(value) {
     if (!this.surface) throw Error('Bind clothing first.');
     const contact=contactSettings(value);
-    if(contact.fabric && contact.fabric.mode!=='off' && !this.rig.e.ch_fabric_available())
+    if(((contact.fabric && contact.fabric.mode!=='off') || (contact.skinFriction && contact.mode==='correct')) && !this.rig.e.ch_fabric_available())
       throw Error('Too little memory for fabric collisions.');
     if(contact.swept && !this.rig.e.ch_sweep_available()) throw Error('Too little memory for swept collisions.');
     if (JSON.stringify(this.surface.contact)===JSON.stringify(contact)) return;
@@ -598,7 +598,7 @@ export class Regions {
     const surface = prepareSurface(r, data.surface);
     const garments=restoreClothing(surface?.settings,data.surface,clothing);
     let pins=null;
-    if(!r.e.ch_fabric_available() && [...garments.values()].some(e=>e.value.contact?.fabric && e.value.contact.fabric.mode!=='off'))
+    if(!r.e.ch_fabric_available() && [...garments.values()].some(e=>(e.value.contact?.fabric && e.value.contact.fabric.mode!=='off') || (e.value.contact?.skinFriction && e.value.contact.mode==='correct')))
       throw Error('Reduce mesh size to restore fabric collisions.');
     if(!r.e.ch_sweep_available() && [...garments.values()].some(e=>e.value.contact?.swept))
       throw Error('Reduce mesh size to restore swept collisions.');

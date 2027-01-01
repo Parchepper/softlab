@@ -95,13 +95,14 @@ void refit() {
 }
 // Unlike fitted links, a loose point can come into contact with a different
 // body part at each tick. Bound the search to a shell around the skin.
-inline float distance(V pos,V &out) {
+inline float distance(V pos,V &out,surface::Link *hit=nullptr) {
     const float radius=contactCap+mm*45;
     float d2=radius*radius;
     surface::Link best={0,-1,0,0};
     if(!surface::used || surface::boxDistance(surface::nodes[0],pos)>d2) return 1.e20f;
     surface::nearest(0,pos,best,d2);
     if(best.face<0) return 1.e20f;
+    if(hit) *hit=best;
     const int *tri=indexBuffer+3*best.face;
     const V a=world[tri[0]],ab=world[tri[1]]-a,ac=world[tri[2]]-a;
     const V n=cross(ab,ac);
@@ -115,7 +116,7 @@ inline float distance(V pos,V &out) {
     if(dot(out,face)<.08f) { out=face; return length; }
     return sign*length;
 }
-void collide(bool display,bool integrate=false) {
+void collide(bool display,bool integrate=false,bool measure=true) {
     if (!size) return;
     if (contactMode) refit();
     for (int k=0;k<size;++k) {
@@ -131,7 +132,7 @@ void collide(bool display,bool integrate=false) {
             if (contactMode==2) lift=n*(min(contactCap,amount)*free);
             if(display) {
                 gaps[i].before=gap;
-                gaps[i].after=amount>0 && contactMode==2 ? distance(pos+lift,n) : gap;
+                gaps[i].after=measure && amount>0 && contactMode==2 ? distance(pos+lift,n) : gap;
                 contactFlags[i]=0;
                 if (deficit(gap,goalGap(i))>0) {
                     markContact(i,gap);

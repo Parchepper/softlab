@@ -113,7 +113,7 @@ inline void interiorContact(const surface::Link &row, bool after=false) {
     scratch[rep[j]]=max(scratch[rep[j]],need/y);
     scratch[rep[k]]=max(scratch[rep[k]],need/z);
 }
-void contacts() {
+void contacts(bool measure) {
     hits={};
     std::fill_n(queue,nv,-1);
     for (int k=0;k<panelLinks;++k) {
@@ -142,7 +142,7 @@ void contacts() {
     for(int k=0;k<reverseCount;++k) interiorContact(surfaceLinks[totalLinks+k]);
 
     // Measure the actual remaining gap before recycling the contact normals.
-    if (gaps && contactMode==2) {
+    if (measure && gaps && contactMode==2) {
         for(int k=0;k<panelLinks;++k) {
             const auto &row=surfaceLinks[k];
             const int i=row.target;

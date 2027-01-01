@@ -77,7 +77,8 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
       if(s.muted) {clip.muted=true;count+=2*times.length-1;continue;}
       const contact={...(s.contact||defaultContact),mode:'detect',swept:false};
       if(fabricActive({surface:s})) {
-        contact.fabric={...contact.fabric,mode:'detect'};
+        // Inspect the delivered geometry independently of any simulation proxy.
+        contact.fabric={...contact.fabric,mode:'detect',detail:'full'};
         clip.fabric={keys:0,midpoints:0,self:0,between:0,gap:contact.fabric.gap,minimum:null,at:null};
       }
       const binding=prepareSurface(v,{...s,contact,enabled:false,strength:0});

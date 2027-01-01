@@ -1,18 +1,18 @@
-# SoftLab 2.0.0 Alpha 6 for Blender
+# SoftLab 2.0.0 Alpha 7 for Blender
 
-**[Download the Alpha 6 Blender add-on (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.6) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
+**[Download the Alpha 7 Blender add-on (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.7) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
-Install **SoftLab-2.0.0-Alpha-6.zip**. The ZIP includes the Blender integration, local editor, WebAssembly solver, Mica, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
+Install **SoftLab-2.0.0-Alpha-7.zip**. The ZIP includes the Blender integration, local editor, WebAssembly solver, Mica, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
 
-**ZIP SHA-256** `4cd5a0e3f58247c7530617972590841b3914e1e7061966a8d0af23ac5b2d66a1`
+**ZIP SHA-256** `b4178e13b38d5ac40c6be3f2c3a84b73126a3579c8418fef61101bf3bee6c5d5`
 
 ## Install or update
 
-1. Back up your .blend and .softlab projects and end any open SoftLab session. Alpha 6 uses the existing extension ID. Keep the ZIP intact.
+1. Back up your .blend and .softlab projects and end any open SoftLab session. Alpha 7 uses the existing extension ID. Keep the ZIP intact.
 2. In Blender 5.3, open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica** to test animation and baking, or use a character with separate clothing for the exercises below.
 
-Existing projects retain their binding and body collision choices. The new [fabric collision checks](#separate-folds-and-garments) start **Off**. To upgrade an older binding, open **Edit binding** and select **Prefer matching bones**. Review the new links before applying. Save a fresh copy to keep the old file compatible with earlier versions.
+Existing projects keep their clothing bindings and collision settings. Both [friction controls](#adjust-friction) start at **0%** and [collision detail](#choose-collision-detail) starts at **Full mesh**. New bindings start with [fabric collisions](#separate-folds-and-garments) off. To upgrade an older binding, open **Edit binding** and select **Prefer matching bones**. Review the new links before applying. Save a fresh copy to keep the old file compatible with earlier versions.
 
 ## Bind clothing
 
@@ -77,7 +77,7 @@ The preview counts recent vertices. A bake counts crossing events across the cli
 
 ## Separate folds and garments
 
-**Fabric collisions** works on both fitted and loose pieces. **Body collisions** controls the distance from the skin. You can turn the two modes on and off independently. Leave **All physics** on while testing.
+Use **Fabric collisions** on fitted or loose pieces. Use **Body collisions** to control clearance from the skin. You can turn the two modes on and off independently. Leave **All physics** on while testing.
 
 ### Inspect contact
 
@@ -98,6 +98,35 @@ For a lined cape, select the lining under **Fabric part** and set **Collision la
 | Max fabric push | 20 mm | Limits each vertex’s displacement per solver tick. The range is 1–60 mm. Check fit, scale and pins before raising the limit. |
 
 With at least 10,000 linked fabric vertices, the controls stay visible when the checks are off. Exclude unrelated parts before enabling the solver. Dense or double-walled pieces can make self-collision too slow for interactive preview. For a jacket over a shirt, try **Between garments** alone.
+
+## Adjust friction
+
+Play a clip with visible sliding and open **Clothing**. Choose **Auto correct** for the type of contact you want to change.
+
+| Control | Try first | What to watch |
+| --- | --- | --- |
+| Body collisions → Skin friction | 25% | A sleeve moving over the arm or a skirt brushing the legs |
+| Fabric collisions → Fabric friction | 40% | An outer coat moving over a lining with **Between garments** enabled, or folds rubbing against each other with **Self-collision** enabled |
+
+Both sliders run from 0% to 100%. At 0% the surfaces slip freely. At 50%, the solver can oppose sliding by up to half the distance it pushes the surfaces apart. Even at 100%, a strong pull can still make the fabric slip. Use [painted pins](#paint-pins) to lock a seam or cuff to the rig.
+
+Friction needs contact and relative motion. If a slider seems to have no effect, play through the movement and check the contact visualization. **Detect only** reports contact without applying friction for that collision type.
+
+## Choose collision detail
+
+For dense clothing, set **Clothing → Collision detail** before enabling fabric checks. Start with one solver pass. The triangle count in the fabric readout shows how much of the mesh SoftLab actually tests.
+
+| Detail | When to use it | Cape triangles tested | Median time per tick |
+| --- | --- | ---: | ---: |
+| Full mesh | Check narrow straps, tight pleats or a difficult crossing | 14,848 | 101.41 ms |
+| Balanced | Tune a detailed garment while keeping more of its folds | 3,158 | 22.45 ms |
+| Fast | Preview timing and broad motion on a dense outfit | 1,097 | 11.94 ms |
+
+This test used a two-layer cape with both fabric checks enabled, a 13 mm gap, 60% fabric friction, one solver pass and body checks off. Each mode ran three times in rotating order with four warm-up ticks and 21 timed ticks per run. The medians cover pose evaluation and a 1/120-second WebAssembly step in Node.js. Rendering, initial binding and export compression are excluded. Browser frame rates vary with the character, the scene and the hardware.
+
+**Balanced** and **Fast** build a temporary collision mesh from connected sections of the garment. Corrections transfer to the original vertices. Body checks, skin weights and exported mesh topology keep their original resolution. Small pieces, pin boundaries and narrow sections can retain extra detail. The solver can keep the full mesh if it cannot safely reduce it.
+
+Reduced detail can miss contact or bridge a gap. Preview and bake use the selected detail, so changing it can change motion. For a problem area, switch to **Full mesh**, inspect the movement and rebake. [Check baked clothing](#check-baked-clothing) always inspects the full exported mesh.
 
 ## Tune loose clothing
 
@@ -123,7 +152,7 @@ Painted pins are shared across animations. The automatic **Pinned from top** ban
 
 ## Override clothing for one clip
 
-Choose **Motion → Actions** when sending the rig. On a uniquely linked animation, enable **Override clothing for this clip** before editing. Try increasing the fabric gap or enabling swept body collisions for a jump, then switch back to a walk. Actions using the character defaults keep their previous motion.
+Choose **Motion → Actions** when sending the rig. On a uniquely linked animation, enable **Override clothing for this clip** before editing. Try increasing skin friction for a jump or choosing **Full mesh** for a close-up. Switch back to a walk to check that its friction, detail and layer settings are unchanged. Actions using the character defaults keep their previous motion.
 
 - Turn the switch off to suspend the override. Turn it back on to restore the values. **Reset** discards the selected override.
 - Choose a source animation and click **Copy** for an independent copy of its effective clothing settings. This preserves the destination’s painted pins, body overrides and blend keys.
@@ -132,7 +161,7 @@ Choose **Motion → Actions** when sending the rig. On a uniquely linked animati
 
 ## Check baked clothing
 
-Single bakes, batches and **One GLB · Godot** include driven fabric, attached trim and enabled correction. Turn on **Check baked clothing** for an optional final pass. SoftLab loads the exported GLB in a separate preview and measures the baked geometry at each physics key and the midpoint of every interval, with no extra correction.
+Single bakes, batches and **One GLB · Godot** include driven fabric, attached trim and enabled correction. Turn on **Check baked clothing** for an optional full-resolution pass. It can take considerably longer on dense garments, even when you baked with **Fast**. SoftLab loads the exported GLB in a separate preview and measures the baked geometry at each physics key and the midpoint of every interval, with no extra correction.
 
 | Report | How to use it |
 | --- | --- |
@@ -145,7 +174,7 @@ Single bakes, batches and **One GLB · Godot** include driven fabric, attached t
 Verification adds time and requires a second copy of the rig. Files over 180 MiB or exports with more than 256 MiB of expanded new shapes skip replay. The simulation comparison is omitted above one million part and key combinations per clip. An incomplete check leaves the GLB available. Test individual clips if the combined file is too large.
 
 > [!NOTE]
-> Start with a low-resolution garment. The maximum is 50,000 loose vertices per character, subject to available memory. Dense body meshes also increase collision costs. The body can push the clothing. Fabric pieces can separate from one another. SoftLab does not sew seams or simulate friction. Fast edge crossings, deep overlaps and locked folds can still clip. Inspect the final motion from several angles.
+> Start with a low-resolution garment. The maximum is 50,000 loose vertices per character, subject to available memory. Dense body meshes also increase collision costs. Collision detail reduces the work for fabric contacts. It leaves the loose vertex limit in place. SoftLab does not sew seams. Fast edge crossings, deep overlaps and locked folds can still clip. Inspect the final motion from several angles.
 
 ## Tune physics for one animation
 
@@ -184,7 +213,7 @@ Single bakes, batches and **One GLB · Godot** use each animation’s settings. 
 The green line tracks the first simulation pass. A jump into a new part of a long clip can take a few seconds. Drag to another time to change the target or press **Esc** to stop at the latest computed pose. To prepare a whole clip, drag to the end and wait for **Cached**.
 
 - **Memory limit** defaults to **64 MiB** for saved physics states. Choose 16, 32, 64, 128 or 256 MiB. When the clip exceeds the limit, SoftLab saves checkpoints and simulates the gaps. More memory can smooth out reverse playback. **Clear** removes stored poses. **Off** allows seeking by replaying the simulation without saving checkpoints.
-- **Edits** to paint, region settings, fabric collisions, loose motion or blend keys refresh the motion. Pause or scrub after a live adjustment to see its effect from the start. Scrubbing removes temporary nudges and pulls.
+- **Edits** to paint, region settings, friction, collision detail, loose motion or blend keys refresh the motion. Pause or scrub after a live adjustment to see its effect from the start. Scrubbing removes temporary nudges and pulls.
 - **Projects** remember the playhead. The cache and preview loop are temporary. Switching clips or reopening the project rebuilds the motion as needed.
 - **Baking** simulates the full selected clips using your bake settings. Preview loop boundaries never trim an export. Loop warm-up and compression can affect the final motion. Apply a bake to see the resulting shape keys on Blender’s timeline.
 

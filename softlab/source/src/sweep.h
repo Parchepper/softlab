@@ -66,8 +66,8 @@ struct Query {
 };
 // Signed volume is cubic when all four points move. Split it at both
 // derivative roots so even an enter-and-exit within a tick can be found.
-void crossing(int f,Query &q,const V *previous=sweep::previous,float threshold=sweep::threshold,float *bary=nullptr) {
-    const int *tri=indexBuffer+3*f;
+void crossing(int f,Query &q,const V *previous=sweep::previous,float threshold=sweep::threshold,float *bary=nullptr,const int *tri=nullptr) {
+    if(!tri) tri=indexBuffer+3*f;
     const int a=tri[0],b=tri[1],c=tri[2];
     const V a0=previous[a],b0=previous[b],c0=previous[c];
     const V l=low(low(a0,world[a]),low(low(b0,world[b]),low(c0,world[c])));
@@ -187,11 +187,14 @@ inline V attachment(int k,int i) {
 }
 // Fitted fold and reverse probes are stateless. Keep them at display and
 // bake samples. Sweeps need the actual animation on every integration tick.
-void simulate() {
+void simulate(bool measure) {
     report={};
     for(int i=0;i<nv;i++) if(cloth::tags[i]&1) world[i]=pose[i]+weighted[rep[i]];
     hits={};
-    cloth::collide(true,true);
+    cloth::collide(true,true,measure);
+    // The structural iteration is done. Reuse its workspace until the
+    // next tick instead of looking up every loose contact twice.
+    for(int k=0;k<cloth::size;k++) cloth::points[k].next=world[cloth::row(k).target];
     for(int k=0;k<panelLinks;++k) {
         const int i=surfaceLinks[k].target;
         world[i]=attachment(k,i);
@@ -205,7 +208,7 @@ void simulate() {
     }
     primed=true;
 }
-void apply() {
+void apply(bool measure) {
     remeasure=false;
     if(!active) return;
     report.hits=report.moved=report.capped=report.pinned=0;
@@ -246,7 +249,7 @@ void apply() {
         }
         if(s.code && dot(push,push)>0) ++report.moved;
         world[i]+=push;
-        if(k>=panelLinks) {
+        if(measure && k>=panelLinks) {
             V direction={};
             gaps[i].after=cloth::distance(world[i],direction);
         }

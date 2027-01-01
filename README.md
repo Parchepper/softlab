@@ -2,25 +2,29 @@
 
 Animate soft tissue and clothing on a rigged character. Compare the simulation with the original motion, then bake it to Blender shape keys or export multiple clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Alpha 6 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-6.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Alpha 7 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-7.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.6) · [Install or update](./downloads/README.md#install-or-update) · [Alpha 5](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.5) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.7) · [Install or update](./downloads/README.md#install-or-update) · [Alpha 6](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.6) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## New in 2.0.0 Alpha 6
+## New in 2.0.0 Alpha 7
 
-**Self-collision** helps keep a folded skirt from passing through itself. **Between garments** lets a coat move over a shirt or a cape over its lining. You can use either check on its own, with or without body correction.
+**Control how fabric slides.** A skirt can grip the legs while a jacket slides over its lining. **Skin friction** and **Fabric friction** work independently. Both resist sliding only where surfaces touch.
 
-1. **Bind the clothing.** Send a clothed rig from Blender. Open **Clothing → Bind clothing**. Mark the skin as **Body**, fitted pieces as **Garment** and loose pieces as **Skirt**, **Dress** or **Cape**. Run **Auto bind**, review the linked counts and choose **Apply binding**.
-2. **Find contact.** Set **Fabric collisions → Detect only** and choose the checks you need. Turn on **Show visualization → Fabric contacts**. Violet shows folds within a part. Turquoise shows contact between parts.
-3. **Set the layers.** Under **Fabric part**, give the lining **Collision layer** 1 and the outer cape layer 2. Switch to **Auto correct**. The cape yields to the lining. Equal layers share the push. Press **C** to compare the result with the original animation.
-4. **Check the bake.** Enable **Check baked clothing** to inspect the exported GLB at each key and midpoint. If the fabric gap falls below your target, the report gives the smallest detected gap and the time to inspect.
+**Speed up dense garments.** Choose **Balanced** or **Fast** to test fabric contacts on fewer triangles. SoftLab transfers the motion to the original vertices, so the rendered and exported mesh keeps its detail.
 
-Use **Override clothing for this clip** to change the gap, layers or solver passes for a single action. The settings carry through cached playback, saved projects, Blender sync and single, batch or combined bakes.
+### Try it on a clothed character
+
+1. Send a character from Blender. Under **Clothing → Bind clothing**, assign the skin as **Body** and the clothing as **Garment**, **Skirt**, **Dress** or **Cape**. Choose **Auto bind**, review the links and select **Apply binding**.
+2. Set **Body collisions → Auto correct** and try **25% Skin friction**. For layers, set **Fabric collisions → Auto correct**, enable **Between garments** and try **40% Fabric friction**. Use **Self-collision** for folds within one piece.
+3. For a dense outfit, start with **Collision detail → Balanced** and one solver pass. Try **Fast** for a lighter preview. Press **C** to compare the result with the original rig.
+4. Enable **Override clothing for this clip** before editing a single action. SoftLab saves friction and detail with the character and uses each clip’s settings for cached playback and baking.
+
+In a two-layer cape test, **Fast** reduced the fabric contact mesh from 14,848 to 1,097 triangles. Median time per simulation step fell from 101.41 ms to 11.94 ms. [See the benchmark and tradeoffs](./downloads/README.md#choose-collision-detail).
 
 > [!IMPORTANT]
-> Fabric collisions start **Off**. Back up your scene and projects before upgrading. Self-collision can be very slow on dense meshes. For a first test, use a low-resolution garment, one solver pass and only the check you need. Fast edges, locked folds and deep overlaps can still clip.
+> Back up your scene and projects before upgrading. Older projects start with **0%** friction and **Full mesh** detail. Reduced detail can miss narrow folds or fast crossings. Inspect problem areas at **Full mesh** before rebaking. **Check baked clothing** always inspects the full exported mesh.
 
-[Fabric collisions and layers](./downloads/README.md#separate-folds-and-garments) · [Binding modes](./downloads/README.md#choose-a-binding-mode) · [Follow Surface](./downloads/README.md#bind-fitted-clothing) · [Swept collisions](./downloads/README.md#check-fast-motion) · [Paint pins](./downloads/README.md#paint-pins) · [Clip overrides](./downloads/README.md#override-clothing-for-one-clip) · [Check baked clothing](./downloads/README.md#check-baked-clothing)
+[Adjust friction](./downloads/README.md#adjust-friction) · [Collision detail](./downloads/README.md#choose-collision-detail) · [Fabric collisions and layers](./downloads/README.md#separate-folds-and-garments) · [Binding modes](./downloads/README.md#choose-a-binding-mode) · [Follow Surface](./downloads/README.md#bind-fitted-clothing) · [Swept collisions](./downloads/README.md#check-fast-motion) · [Paint pins](./downloads/README.md#paint-pins) · [Clip overrides](./downloads/README.md#override-clothing-for-one-clip) · [Check baked clothing](./downloads/README.md#check-baked-clothing)
 
 ## Tune body physics for individual animations
 
@@ -98,6 +102,6 @@ Both views share one camera and playhead.
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md) or the [full user guide](./softlab/README.md). For development, open the [source folder](./softlab/source/) and follow the [Alpha 6 build and test instructions](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md) or the [full user guide](./softlab/README.md). For development, open the [source folder](./softlab/source/) and follow the [Alpha 7 build and test instructions](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

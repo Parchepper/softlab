@@ -26,7 +26,7 @@ for (const id of [
   'frameNumber', 'prevFrame', 'nextFrame', 'previewFps', 'autoFps', 'fpsSource',
   'clipOverride', 'copySource', 'copyOverride', 'resetOverride', 'clipScope', 'clipSettings',
   'surfaceBinding', 'sweepEnabled', 'sweepThreshold', 'surfaceDialog', 'openSurface', 'surfaceList', 'surfaceEnabled', 'surfaceStrength', 'bindSurface', 'applySurface',
-  'fabricMode','fabricLayer','fabricSelf','fabricBetween','fabricGap','fabricPasses','fabricLimit','fabricStatus','fabricContactPanel',
+  'fabricMode','fabricFriction','skinFriction','fabricDetail','fabricLayer','fabricSelf','fabricBetween','fabricGap','fabricPasses','fabricLimit','fabricStatus','fabricContactPanel',
   'contactMode', 'contactPanel', 'contactGap', 'contactLimit', 'contactStatus', 'contactNote', 'contactMap', 'contactLegend',
   'contactDisplay', 'fabricPart', 'fabricOnly', 'partOverride', 'partGap', 'gapReadout', 'loosePanel', 'clothReset', 'clothSliders',
   'clothingOverride', 'copyClothing', 'resetClothing', 'clothingMute', 'pinPanel', 'pinBrush', 'pinErase', 'pinDone', 'undoPins', 'redoPins', 'pinWarning', 'fitResults', 'verifyClothing',

@@ -57,11 +57,14 @@ function showChecks(plan, size) {
   }
   if(result && plan.fabric) {
     const f=plan.fabric;
+    if(f.faces<f.original) $('bakeFootnote').textContent+=' Approximate fabric contacts used '+f.faces+' of '+f.original+' triangles.';
+    if(f.dragged) $('bakeFootnote').textContent+=' Fabric friction acted on '+f.dragged+' ticks.';
     $('bakeFootnote').textContent+=' Fabric contact in '+f.self+' solver ticks within parts and '+f.between+
       ' between garments. Peak push '+f.peak.toFixed(1)+' mm. '+f.blocked+' ticks blocked, '+f.capped+' at the limit.';
   }
   if (result && plan.contact) {
     const c=plan.contact;
+    if(c.gripped) $('bakeFootnote').textContent+=' Skin friction acted on '+c.gripped+' samples.';
     $('bakeFootnote').textContent+=' Clothing moved in '+c.active+' samples. Peak push '+c.peak.toFixed(1)+
       ' mm. '+c.limited+' samples hit the cap, '+c.invalid+' had skipped checks. Inspect the exported fit.';
   }

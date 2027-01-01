@@ -17,18 +17,23 @@ export function fabricActive(layers) {
   const f=layers?.surface?.contact?.fabric;
   return !!f && f.mode!=='off' && (f.self || f.between) && !layers.surface.muted;
 }
+export const skinActive=layers=>!!layers?.surface?.contact?.skinFriction && layers.surface.contact.mode==='correct' && !layers.surface.muted;
 export const fabricCorrecting=layers=>fabricActive(layers) && layers.surface.contact.fabric.mode==='correct';
 export function fabricReport(r) {
   const read=r.e.ch_fabric_info;
   return {self:read(0),between:read(1),blocked:read(2),capped:read(3),crossed:read(4),
-    moved:read(5),peak:read(6),faces:read(7)};
+    moved:read(5),peak:read(6),faces:read(7),dragged:read(9),gripped:read(10),original:read(11)};
 }
+const percent=x=>x===undefined || (Number.isInteger(x) && x>=0 && x<=100);
+const details=['full','balanced','fast'];
 function fabricContacts(f) {
   check(f && typeof f==='object' && !Array.isArray(f) && ['off','detect','correct'].includes(f.mode) &&
     typeof f.self==='boolean' && typeof f.between==='boolean' && validGap(f.gap) && f.gap>=.5 && f.gap<=20 &&
     Number.isInteger(f.passes) && f.passes>=1 && f.passes<=5 &&
     Number.isInteger(f.limit) && f.limit>=1 && f.limit<=60,'Invalid fabric collision settings.');
-  return {mode:f.mode,self:f.self,between:f.between,gap:f.gap,passes:f.passes,limit:f.limit};
+  check(percent(f.friction) && (f.detail===undefined || details.includes(f.detail)),'Check fabric friction and collision detail.');
+  return {mode:f.mode,self:f.self,between:f.between,gap:f.gap,passes:f.passes,limit:f.limit,
+    ...(f.friction && {friction:f.friction}), ...(f.detail && f.detail!=='full' && {detail:f.detail})};
 }
 export const clothActive=layers=>!!layers?.surfaceStats?.loose && !layers.surface?.muted;
 const validGap=x=>typeof x==='number' && Number.isInteger(x*2) && x>=0 && x<=30;
@@ -66,7 +71,9 @@ export function contactSettings(options) {
   check(options.swept===undefined || typeof options.swept==='boolean','Invalid swept collision mode.');
   check(options.threshold===undefined || (Number.isInteger(options.threshold) && options.threshold>=0 && options.threshold<=30),
     'Choose a sweep threshold from 0 to 30 mm per solver tick.');
+  check(percent(options.skinFriction),'Choose skin friction from 0 to 100%.');
   return {mode:options.mode,clearance:options.clearance,limit:options.limit,
+    ...(options.skinFriction && {skinFriction:options.skinFriction}),
     ...(options.swept && {swept:true,threshold:options.threshold ?? 4}),
     ...(options.fabric!==undefined && {fabric:fabricContacts(options.fabric)})};
 }
@@ -177,7 +184,7 @@ export function prepareSurface(r, source) {
   tmp._initialize?.();
   let end = tmp.sl_bind_layout(r.n,r.f);
   if(end && settings.binding) end=tmp.sl_bind_weights(settings.binding==='strict' ? 2 : 1,r.fit.elements[0]*.001);
-  check(!fabricActive({surface:settings}) || r.e.ch_fabric_available(),'Reduce mesh size to enable fabric collisions.');
+  check(!(fabricActive({surface:settings}) || skinActive({surface:settings})) || r.e.ch_fabric_available(),'Reduce mesh size to enable fabric collisions.');
   check(!settings.contact?.swept || r.e.ch_sweep_available(),'Reduce mesh size to enable swept collisions.');
   check(end > 0);
   const pages = Math.ceil((end - tmp.memory.buffer.byteLength) / 65536);
@@ -279,13 +286,13 @@ export function showSurface(layers,bind=false) {
   const sweepKey=swept ? JSON.stringify([layers.surface,layers.pinKey]) : '';
   const restart=bind || sweepKey!==layers.sweepKey;
   layers.sweepKey=sweepKey;
-  const useFabric=fabricActive(layers),f=action?.fabric || fabricDefaults;
-  const fabricKey=useFabric ? JSON.stringify([layers.surface,layers.pinKey]) : '';
+  const useFabric=fabricActive(layers), useSkin=skinActive(layers),f=action?.fabric || fabricDefaults;
+  const fabricKey=useFabric || useSkin ? JSON.stringify([layers.surface,layers.pinKey]) : '';
   const restartFabric=bind || fabricKey!==layers.fabricKey;
-  if(restartFabric && (useFabric || layers.fabricKey)) layers.clothRevision=(layers.clothRevision || 0)+1;
+  if(restartFabric && (useFabric || useSkin || layers.fabricKey)) layers.clothRevision=(layers.clothRevision || 0)+1;
   layers.fabricKey=fabricKey;
   if(layers.surface?.muted) {
-    r.e.ch_fabric_set(0,0,0,0,0,0,1);
+    r.e.ch_fabric_set(0,0,0,0,0,0,1,0,0,0);
     r.e.ch_sweep_set(0,0,1);
     r.e.ch_surface(0,0,0,mm);
     r.e.ch_cloth_install(0);
@@ -314,7 +321,8 @@ export function showSurface(layers,bind=false) {
   if (c && c.mode!=='off')
     r.e.ch_contacts(c.mode==='detect' ? 1 : 2, stats.probes, r.fit.elements[0]*.001, c.clearance, c.limit);
   r.e.ch_sweep_set(+swept,action?.threshold ?? 4,+restart);
-  r.e.ch_fabric_set(useFabric ? (f.mode==='correct'?2:1) : 0,+f.self,+f.between,f.gap,f.passes,f.limit,+restartFabric);
+  r.e.ch_fabric_set(useFabric ? (f.mode==='correct'?2:1) : 0,+f.self,+f.between,f.gap,f.passes,f.limit,+restartFabric,
+    f.friction || 0,details.indexOf(f.detail || 'full'),useSkin ? action.skinFriction : 0);
   if(swept && restart) layers.clothRevision=(layers.clothRevision || 0)+1;
   r.e.ch_cache_show();
   ++r.shapeVersion;

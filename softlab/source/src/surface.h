@@ -66,8 +66,9 @@ inline float boxDistance(const Node &node,V p) {
 // Closest point on all seven Voronoi regions of a triangle. Work in
 // doubles for narrow folds and nearly coincident seam vertices.
 inline double dp(V a,V b) {return double(a.x)*b.x+double(a.y)*b.y+double(a.z)*b.z;}
-void candidate(int f, V p, Link &best, float &limit) {
-    const V a=vertex(f,0), b=vertex(f,1), c=vertex(f,2);
+void candidate(int f, V p, Link &best, float &limit,const int *tri=nullptr) {
+    if(!tri) tri=indices+3*f;
+    const V a=points[tri[0]], b=points[tri[1]], c=points[tri[2]];
     const V ab=b-a,ac=c-a;
     const double s=dp(ab,p-a),t=dp(ac,p-a),u=dp(ab,p-b),v=dp(ac,p-b),m=dp(ab,p-c),n=dp(ac,p-c);
     double j=0,k=0;

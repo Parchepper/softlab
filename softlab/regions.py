@@ -87,6 +87,10 @@ def _fabric(role, value):
 
 
 def _sweeps(src, dst):
+    skin = src.get('skinFriction', 0)
+    _require(type(skin) is int and 0 <= skin <= 100, 'Invalid skin friction.')
+    if skin:
+        dst['skinFriction'] = skin
     if 'fabric' in src:
         f = src['fabric']
         _require(isinstance(f, dict) and f.get('mode') in ('off', 'detect', 'correct')
@@ -96,6 +100,14 @@ def _sweeps(src, dst):
                  and type(f.get('passes')) is int and 1 <= f['passes'] <= 5
                  and type(f.get('limit')) is int and 1 <= f['limit'] <= 60, 'Invalid fabric collisions.')
         dst['fabric'] = {k: f[k] for k in ('mode', 'self', 'between', 'gap', 'passes', 'limit')}
+        friction = f.get('friction', 0)
+        detail = f.get('detail', 'full')
+        _require(type(friction) is int and 0 <= friction <= 100, 'Invalid fabric friction.')
+        _require(detail in ('full', 'balanced', 'fast'), 'Invalid collision detail.')
+        if friction:
+            dst['fabric']['friction'] = friction
+        if detail != 'full':
+            dst['fabric']['detail'] = detail
     _require(type(src.get('swept', False)) is bool, 'Invalid swept collision mode.')
     threshold = src.get('threshold', 4)
     _require(type(threshold) is int and 0 <= threshold <= 30, 'Invalid sweep threshold.')

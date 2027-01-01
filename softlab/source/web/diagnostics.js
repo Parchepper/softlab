@@ -34,7 +34,9 @@ export function report(editor) {
       number(editor.regions.surfaceStats.loose)+' loose · '+(editor.regions.surface.contact?.mode || 'off')+
       ' · '+(editor.regions.surface.binding || 'distance')+
       (editor.regions.surface.contact?.fabric ? ' · Fabric '+editor.regions.surface.contact.fabric.mode+
-        ' · '+editor.regions.surface.contact.fabric.gap+' mm · '+editor.regions.surface.contact.fabric.passes+' passes' : '')+
+        ' · '+editor.regions.surface.contact.fabric.gap+' mm · '+editor.regions.surface.contact.fabric.passes+' passes'+
+        ' · '+(editor.regions.surface.contact.fabric.friction || 0)+'% fabric friction · '+(editor.regions.surface.contact.fabric.detail || 'full') : '')+
+      ' · '+(editor.regions.surface.contact?.skinFriction || 0)+'% skin friction'+
       (editor.regions.surface.contact?.swept ? ' · sweeps ≥ '+editor.regions.surface.contact.threshold+' mm/tick' : '')] : []),
     timing ? number(timing.fps) + ' fps · ' + number(timing.panes) + ' viewport(s) at last measurement' : 'Play for one second to measure timing',
     timing ? 'CPU per frame · ' + number(timing.sim) + ' ms simulation · ' + number(timing.draw) + ' ms drawing and submission' : '',

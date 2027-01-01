@@ -1,4 +1,4 @@
-# SoftLab 2.0.0 Alpha 6 for Blender
+# SoftLab 2.0.0 Alpha 7 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -8,9 +8,27 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
-## Clothing in 2.0.0 Alpha 6
+## Clothing in 2.0.0 Alpha 7
 
-### New in Alpha 6
+### New in Alpha 7
+
+**Friction works where surfaces touch.** Play a clip with sliding fabric, open **Clothing** and choose **Auto correct** for the relevant collision type.
+
+| Control | What it changes | Suggested starting point |
+| --- | --- | --- |
+| Body collisions → Skin friction | Sliding over the animated body | 25% for a skirt or sleeves |
+| Fabric collisions → Fabric friction | Sliding between layers and across self-contacting folds | 40% for a jacket over a shirt |
+| Fabric collisions → Collision detail | Triangles used by self-collision and between-garment checks | Balanced on dense clothing, Fast to preview |
+
+Friction ranges from 0% to 100%. It resists motion along the contact surface, up to the selected fraction of the normal correction. A strong setting can still slip under load. Use pins for permanent attachments. With **Detect only**, that contact type reports problems without moving fabric. Older projects start with both sliders at 0% and **Full mesh**.
+
+**For a dense outfit**, choose the detail level before turning on fabric checks. Start with one solver pass. The readout shows how many triangles the solver actually tests. **Fast** reduces large connected patches most aggressively. **Balanced** keeps more detail. **Full mesh** uses every eligible bound triangle. Small pieces, narrow areas and meshes that cannot be safely reduced can stay at full resolution. If both clothing pieces already fit well, try just **Between garments**.
+
+The reduced mesh follows the rig and transfers contact corrections to the original vertices. Its construction respects connectivity, sharp changes in surface direction and pin boundaries. The rendered mesh, body checks, weights and exported topology stay at full resolution. Tight folds, straps and fast crossings can be missed or pushed too far. Switch to **Full mesh** to inspect those areas. This speeds up fabric contacts and leaves the loose vertex and memory limits in place.
+
+Use **Override clothing for this clip** to vary friction and detail per animation. Changes refresh the playback cache and are saved with setups, projects and the character in Blender. Single, batch and combined bakes use the chosen collision detail. **Check baked clothing** reopens the result and tests full-resolution contacts at keys and midpoints, which can take considerably longer. The optional check reports gaps without changing the export.
+
+### Fabric collisions from Alpha 6
 
 Use **Clothing → Fabric collisions** to keep a fold apart or to separate a jacket from a shirt. These checks start **Off**, including in projects saved with older versions. They work independently of **Body collisions** and **Follow Surface**.
 
@@ -26,7 +44,7 @@ For dense clothing, the controls remain visible while checks are off. Set unwant
 
 Use **Check baked clothing** to inspect the reopened GLB at each key and midpoint with fresh corrections disabled. If fabric falls below the requested gap, the report includes the smallest detected gap and its time. A small positive gap means the surfaces are close. A zero gap warrants checking for a crossing. Use a higher sample rate or lighter compression if the baked motion loses clearance.
 
-The solver uses a refitted triangle hierarchy, swept vertex-to-face checks, edge proximity and edge-through-face checks. It skips welded neighbours on the same piece. The gap is a target. Tight creases, deeply intersecting starting poses, opposing constraints and very fast edge crossings can still clip. There is no friction or stitching. A layer number controls which surface moves and cannot untangle a garment already on the wrong side.
+The solver uses a refitted triangle hierarchy, swept vertex-to-face checks, edge proximity and edge-through-face checks. It skips welded neighbours on the same piece. The gap is a target. Tight creases, deeply intersecting starting poses, opposing constraints and very fast edge crossings can still clip. Stitching is unsupported. A layer number controls which surface moves and cannot untangle a garment already on the wrong side.
 
 ### Binding and body sweeps from Alpha 5
 

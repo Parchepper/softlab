@@ -5,13 +5,13 @@ namespace fabric {
 using sweep::low;
 using sweep::high;
 struct Point {
-    V base,shift,sum;
+    V base,shift,sum,skin;
     float votes,free;
     int part,layer,row,flags;
     uint32_t neighbours;
 };
 struct Report {
-    int self,between,blocked,capped,crossed,moved;
+    int self,between,blocked,capped,crossed,moved,dragged,gripped;
     float peak;
 };
 struct Box {V lo,hi;};
@@ -25,15 +25,20 @@ Point *points;
 V *last;
 surface::Node *nodes;
 int *faces;
-int used,total,mode,passes;
-float gap,cap,minimum;
+int used,total,original,mode,passes;
+int *triangles,*firstEdge,*neighbour;
+float gap,cap,minimum,friction,grip;
+bool sliding;
 bool self,between,ready,seed;
 Report report;
-inline int rows() { return mode ? panelLinks+cloth::size : 0; }
+inline bool active() { return mode || grip>0; }
+inline bool correcting() { return mode==2 || grip>0; }
+inline int rows() { return active() ? panelLinks+cloth::size : 0; }
 inline int target(int k) { return surfaceLinks[k].target; }
-inline V delta(int i) { return points[rep[i]].shift; }
+inline V delta(int i) { const auto &p=points[rep[i]];return p.shift+p.skin; }
+#include "proxy.h"
 void layout() {
-    mode=0;points=nullptr;
+    mode=0;grip=0;points=nullptr;
     const int n=nf/2+2;
     const size_t cost=nv*(sizeof(Point)+sizeof(V))+(sizeof(surface::Node)+sizeof(Range))*n+
         nf*(sizeof(int)+sizeof(Face))+np*sizeof(Box)+112;
@@ -50,22 +55,14 @@ void reset() {
     ready=seed=false;report={};
 }
 void build() {
-    for(int i=0;i<nv;i++) {points[i].row=-1;points[i].shift={};points[i].flags=0;}
+    for(int i=0;i<nv;i++) {points[i].row=-1;points[i].skin=points[i].shift={};points[i].flags=0;}
     for(int k=0;k<rows();k++) {
         const int i=target(k);
         points[i].row=k;
-        points[i].neighbours=0;
-        for(int j=start[i];j<start[i+1];++j) points[i].neighbours|=1u<<(link[j]&31);
-        points[i].flags=0;
-        points[i].shift={};
     }
-    // Give each welded vertex and each undirected edge exactly one owner.
-    // The BVH has not yet been built. Its storage fits one byte for each
-    // adjacency slot, so no second edge table needs to stay resident.
-    auto *seen=reinterpret_cast<unsigned char *>(nodes);
-    std::fill_n(seen,start[nv],0);
-    std::fill_n(temp,nv,0);
-    used=total=0;
+    used=original=total=0;
+    proxy::reduced=false;
+    if(!mode) return;
     for(int f=0;f<nf;f++) {
         const int *t=indexBuffer+3*f;
         const auto &a=points[t[0]],&b=points[t[1]],&c=points[t[2]];
@@ -73,26 +70,45 @@ void build() {
             points[rep[t[0]]].row<0 || points[rep[t[1]]].row<0 || points[rep[t[2]]].row<0 ||
             a.part!=b.part || a.part!=c.part ||
             rep[t[0]]==rep[t[1]] || rep[t[1]]==rep[t[2]] || rep[t[2]]==rep[t[0]]) continue;
+        faces[total++]=f;
+    }
+    original=total;
+    proxy::reduced=proxy::make(original);
+    triangles=proxy::reduced ? proxy::triangles : indexBuffer;
+    firstEdge=proxy::reduced ? proxy::offsets : start;
+    neighbour=proxy::reduced ? proxy::edges : link;
+    for(int k=0;k<rows();k++) {
+        const int i=target(k);
+        points[i].neighbours=0;
+        for(int j=firstEdge[i];j<firstEdge[i+1];++j) points[i].neighbours|=1u<<(neighbour[j]&31);
+    }
+    // Give each welded vertex and undirected edge one owner. Use BVH
+    // storage for the temporary edge table before building the tree.
+    auto *seen=reinterpret_cast<unsigned char *>(nodes);
+    std::fill_n(seen,firstEdge[nv],0);
+    std::fill_n(temp,nv,0);
+    for(int m=0;m<total;m++) {
+        const int f=faces[m],*t=triangles+3*f;
         unsigned char mask=0;
         for(int h=0;h<3;h++) {
             int i=rep[t[h]],j=rep[t[(h+1)%3]];
             if(!temp[i]) {temp[i]=1;mask|=1<<h;}
             if(i>j) std::swap(i,j);
-            for(int k=start[i];k<start[i+1];k++) if(link[k]==j) {
+            for(int k=firstEdge[i];k<firstEdge[i+1];k++) if(neighbour[k]==j) {
                 if(!seen[k]) {seen[k]=1;mask|=8<<h;}
                 break;
             }
         }
         geometry[f].features=mask;
-        faces[total++]=f;
     }
     std::fill_n(temp,nv,0);
     if(!total) return;
-    surface::indices=indexBuffer;surface::points=world;
+    surface::indices=triangles;surface::points=world;
     std::swap(surface::order,faces);std::swap(surface::nodes,nodes);
     used=1;
     std::swap(surface::used,used);
     surface::build(0,0,total);
+    surface::indices=indexBuffer;
     std::swap(surface::used,used);
     std::swap(surface::nodes,nodes);std::swap(surface::order,faces);
     // Static subtree metadata lets us skip entire ranges of duplicate
@@ -100,10 +116,10 @@ void build() {
     for(int j=used-1;j>=0;--j) {
         const auto &n=nodes[j];
         if(n.size) {
-            int part=points[indexBuffer[3*faces[n.first]]].part,highest=-1;
+            int part=points[triangles[3*faces[n.first]]].part,highest=-1;
             for(int h=n.first;h<n.first+n.size;++h) {
                 const int g=faces[h];
-                if(part!=points[indexBuffer[3*g]].part) part=-1;
+                if(part!=points[triangles[3*g]].part) part=-1;
                 highest=max(highest,g);
             }
             rangeInfo[j]={part,highest};
@@ -114,7 +130,7 @@ void build() {
     }
 }
 inline Box box(int f,bool moving) {
-    const int *t=indexBuffer+3*f;
+    const int *t=triangles+3*f;
     V a=world[t[0]],b=world[t[1]],c=world[t[2]];
     V lo=low(a,low(b,c)),hi=high(a,high(b,c));
     if(moving) {
@@ -129,7 +145,7 @@ inline bool overlaps(Box b,V lo,V hi) {
 }
 void refit(bool moving) {
     for(int j=0;j<total;++j) {
-        const int f=faces[j],*t=indexBuffer+3*f;
+        const int f=faces[j],*t=triangles+3*f;
         auto &g=geometry[f];
         g.bounds=box(f,moving);
         const V n=cross(world[t[1]]-world[t[0]],world[t[2]]-world[t[0]]);
@@ -164,6 +180,23 @@ void constrain(const int *ids,const float *coeff,int n,V axis,float need,bool cr
         const auto &p=points[rep[ids[j]]];
         if(p.layer==level) denom+=coeff[j]*coeff[j]*p.free;
     }
+    // Relative displacement of the same two material points, including
+    // the previous solver correction. Shared motion cancels. Oppose only
+    // tangential travel and spend at most mu times the normal correction.
+    V direction=axis;
+    bool resisted=false;
+    if(sliding && denom>=1.e-7f) {
+        V relative={};
+        for(int j=0;j<n;j++) {
+            const int i=ids[j];
+            relative+=(world[i]-last[i])*coeff[j];
+        }
+        const V tangent=relative-axis*dot(axis,relative);
+        if(dot(tangent,tangent)>mm*mm*1.e-8f) {
+            direction-=limit(tangent,friction*need)*(1.f/need);
+            resisted=true;
+        }
+    }
     for(int j=0;j<n;++j) {
         auto &p=points[rep[ids[j]]];
         if(std::abs(coeff[j])<1.e-5f) continue;
@@ -174,7 +207,8 @@ void constrain(const int *ids,const float *coeff,int n,V axis,float need,bool cr
         // A nearly zero barycentric weight has little authority over
         // this endpoint. Weight its vote accordingly at triangle edges.
         const float vote=std::abs(coeff[j]);
-        p.sum+=axis*(clamp(scale,-cap,cap)*vote);
+        p.sum+=direction*(clamp(scale,-cap,cap)*vote);
+        if(resisted) p.flags|=32;
         p.votes+=vote;
         if(std::abs(scale)>cap && vote>.25f) p.flags|=8;
     }
@@ -183,7 +217,7 @@ inline bool adjacent(int a,int b) {
     a=rep[a];b=rep[b];
     if(a==b) return true;
     if(!(points[a].neighbours & (1u<<(b&31)))) return false;
-    for(int j=start[a];j<start[a+1];++j) if(link[j]==b) return true;
+    for(int j=firstEdge[a];j<firstEdge[a+1];++j) if(neighbour[j]==b) return true;
     return false;
 }
 // Choose a consistent side for exactly coincident surfaces. Away from
@@ -209,7 +243,7 @@ void pointFace(int i,int f,const int *t,V axis,bool moving,bool same) {
         if(prior*now<=0 || dot(du,du)+dot(dv,dv)>1.e-18f) {
             sweep::Query q={last[i],p,vel,low(last[i],p),high(last[i],p),norm(vel),2,-1,{},0};
             float uv[2];
-            sweep::crossing(f,q,last,0,uv);
+            sweep::crossing(f,q,last,0,uv,t);
             if(q.face>=0) {
                 const float c[4]={1,uv[0]+uv[1]-1,-uv[0],-uv[1]};
                 constrain(ids,c,4,q.normal,gap+q.depth,true);
@@ -219,7 +253,7 @@ void pointFace(int i,int f,const int *t,V axis,bool moving,bool same) {
     }
     float d2=gap*gap;
     surface::Link hit={i,-1,0,0};
-    surface::candidate(f,p,hit,d2);
+    surface::candidate(f,p,hit,d2,t);
     if(hit.face<0) return;
     const float d=std::sqrt(d2),a=1-hit.b-hit.c;
     const V separation=p-world[t[0]]*a-world[t[1]]*hit.b-world[t[2]]*hit.c;
@@ -272,7 +306,7 @@ void pierce(int a,int b,const int *t,V axis,bool same) {
     constrain(ids,coeff,5,axis*(x+y<0 ? -1.f:1.f),gap+min(std::abs(x),std::abs(y)));
 }
 void pair(int f,int g,bool moving,bool same) {
-    const int *a=indexBuffer+3*f,*b=indexBuffer+3*g;
+    const int *a=triangles+3*f,*b=triangles+3*g;
     if(same) for(int h=0;h<3;h++) for(int j=0;j<3;j++)
         if(rep[a[h]]==rep[b[j]]) return;
     const V na=geometry[f].normal,nb=geometry[g].normal;
@@ -301,7 +335,7 @@ void visit(int node,int f,int part,const Box &range,bool moving) {
     for(int k=n.first;k<n.first+n.size;++k) {
         const int g=faces[k];
         if(g<=f) continue;
-        const bool same=part==points[indexBuffer[g*3]].part;
+        const bool same=part==points[triangles[g*3]].part;
         if(same ? !self : !between) continue;
         const Box b=geometry[g].bounds;
         if(overlaps(range,b.lo,b.hi)) pair(f,g,moving,same);
@@ -362,16 +396,106 @@ bool possible(bool moving) {
     }
     return false;
 }
+// Use the barycentric velocity of the actual body triangle. Fitted
+// fabric has a fixed anchor. Loose clothing can slide to a different
+// body part, so locate its contact at the uncorrected position.
+V skinDrag(int k,int i) {
+    const float free=points[i].free;
+    if(!free || gaps[i].before>=goalGap(i)) return {};
+    V axis={},startPos;
+    surface::Link l;
+    if(k<panelLinks) {
+        l=surfaceLinks[k];
+        const int *t=indexBuffer+3*faceOf(l);
+        const V a=world[t[0]],n=cross(world[t[1]]-a,world[t[2]]-a);
+        if(dot(n,n)<=1.e-24f) return {};
+        axis=n*((l.face<0 ? -1.f:1.f)/norm(n));
+        startPos=sweep::attachment(k,i);
+    } else {
+        startPos=pose[i]+weighted[rep[i]]*mobility(i)+cloth::points[cloth::root(k-panelLinks)].d;
+        if(cloth::distance(startPos,axis,&l)>=goalGap(i)) return {};
+    }
+    const int *t=indexBuffer+3*faceOf(l);
+    const auto motion=[](int j){return world[j]-last[j];};
+    const V rel=motion(i)-motion(t[0])*(1-l.b-l.c)-motion(t[1])*l.b-motion(t[2])*l.c;
+    const V tangent=axis*dot(axis,rel)-rel;
+    const float pressure=dot(world[i]-startPos,axis);
+    if(pressure<=.0001f*mm || dot(tangent,tangent)<mm*mm*1.e-8f) return {};
+    // The normal lift has priority over grip within the body push limit.
+    const float budget=contactCap*mobility(i);
+    const V done=world[i]-startPos;
+    const float room=budget*budget-dot(done,done);
+    if(room<=0) return {};
+    V drag=limit(tangent,grip*pressure*min(1.f,free/mobility(i)));
+    const float d2=dot(drag,drag),along=dot(done,drag);
+    if(d2+2*along>room && d2>0) drag=drag*((std::sqrt(along*along+d2*room)-along)/d2);
+    return drag;
+}
+// Transfer displacement, never absolute positions. Relax across the
+// original welded edges with fixed anchors, fully pinned vertices and
+// disconnected layers acting as boundaries. Body checks remain dense.
+void expand(bool moved) {
+    for(int k=0;k<rows();k++) {
+        const int i=target(k),a=proxy::owner[i];
+        if(i!=rep[i] || a==i) continue;
+        auto &p=points[i];
+        const auto &q=points[a];
+        p.flags|=q.flags&63;
+        p.shift=limit(q.shift,cap*p.free);
+    }
+    if(mode!=2 || !moved) return;
+    for(int pass=0;pass<2;pass++) {
+        for(int k=0;k<rows();k++) {
+            const int i=target(k);
+            auto &p=points[i];
+            if(i!=rep[i] || i==proxy::owner[i] || !p.free) continue;
+            V sum=p.shift*2;
+            float votes=2;
+            for(int h=start[i];h<start[i+1];h++) {
+                const auto &q=points[link[h]];
+                if(q.row<0 || q.part!=p.part) continue;
+                sum+=q.shift;++votes;
+            }
+            p.sum=limit(sum*(1.f/votes),cap*p.free);
+        }
+        for(int k=0;k<rows();k++) {
+            const int i=target(k);
+            auto &p=points[i];
+            if(i!=rep[i] || i==proxy::owner[i] || !p.free) continue;
+            p.shift=pass ? protect(i,p.sum) : p.sum;
+        }
+    }
+    for(int k=0;k<rows();k++) {
+        const int i=target(k);
+        world[i]=points[i].base+points[rep[i]].shift;
+    }
+}
 void solve(bool moving) {
+    sliding=moving && friction>0 && mode==2;
+    bool moved=false;
     minimum=gap;
     const int count=rows();
     for(int k=0;k<count;++k) {
         const int i=target(k);
         auto &p=points[i];
-        p.flags=0;p.base=world[i];p.shift={};
+        p.flags=0;p.base=world[i];p.skin=p.shift={};
         p.free=k<panelLinks ? mobility(i) : cloth::points[cloth::root(k-panelLinks)].free;
     }
-    if(!possible(moving)) return;
+    if(moving && grip>0) {
+        for(int k=0;k<count;k++) {
+            const int i=target(k);
+            auto &p=points[i];
+            if(i!=rep[i]) continue;
+            p.skin=skinDrag(k,i);
+            if(dot(p.skin,p.skin)>0) p.flags|=64;
+        }
+        for(int k=0;k<count;k++) {
+            const int i=target(k);
+            world[i]+=points[rep[i]].skin;
+            points[i].base=world[i];
+        }
+    }
+    if(!mode || !possible(moving)) return;
     const V pad={gap,gap,gap};
     for(int pass=0;pass<passes && total;++pass) {
         for(int k=0;k<count;++k) {
@@ -382,7 +506,7 @@ void solve(bool moving) {
         for(int j=0;j<total;++j) {
             const int f=faces[j];
             const Box b=geometry[f].bounds;
-            visit(0,f,points[indexBuffer[3*f]].part,{b.lo-pad,b.hi+pad},moving);
+            visit(0,f,points[triangles[3*f]].part,{b.lo-pad,b.hi+pad},moving);
         }
         if(mode!=2) break;
         bool changed=false;
@@ -398,23 +522,27 @@ void solve(bool moving) {
             p.shift=d;
         }
         if(!changed) break;
+        moved=true;
         for(int k=0;k<count;++k) {
             const int i=target(k);
-            world[i]=points[i].base+delta(i);
+            world[i]=points[i].base+points[rep[i]].shift;
         }
     }
+    if(proxy::reduced) expand(moved);
 }
-void apply(bool tick) {
-    if(!mode) return;
+void apply(bool tick,bool measure) {
+    if(!active()) return;
     const bool run=tick || !ready;
     if(run) solve(tick && ready);
     report={};
     for(int k=0;k<rows();++k) {
         const int i=target(k);
         auto &p=points[rep[i]];
-        if(!run) world[i]+=p.shift;
+        // Match the live addition order exactly, even when both friction
+        // stages move a vertex. A rounded sum can change the next contact.
+        if(!run) world[i]=(world[i]+p.skin)+p.shift;
         if(run || seed) last[i]=world[i];
-        if(contactMode && dot(p.shift,p.shift)>0) {
+        if(measure && contactMode && (dot(p.shift,p.shift)>0 || dot(p.skin,p.skin)>0)) {
             if(k<panelLinks) sweep::remeasure=true;
             else {
                 V n={};
@@ -422,7 +550,9 @@ void apply(bool tick) {
             }
         }
         if(rep[i]!=i) continue;
-        if(tick && mode==2 && k>=panelLinks) cloth::points[k-panelLinks].lift+=p.shift;
+        if(tick && correcting() && k>=panelLinks) cloth::points[k-panelLinks].lift+=delta(i);
+        if(p.flags&32) ++report.dragged;
+        if(p.flags&64) ++report.gripped;
         if(p.flags&1) ++report.self;
         if(p.flags&2) ++report.between;
         if(p.flags&4) ++report.blocked;
@@ -433,6 +563,8 @@ void apply(bool tick) {
             report.peak=max(report.peak,norm(p.shift));
         }
     }
+    if(grip>0 && (run || seed))
+        for(int i=0;i<nv;i++) if(cloth::tags[i]&1) last[i]=world[i];
     seed=false;ready=true;
 }
 }
@@ -445,22 +577,29 @@ EMSCRIPTEN_KEEPALIVE void ch_fabric_part(int first,int end,int part,int layer) {
         p.part=part;p.layer=layer;
     }
 }
-EMSCRIPTEN_KEEPALIVE void ch_fabric_set(int action,int folds,int layers,float spacing,int iterations,float maximum,int restart) {
+EMSCRIPTEN_KEEPALIVE int ch_proxy_available() {return fabric::proxy::owner!=nullptr;}
+EMSCRIPTEN_KEEPALIVE void ch_fabric_set(int action,int folds,int layers,float spacing,int iterations,float maximum,int restart,
+    int friction,int quality,int skin) {
     if(!fabric::points || !(folds || layers) || action<1 || action>2 || !totalLinks ||
        !(mm>0 && spacing>=.5f && spacing<=20 && iterations>=1 && iterations<=5 && maximum>=1 && maximum<=60)) action=0;
+    const float drag=friction>0 && friction<=100 ? friction*.01f:0;
+    const float grip=fabric::points && totalLinks && contactMode==2 && skin>0 && skin<=100 ? skin*.01f:0;
+    if(quality<0 || quality>2) quality=0;
     if(!restart && action==fabric::mode && bool(folds)==fabric::self && bool(layers)==fabric::between &&
+       drag==fabric::friction && grip==fabric::grip && quality==fabric::proxy::quality &&
        spacing*mm==fabric::gap && maximum*mm==fabric::cap && iterations==fabric::passes) return;
     fabric::mode=action;
     fabric::self=folds;fabric::between=layers;
     fabric::gap=spacing*mm;fabric::cap=maximum*mm;fabric::passes=iterations;
+    fabric::friction=drag;fabric::grip=grip;fabric::proxy::quality=quality;
     fabric::reset();
-    if(action) fabric::build();
+    if(fabric::active()) fabric::build();
 }
 EMSCRIPTEN_KEEPALIVE void ch_fabric_inspect() {
     if(fabric::mode==1) fabric::reset();
 }
 EMSCRIPTEN_KEEPALIVE float ch_fabric_info(int field) {
-    if(!fabric::mode) return 0;
+    if(!fabric::active()) return 0;
     const auto &r=fabric::report;
     switch(field) {
         case 0:return r.self;
@@ -472,6 +611,9 @@ EMSCRIPTEN_KEEPALIVE float ch_fabric_info(int field) {
         case 6:return r.peak/mm;
         case 7:return fabric::total;
         case 8:return fabric::minimum/mm;
+        case 9:return r.dragged;
+        case 10:return r.gripped;
+        case 11:return fabric::original;
         default:return 0;
     }
 }

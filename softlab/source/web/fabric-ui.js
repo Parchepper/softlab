@@ -16,7 +16,7 @@ export function fabricUI(editor,refresh) {
   const display=$('contactDisplay'), map=$('contactMap'), only=$('fabricOnly');
   const mode=$('fabricMode'),self=$('fabricSelf'),between=$('fabricBetween'),layer=$('fabricLayer');
   const spacing=$('fabricGap'),passes=$('fabricPasses'),limit=$('fabricLimit');
-  const readout=$('gapReadout');
+  const readout=$('gapReadout'),friction=$('fabricFriction'),detail=$('fabricDetail');
   let previous=null;
   function setSlider(field,value,unit) {
     field.value=value;
@@ -38,11 +38,11 @@ export function fabricUI(editor,refresh) {
     $(id).oninput=()=>commit({...style(),[key]:$(id).valueAsNumber});
   }
   layer.onchange=()=>commit({...style(),layer:Number(layer.value)});
-  mode.onchange=self.onchange=between.onchange=spacing.oninput=passes.oninput=limit.oninput=()=>{
+  detail.onchange=friction.oninput=mode.onchange=self.onchange=between.onchange=spacing.oninput=passes.oninput=limit.oninput=()=>{
     if(editor.busy || editor.baking || !editor.regions.surface) return;
     const prior=editor.regions.surface.contact || {...defaultContact,mode:'off'};
     editor.regions.tuneContact({...prior,fabric:{mode:mode.value,self:self.checked,between:between.checked,
-      gap:spacing.valueAsNumber,passes:passes.valueAsNumber,limit:limit.valueAsNumber}});
+      friction:friction.valueAsNumber,detail:detail.value,gap:spacing.valueAsNumber,passes:passes.valueAsNumber,limit:limit.valueAsNumber}});
     refresh();
   };
   function reportContacts(c) {
@@ -57,6 +57,10 @@ export function fabricUI(editor,refresh) {
       !active?'Enable one or both collision checks.':!q.faces?'No complete fabric triangles on the selected layers.':
       'Vertices · '+q.self+' self · '+q.between+' between';
     if(active && $('enableRig').checked && q.faces) {
+      const faces=q.faces.toLocaleString('en-US');
+      if(q.faces<q.original) notes.push(faces+' of '+q.original.toLocaleString('en-US')+' triangles · Approximate');
+      else notes.push(faces+' triangles · '+(f.detail?'Full mesh retained':'Full mesh'));
+      if(f.mode==='correct' && f.friction) notes.push(q.dragged+' with friction');
       if(f.between && included<2) notes.push('Include a second part for garment contact');
       if(f.mode==='correct') notes.push(q.moved+' moved',q.peak.toFixed(1)+' mm peak');
       else notes.push('Checking only');
@@ -117,6 +121,10 @@ export function fabricUI(editor,refresh) {
     const role=stats.roles[+select.value],s=style(),loose=looseRole(role);
     const f=c.fabric || fabricDefaults;
     mode.value=f.mode;
+    detail.value=f.detail || 'full';
+    detail.disabled=!editor.rig.e.ch_proxy_available();
+    $('fabricDetailRow').hidden=stats.panels<1024 && f.mode==='off' && !f.detail;
+    setSlider(friction,f.friction || 0,'%');
     mode.disabled=!editor.rig.e.ch_fabric_available();
     mode.parentElement.title=mode.disabled?'Reduce mesh resolution to enable fabric collisions.':'Check folds and separate clothing parts.';
     self.checked=f.self;between.checked=f.between;
@@ -124,10 +132,10 @@ export function fabricUI(editor,refresh) {
     // pass before the first expensive collision query starts.
     const setup=f.mode==='off' && stats.panels>=10000 && !mode.disabled;
     $('fabricContactPanel').hidden=$('fabricLayerRow').hidden=f.mode==='off' && !setup;
-    $('fabricPassesRow').hidden=$('fabricLimitRow').hidden=f.mode!=='correct' && !setup;
+    $('fabricFrictionRow').hidden=$('fabricPassesRow').hidden=$('fabricLimitRow').hidden=f.mode!=='correct' && !setup;
     if(setup) {
       $('fabricStatus').textContent=stats.panels.toLocaleString('en-US')+' fabric vertices · Checks off';
-      $('fabricNote').textContent='Dense cloth can slow playback. Exclude unneeded parts, choose one pass and start with just one check.';
+      $('fabricNote').textContent=(detail.value==='full' && !detail.disabled ? 'Try Fast or Balanced for dense cloth. ' : '')+'Start with one pass and exclude unneeded parts.';
       $('fabricNote').classList.add('warning');
     }
     layer.value=String(s.layer ?? 1);
