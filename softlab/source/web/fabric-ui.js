@@ -116,6 +116,8 @@ export function fabricUI(editor,refresh) {
     if(display.selectedOptions[0]?.disabled) display.value=enabled?'fabric':checking?'points':'pins';
     $('contactMapRow').hidden=(!stats.loose && !enabled && !checking && !editor.pinTool && !editor.regions.pins) || !editor.rig.e.ch_ptr(43);
     $('mapSettings').hidden=$('contactLegend').hidden=!map.checked || $('contactMapRow').hidden;
+    $('mapPanel').hidden=$('contactMapRow').hidden;
+    $('mapSummary').textContent=map.checked ? display.selectedOptions[0]?.textContent : 'Off';
     $('fabricOnlyRow').hidden=select.options.length<2;
     const colors=legends[display.value] || legends.clearance;
     $('contactLegend').replaceChildren(...colors.map(([label,color])=>{
@@ -184,6 +186,7 @@ export function fabricUI(editor,refresh) {
     $('loosePanel').hidden=!loose;
     if(loose) {
       $('looseTitle').textContent=nameOf(role)+' motion';
+      $('looseSummary').textContent=s.pin+'% pinned at top';
       for (const k of Object.keys(clothRanges)) setSlider($(fieldId(k)),s[k],k==='travel'?' mm':'%');
     }
     visualization();

@@ -3,6 +3,23 @@ namespace refine {
 // Narrow-phase work is restricted to vertices inside another panel's
 // expanded bounds. Votes use the same layer, pin and push rules as the
 // primary solver. Do not apply tangential friction twice in one time step.
+// A retry cannot introduce contact between a stationary point and a
+// stationary face that were already separated. Mark changed branches
+// bottom-up, including neighbouring triangles at every welded split.
+// Each panel tree has at most one node per full-resolution triangle.
+// Proxy broad-phase work is finished, so its spare flag is available.
+void changedBranches() {
+    for(int id=surface::used-1;id>=0;--id) {
+        const auto &node=surface::nodes[id];
+        if(!node.size) {
+            geometry[id].revisit=geometry[node.first].revisit || geometry[node.first+1].revisit;
+            continue;
+        }
+        bool touched=false;
+        cloth::eachVertex(node,false,[&](int i){ touched|=(points[rep[i]].flags & 128)!=0; });
+        geometry[id].revisit=touched;
+    }
+}
 void run(bool moving) {
     const float radius=gap*.80f,alarm=gap*.40f;
     sliding=false;
@@ -10,7 +27,8 @@ void run(bool moving) {
         const bool inspect=pass==2;
         const float distance=inspect ? alarm : radius;
         swapTree();
-        cloth::refit();
+        cloth::refit(false);
+        if(pass) changedBranches();
         bool found=false;
         for(int k=0;k<rows();++k) {
             auto &p=points[target(k)];
@@ -27,7 +45,9 @@ void run(bool moving) {
                 float d2=distance*distance;
                 if(surface::boxDistance(surface::nodes[panel.root],x)>d2) continue;
                 surface::Link h={i,-1,0,0};
-                surface::nearest(panel.root,x,h,d2);
+                if(pass && !(p.flags & 128))
+                    surface::nearest(panel.root,x,h,d2,[](int id){return geometry[id].revisit;});
+                else surface::nearest(panel.root,x,h,d2);
                 if(h.face<0) continue;
                 if(inspect) {p.flags|=256;break;}
                 const int *t=indexBuffer+3*h.face;

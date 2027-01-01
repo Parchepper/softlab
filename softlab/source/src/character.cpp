@@ -48,7 +48,7 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[69], top;
+uintptr_t buffers[71], top;
 // Separate from the body paint layer. A full pin follows the original rig,
 // including morphs. An inactive mask keeps the older bake path unchanged.
 float *fabricPins;
@@ -99,6 +99,7 @@ inline V mixDelta(int i) {
 #include "cloth.h"
 #include "sweep.h"
 #include "fabric.h"
+#include "panel.h"
 void output(bool tick=false,bool measure=true) {
     // When sweeps ran immediately before this pass, the loose contact
     // samples already describe this exact pose. Preserve them while
@@ -128,11 +129,11 @@ void output(bool tick=false,bool measure=true) {
         hits.inside+=looseHits.inside;hits.close+=looseHits.close;
         hits.moved+=looseHits.moved;hits.capped+=looseHits.capped;
         hits.depth=max(hits.depth,looseHits.depth);hits.peak=max(hits.peak,looseHits.peak);
-        // Sweep traversal may have widened the boxes to two poses.
-        // Tighten them again before the final closest-point queries.
-        cloth::refit();
+        // Swept bounds conservatively contain this pose. Closest points
+        // still use exact vertices. No second body refit is necessary.
     } else cloth::collide(true,tick && fabric::active(),measure);
     sweep::apply(measure);
+    panel::resolve();
     fabric::apply(tick,measure);
     if(!measure) return;
     for (int k=panelLinks+cloth::size;k<totalLinks;++k) {
@@ -364,6 +365,8 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     fabric::layout();
     fabric::proxy::layout();
     fabric::refine::layout();
+    panel::layout();
+    cloth::layoutCorners();
     mirrorBegin = mirrorEnd = mirrorHits = 0;
     activeColor = 0xb5f93d;
     regional = false;
@@ -845,9 +848,9 @@ static void integrate(int steps, float stiffness, float damping, float gravity, 
         // Only the neighbor field needs a second buffer.
         std::swap(weighted, predicted);
     }
-    cloth::step(steps,sweep::active || fabric::active());
+    cloth::step(steps,sweep::active || fabric::needsStep());
     if(sweep::active) sweep::simulate(draw);
-    if(draw || fabric::active()) output(true,draw);
+    if(draw || fabric::needsStep()) output(true,draw);
 }
 EMSCRIPTEN_KEEPALIVE void ch_step(int steps, float stiffness, float damping, float gravity, float cohesion,
                                 float travel) {
@@ -866,11 +869,11 @@ EMSCRIPTEN_KEEPALIVE void ch_advance(int steps) {
 // part of the weighted palette, never the translation. This includes fit,
 // bone transforms, non-uniform scales and the optional preview motion.
 // Uses the picking buffer while drawing is suspended for export.
-EMSCRIPTEN_KEEPALIVE int ch_local_offsets() {
+static int localOffsets(bool measured) {
     // Intermediate integration ticks skin only painted representatives.
     // At recorded samples the full contact geometry must match the preview.
     const bool corrected=contactMode==2 || fabric::mode==2;
-    if (corrected || cloth::size || pinned) { ch_skin(); output(); }
+    if (!measured && (corrected || cloth::size || pinned)) { ch_skin(); output(); }
     const int rows=followMix>0 || corrected || cloth::size || pinned ? totalLinks : 0;
     for (int k = 0; k < affected+rows; ++k) {
         const int i = k<affected ? painted[k] : surfaceLinks[k-affected].target;
@@ -897,6 +900,14 @@ EMSCRIPTEN_KEEPALIVE int ch_local_offsets() {
         projected[i] = V{dot(d, bc), dot(d, cross(c, a)), dot(d, cross(a, b))} * (1.f / det);
     }
     return affected;
+}
+EMSCRIPTEN_KEEPALIVE int ch_local_offsets() { return localOffsets(false); }
+// Run a single solver tick on the complete skin and record its measured
+// result. Do not evaluate body and fabric contacts a second time.
+EMSCRIPTEN_KEEPALIVE int ch_record_step() {
+    if (!regional) return -1;
+    ch_advance(1);
+    return localOffsets(true);
 }
 enum class Brush { Paint, Erase, Smooth };
 static void setWeight(int a, float value) {

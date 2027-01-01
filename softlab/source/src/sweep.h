@@ -44,16 +44,12 @@ void refit() {
         }
         V lo={1.e30f,1.e30f,1.e30f}, hi=lo*(-1);
         float s=0;
-        for(int j=q.first;j<q.first+q.size;++j) {
-            const int *t=indexBuffer+3*surface::order[j];
-            for(int k=0;k<3;++k) {
-                const int i=t[k];
-                lo=low(lo,low(previous[i],world[i]));
-                hi=high(hi,high(previous[i],world[i]));
-                const V v=world[i]-previous[i];
-                s=max(s,dot(v,v));
-            }
-        }
+        cloth::eachVertex(q,true,[&](int i) {
+            lo=low(lo,low(previous[i],world[i]));
+            hi=high(hi,high(previous[i],world[i]));
+            const V v=world[i]-previous[i];
+            s=max(s,dot(v,v));
+        });
         q.lo=lo;q.hi=hi;speed[id]=std::sqrt(s);
     }
 }

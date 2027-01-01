@@ -8,7 +8,7 @@ struct Style {
 };
 struct Point {
     V rest, last, d, velocity, lift, next;
-    float free;
+    float free,protectedGap;
 };
 int size, capacity;
 Point *points;
@@ -53,17 +53,56 @@ void tune() {
         else p.d=limit(p.d,p.free*style(k).travel);
     }
 }
+// A leaf typically reuses most of its vertices. Gather them once at bind
+// time. One negative sentinel terminates a short list. Large rigs can keep
+// the old face traversal when there is no room for the optional table.
+int *corners;
+bool bodyReady;
+void layoutCorners() {
+    corners=nullptr;
+    bodyReady=false;
+    if(tags && top+16+3*nf*sizeof(int)<=510u*1024*1024)
+        corners=reserve<int>(70,3*nf);
+}
+template<class Func> inline void eachVertex(const surface::Node &node,bool body,Func include) {
+    if(body && corners) {
+        const int end=3*(node.first+node.size);
+        for(int j=3*node.first;j<end;++j) {
+            const int i=corners[j];
+            if(i<0) break;
+            include(i);
+        }
+    } else for(int j=node.first;j<node.first+node.size;j++) {
+        const int *t=indexBuffer+3*surface::order[j];
+        include(t[0]);include(t[1]);include(t[2]);
+    }
+}
 void tree() {
     // world contains the rest pose only during binding. Tree connectivity
     // stays fixed while its boxes follow the actual animated skin.
+    if(bodyReady) return;
+    bodyReady=true;
     surface::points=world;
     surface::indices=indexBuffer;
     surface::faces=nf;
     surface::roles=tags;
     surface::used=0;
     surface::prepare(1);
+    if(!corners) return;
+    std::fill_n(temp,nv,-1);
+    for(int id=0;id<surface::used;id++) {
+        const auto &node=surface::nodes[id];
+        if(!node.size) continue;
+        int next=3*node.first;
+        eachVertex(node,false,[&](int i) {
+            if(temp[i]!=id) {corners[next++]=i;temp[i]=id;}
+        });
+        if(next<3*(node.first+node.size)) corners[next]=-1;
+    }
+    std::fill_n(temp,nv,0);
 }
 void install(int n) {
+    bodyReady=false;
     size=n;
     if(!size) return;
     tree();
@@ -71,7 +110,7 @@ void install(int n) {
     reset();
 }
 // Bottom-up refit. The current body includes secondary motion and morphs.
-void refit() {
+void refit(bool body=true) {
     for(int id=surface::used-1;id>=0;--id) {
         auto &node=surface::nodes[id];
         V lo={1.e30f,1.e30f,1.e30f},hi=lo*(-1);
@@ -80,15 +119,11 @@ void refit() {
             hi={max(hi.x,p.x),max(hi.y,p.y),max(hi.z,p.z)};
         };
         if(!node.size) {
-            for(int j=node.first;j<node.first+2;++j) {
-                include(surface::nodes[j].lo);
-                include(surface::nodes[j].hi);
-            }
+            const auto &a=surface::nodes[node.first],&b=surface::nodes[node.first+1];
+            lo={min(a.lo.x,b.lo.x),min(a.lo.y,b.lo.y),min(a.lo.z,b.lo.z)};
+            hi={max(a.hi.x,b.hi.x),max(a.hi.y,b.hi.y),max(a.hi.z,b.hi.z)};
         } else {
-            for(int j=node.first;j<node.first+node.size;++j) {
-                int face=surface::order[j];
-                for(int t=0;t<3;++t) include(surface::vertex(face,t));
-            }
+            eachVertex(node,body,[&](int i){include(world[i]);});
         }
         node.lo=lo;node.hi=hi;
     }

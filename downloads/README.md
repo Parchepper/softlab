@@ -1,27 +1,36 @@
-# SoftLab 2.0.0 Alpha 8 for Blender
+# SoftLab 2.0.0 Beta 1 for Blender
 
-**[Download the Alpha 8 Blender add-on (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.8) · [Source and tests](../softlab/source/README.md#rebuild)
+**[Download the Beta 1 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.1) · [Source and tests](../softlab/source/README.md#rebuild)
 
-Install **SoftLab-2.0.0-Alpha-8.zip**. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
+Install **SoftLab-2.0.0-Beta-1.zip**. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
 
-**ZIP SHA-256** `b94d9665d94835b735afed9f5dc8080ecc771f6efe6861d50cac13b3b49d84dc`
+**ZIP SHA-256** `f2917079c5054ceb790a191626b9c2b728bf09e3fb518fb024eca845f7f38a51`
 
-Earlier builds · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
+Earlier builds · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
 ## Install or update
 
-1. Back up your .blend and .softlab projects and end any active SoftLab session. Alpha 8 uses the existing extension ID. Keep the ZIP intact.
+1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 1 uses the existing extension ID. Keep the ZIP intact.
 2. In Blender 5.3, open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica · Layered Cape** to test clothing or **Mica** for the original Wave and Hop exercises.
 
-**Upgrading from an earlier alpha.** Existing projects retain their bindings, painted pins and saved friction and detail choices. If a project predates those controls, it defaults to 0% friction and Full mesh. [Adaptive refinement](#adaptive-refinement) starts on when the setting is absent. Existing shape keys stay intact. Review the motion before rebaking. Save a fresh project copy to keep your old file compatible with earlier versions.
+**Upgrading from an alpha.** Existing projects retain their bindings, painted pins and saved friction and detail choices. If a project predates those controls, it defaults to 0% friction and Full mesh. [Adaptive refinement](#adaptive-refinement) starts on when the setting is absent. Existing shape keys stay intact. Review the motion before rebaking. Save a fresh project copy to keep your old file compatible with earlier versions.
 
 ## Try the layered cape
 
 1. Choose **Mica · Layered Cape** under **Try a sample**. The project opens in Compare with **Twist** selected. Press **Space** to play. Orbit the view to see the lining and red shell move together.
-2. Switch **Override clothing for this clip** off and on to compare 0% and 85% fabric friction. The character defaults and other clips keep their settings.
-3. Under **Clothing**, enable **Show visualization → Fabric contacts**. Turquoise shows where the two parts touched during the current tick. The sample uses Full mesh. For a dense outfit, see [collision detail](#choose-collision-detail).
+2. Expand **Clothing → Clothing by clip**. Switch **Override clothing for this clip** off and on to compare 0% and 85% fabric friction. The character defaults and other clips keep their settings.
+3. Under **Clothing → Visualization**, enable **Show visualization → Fabric contacts**. Turquoise shows where the two parts touched during the current tick. The sample uses Full mesh. For a dense outfit, see [collision detail](#choose-collision-detail).
 4. Choose **Bake GLB → Single clip**. Keep **30 fps**, **Compressed** and **Check baked clothing** selected. Inspect any warnings at the reported times. Use **Import as New Copy** in Blender to review the sample. To return shape keys directly to your own rig, begin with **Send Selected Character**.
+
+## Organize the sidebar
+
+After binding, click **Clothing** to hide the garment settings and bring **Regions** and **Brush** back into view. The simulation keeps running. **Edit binding** and **Mute** remain accessible. Click **Clothing** again to restore the groups you had open.
+
+- Click the arrow on a row to open just that group. Use **Expand all** or **Collapse all** for the visible clothing groups. Closed rows show key settings and an amber **!** when there is a warning to inspect.
+- Open **Clothing by clip** for garment overrides and **Regions by clip** for body overrides. Check the active clip before changing a setting.
+- Select **Fabric part** to choose a garment, then open **Preset & fit** for material and clearance settings. Loose garments have an additional motion group. Closing **Paint pins** or the whole Clothing section finishes the stroke and restores your previous visualization.
+- SoftLab saves panel preferences locally, separately from the character and project. The controls work in both Blender and Classic views.
 
 ## Guided setup
 
@@ -31,7 +40,7 @@ Open a character with separate skin and clothing, then choose **Clothing → Bin
 2. **Clothing** — Assign a role and optional preset to each part. Use **Detail** for trim. Click **Review**.
 3. **Review** — Check the search distance, assigned roles and suggested collision settings. For new bindings the checked option enables body correction, self-collision for loose cloth and contact between multiple fabric parts where supported. Choose **Auto bind** to preview the links and **Apply binding** to confirm. Rebinding applies across clips and can remove painted pins on vertices that lose their links.
 
-Switch to **Manual setup** to assign roles directly. To change a material without rebinding, choose **Fabric part**, select a preset and click **Apply**. Enable **Override clothing for this clip** first to change a single animation. Presets keep brush-painted pins and collision layers. Loose presets also change the automatic top pin band.
+Switch to **Manual setup** to assign roles directly. To change a material without rebinding, choose a **Fabric part**, expand **Preset & fit**, select a preset and click **Apply**. Enable **Override clothing for this clip** first to change a single animation. Presets keep brush-painted pins and collision layers. Loose presets also change the automatic top pin band.
 
 | Role | Presets | What changes |
 | --- | --- | --- |
@@ -46,7 +55,7 @@ Use a rigged character with outward-facing skin beneath the garment. Separate th
 
 1. Select the rig and choose **Send Selected Character** in Blender or use **Open GLB in SoftLab**.
 2. Choose **Clothing → Bind clothing**. Review the proposed roles. Search by name or enable **Assigned only** to review the selection.
-3. Start with the default **Search distance** of 20 mm. Choose **Auto bind**, check the linked counts and choose **Apply binding**. Search distance controls matching in the rest pose for fitted points and trim. Loose hems can reach farther. Unmatched points retain their own motion.
+3. Expand **Binding options** to change bone matching and search distance. Start with the default **Search distance** of 20 mm. Choose **Auto bind**, check the linked counts and choose **Apply binding**. Search distance controls matching in the rest pose for fitted points and trim. Loose hems can reach farther. Unmatched points retain their own motion.
 
 | Role | When to use it |
 | --- | --- |
@@ -77,8 +86,8 @@ Use **Selection → Select by part** and **Solo** to paint the skin underneath a
 Keep **All physics** on. Press **C** to compare the original and simulated poses. New bindings start with **Body collisions → Auto correct**.
 
 1. Use **Detect only** to inspect local gaps without pushing fabric. Choose **Auto correct** to move the garment outward and carry linked details with it.
-2. Enable **Show visualization**. Switch between **Clearance · Before** and **Clearance · After** to compare sampled distances on the same frame. Red means inside the skin, yellow is too close, green meets the target and blue is farther away. **Selected fabric only** isolates a part when several are bound.
-3. Select a **Fabric part** and check its minimum gap and remaining vertices inside or below target. “Far” indicates points outside the local search. To change only that layer, enable **Custom clearance** and set **Part clearance**. Turn the switch off to inherit the shared setting.
+2. Open **Visualization** and enable **Show visualization**. Switch between **Clearance · Before** and **Clearance · After** to compare sampled distances on the same frame. Red means inside the skin, yellow is too close, green meets the target and blue is farther away. **Selected fabric only** isolates a part when several are bound.
+3. Select a **Fabric part** and check its minimum gap and remaining vertices inside or below target. “Far” indicates points outside the local search. To change only that layer, open **Preset & fit**, enable **Custom clearance** and set **Part clearance**. Turn the switch off to inherit the shared setting.
 4. Choose **Contact points** to see hidden samples through the mesh. Violet marks a capped correction. Turn off the overlay and orbit around folds, edges and fast-moving limbs. Visualization stays out of bakes.
 
 | Control | Default | Adjustment |
@@ -87,7 +96,7 @@ Keep **All physics** on. Press **C** to compare the original and simulated poses
 | **Part clearance** | Shared | Override the target on one selected garment. |
 | **Max push** | 25 mm | Maximum outward correction per vertex, from 1 to 60 mm. Check fit, scale, normals and roles before increasing it. |
 
-The global counts describe incoming samples. **Below clearance** includes **Inside**. Several samples can refer to one vertex, including projections inside fitted triangles. Check the selected part’s remaining gap and the warnings for capped or skipped checks.
+The **Body collisions** readout shows the counts remaining after correction when **Auto correct** is active. **Below clearance** includes **Inside**. Several samples can refer to one vertex, including projections inside fitted triangles. Check the selected part’s remaining gap and any warnings about capped or skipped checks.
 
 ## Check fast motion
 
@@ -99,7 +108,9 @@ A hand or knee can move through fabric between poses. Swept collisions test the 
 4. Choose **Show visualization → Swept contacts**. Turquoise marks crossings in the last 50 ms. Orange indicates a limited push and yellow indicates a full painted pin. Compare **Clearance · After** with **Clearance · Before** to inspect the final gap.
 5. Switch to **Auto correct** and repeat the motion. A fast hit carries into the next loose-fabric step. Fitted contact and swept correction share the push limit. A full painted pin stays on the rig.
 
-The preview counts recent vertices. A bake counts crossing events across the clip, so one vertex can contribute several times. **Check baked clothing** measures the resulting geometry. It does not rerun the sweep. Inspect tight areas at the final frame rate, especially where a limb can pass through the middle of a large triangle without hitting any cloth vertices.
+With **Auto correct** and **Swept collisions** on, Beta 1 also checks for skin passing through the middle of a fully linked fitted triangle, even if its corners have cleared the skin. Local retries respect **Max push** and pin weights. Include every moving body part beneath the garment. Check the rest fit if the fabric starts inside the skin.
+
+The preview counts recent vertices. A bake counts crossing events across the clip, so one vertex can contribute several times. **Check baked clothing** measures the resulting geometry. It does not rerun the sweep. Inspect tight areas at the final frame rate, especially around partially linked faces and fast motion between samples.
 
 ## Separate folds and garments
 
@@ -140,9 +151,9 @@ Friction needs contact and relative motion. If a slider seems to have no effect,
 
 ## Choose collision detail
 
-Under **Clothing**, click **Use recommendation** to set detail and solver passes from the sizes of the participating fabric parts. This keeps your friction, paint and collision mode. You can also choose **Collision detail** and a pass count manually. These choices affect preview and bake.
+Under **Clothing → Fabric collisions**, click **Use recommendation** to set detail and solver passes from the sizes of the participating fabric parts. This keeps your friction, paint and collision mode. You can also choose **Collision detail** and a pass count manually. These choices affect preview and bake.
 
-The table records **Alpha 7** timings for the original fixed-pass solver. Alpha 8 can perform extra checks. Use [Measure playback](#measure-playback) to test your own character.
+The table records **Alpha 7** timings for the original fixed-pass solver. Alpha 8 and Beta 1 can perform extra checks. See [Beta 1 test results](#beta-1-test-results) for a direct comparison. Use [Measure playback](#measure-playback) to test your own character.
 
 | Detail | When to use it | Cape triangles tested | Median time per tick |
 | --- | --- | ---: | ---: |
@@ -178,7 +189,7 @@ Both modes fell short of the 13 mm target. A positive gap below target can still
 
 ## Tune loose clothing
 
-Choose a loose **Fabric part**. Enable **Show visualization → Pins and free fabric** and adjust **Pinned from top**. Blue follows the rig and green is free to swing. Each material primitive uses its own upright rest height with a gradual transition below the pin band.
+Choose a loose **Fabric part**. Enable **Show visualization → Pins and free fabric** and adjust **Pinned from top** in the motion group for the chosen part. Blue follows the rig and green is free to swing. Each material primitive uses its own upright rest height with a gradual transition below the pin band.
 
 | Role | Default pin band | Keep attached |
 | --- | ---: | --- |
@@ -200,11 +211,11 @@ Painted pins are shared across animations. The automatic **Pinned from top** ban
 
 ## Override clothing for one clip
 
-Choose **Motion → Actions** when sending the rig. On a uniquely linked animation, enable **Override clothing for this clip** before editing. Try increasing skin friction for a jump or choosing **Full mesh** for a close-up. The detail level, pass count and adaptive refinement switch can all vary by clip. Switch back to a walk to check that its friction, detail and layer settings are unchanged. Actions using the character defaults keep their previous motion.
+Choose **Motion → Actions** when sending the rig. On a uniquely linked animation, open **Clothing by clip** and enable **Override clothing for this clip** before editing. Try increasing skin friction for a jump or choosing **Full mesh** for a close-up. The detail level, pass count and adaptive refinement switch can all vary by clip. Switch back to a walk to check that its friction, detail and layer settings are unchanged. Actions using the character defaults keep their previous motion.
 
 - Turn the switch off to suspend the override. Turn it back on to restore the values. **Reset** discards the selected override.
 - Choose a source animation and click **Copy** for an independent copy of its effective clothing settings. This preserves the destination’s painted pins, body overrides and blend keys.
-- **Mute clothing** bypasses Follow Surface, loose simulation and contact correction. A region painted directly on a garment can still move it. Check the scope above the switch before muting. Without an active override, a change applies to every clip using the defaults.
+- **Mute** in the Clothing header bypasses Follow Surface, loose simulation and contact correction. A region painted directly on a garment can still move it. Check **Clothing by clip** before muting. Without an active override, a change applies to every clip using the defaults.
 - Wait for **Regions synced** and save the .blend to keep settings on a scene rig. **Save project** and **Save setup** also preserve the binding, painted pins and overrides. SoftLab rebuilds the links on load.
 
 ## Check baked clothing
@@ -213,8 +224,11 @@ Review the time and part in each warning. If only midpoints lose clearance, try 
 
 Single bakes, batches and **One GLB · Godot** include driven fabric, attached trim and enabled correction. Turn on **Check baked clothing** for an optional full-resolution pass. It can take considerably longer on dense garments, even when you baked with **Fast**. SoftLab loads the exported GLB in a separate preview and measures the baked geometry at each physics key and the midpoint of every interval, with no extra correction.
 
+**Inspect body crossings first.** Beta 1 checks the exported triangles of fully linked garment faces against the selected body. It can find a crossing between the sampled points used for clearance. Trim, partially linked faces, edge-only contact, coplanar overlap and motion between test poses can escape this check. If you see **Triangle check incomplete**, review the binding and available memory.
+
 | Report | How to use it |
 | --- | --- |
+| Body crossings | Scrub to the first and peak times. Look for the named fabric part, check the fit and painted pins, and review the push limit. If only midpoints cross, try a higher bake rate. |
 | Body clearance | A negative value means a sampled point is inside the skin. A small positive value can still fall short of the target. |
 | Fabric gap | When fabric checks are active, review the keys and midpoints below target. Jump to the time of the smallest measured gap. A positive gap can be below target while the surfaces are still separate. Inspect zero gaps for crossings. |
 | Worst shortfall | Inspect the reported time. Soften a blocking pin or adjust the garment fit if the problem is already visible in the simulation. |
@@ -228,7 +242,7 @@ Verification adds time and requires a second copy of the rig. Files over 180 MiB
 
 ## Tune physics for one animation
 
-1. Open **Mica** and choose **Hop**. Above the region list, turn on **Override for this animation**. SoftLab copies the current character settings into Hop.
+1. Open **Mica** and choose **Hop**. Expand **Regions by clip** above the region list and turn on **Override for this animation**. SoftLab copies the current character settings into Hop.
 2. Select the belly and set **Damping** to **80%** in **Physics**. Switch to **Wave**. The **Character** badge means changes here affect all clips that inherit the defaults. The **Override** badge marks clips with independent settings.
 3. To give Wave the same starting point as Hop, select **Wave**, choose **Hop** under **Copy settings from…** and click **Copy**. Edit Wave independently. Copying preserves Wave’s own blend keys.
 4. Turn an override off to temporarily use character defaults. Turn it back on to restore it. **Reset** discards the selected clip’s override after confirmation.
@@ -262,7 +276,7 @@ Single bakes, batches and **One GLB · Godot** use each animation’s settings. 
 
 The green line tracks the first simulation pass. A jump into a new part of a long clip can take a few seconds. Drag to another time to change the target or press **Esc** to stop at the latest computed pose. To prepare a whole clip, drag to the end and wait for **Cached**.
 
-- **Memory limit** defaults to **64 MiB** for saved physics states. Choose 16, 32, 64, 128 or 256 MiB. When the clip exceeds the limit, SoftLab saves checkpoints and simulates the gaps. More memory can smooth out reverse playback. **Clear** removes stored poses. **Off** allows seeking by replaying the simulation without saving checkpoints.
+- **Memory limit** defaults to **64 MiB** for saved physics states. Choose 16, 32, 64, 128 or 256 MiB. When the clip exceeds the limit, SoftLab favors frames you have viewed, retains nearby checkpoints and simulates the gaps on demand. More memory can smooth out reverse playback. **Clear** removes stored poses. **Off** allows seeking by replaying the simulation without saving checkpoints.
 - **Edits** to paint, region settings, friction, collision detail, loose motion or blend keys refresh the motion. Pause or scrub after a live adjustment to see its effect from the start. Scrubbing removes temporary nudges and pulls.
 - **Projects** remember the playhead. The cache and preview loop are temporary. Switching clips or reopening the project rebuilds the motion as needed.
 - **Baking** simulates the full selected clips using your bake settings. Preview loop boundaries never trim an export. Loop warm-up and compression can affect the final motion. Apply a bake to see the resulting shape keys on Blender’s timeline.
@@ -333,6 +347,30 @@ SoftLab checks all selected targets before writing shape keys. You can still cho
 Choose **Needs bake** to select new clips, changed clips and results SoftLab cannot verify. An override or blend curve edit affects one animation. Changing the shared paint, pins or binding can affect several clips. Changing clothing defaults affects clips that inherit them. If an older setup has duplicate clip names, choose the matching source number when prompted.
 
 Choose **GLB file** for numbered exports. Each GLB keeps the original rig and clips and adds one animation ending in `_Baked`. Use **Save GLB** or **Download ZIP** for sets up to 128 MiB. If a larger queue pauses, verify the downloads before choosing **Saved · Continue**. Save files before changing characters or closing the page. **Save setup** keeps editable settings and batch history separately.
+
+## Beta 1 test results
+
+**Fitted sleeve.** A synthetic 409-vertex sleeve on a 25.54-second dance used 3 mm clearance, a 22 mm push limit and swept correction. Both builds baked compressed shape keys at 30 fps. An independent geometry check examined 768 keys and 767 midpoints in each exported GLB.
+
+| Measurement | Alpha 8 | Beta 1 |
+| --- | ---: | ---: |
+| Poses with a body crossing | 652 of 1,535 | 224 of 1,535 |
+| Intersecting triangle pairs across all poses | 24,914 | 8,479 |
+| Poses with negative clearance samples | 63 | 3 |
+
+The sleeve still crossed the body at 109 keys and 115 midpoints in Beta 1, with the peak at 3.90 seconds. A clear result at the sampled points alone can miss a fold. Check the actual animation at the times in the report.
+
+**Mica’s layered cape.** The 30 fps **Twist** export had no detected body crossings across 91 checked poses. The closest layer spacing was 11.25 mm against a 13 mm target. A small gap can trigger a warning even when the surfaces remain separate.
+
+**Playback.** The following figures are median milliseconds per pose for a 45-frame Twist test on one Linux test host. The first pass started with an empty cache and the second reused it. Each run used 64 MiB for caching. The measurements include pose evaluation and cache transfer, excluding rendering, file loading and export.
+
+| Scene | First pass, Alpha 8 → Beta 1 | Cached replay, Alpha 8 → Beta 1 |
+| --- | ---: | ---: |
+| Mica, Full mesh | 31.00 → 26.16 ms | 2.13 → 1.47 ms |
+| Dense cape, Fast | 123.03 → 107.50 ms | 15.90 → 0.76 ms |
+| Dense cape, Balanced | 141.68 → 107.16 ms | 20.25 → 0.76 ms |
+
+The dense cape had 14,848 source triangles. Its first pass still exceeded the 33.3 ms budget for 30 fps. Results depend on mesh density, which poses fit in the cache and the playback pattern. Use **Measure playback** on your own character.
 
 ## Measure playback
 

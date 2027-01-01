@@ -100,6 +100,20 @@ def atomic_json(path, value):
     os.replace(staging, path)
 
 
+# Panel visibility is a local view preference, independent of any
+# character or Blender project. Keep the layout.json format unchanged.
+PANEL_KEYS = frozenset(('clothing', 'clothingClip', 'followPanel', 'bodyFold', 'fabricFold',
+                        'fitPanel', 'loosePanel', 'pinPanel', 'mapPanel', 'clipSettings', 'bindOptions'))
+
+
+def sidebar_settings(data):
+    values = json.loads(data)
+    if not isinstance(values, dict) or not PANEL_KEYS.issuperset(values) or any(
+            type(value) is not bool for value in values.values()):
+        raise ValueError('Invalid panel preferences.')
+    return values
+
+
 PRESET_FORMAT = 'softlab-physics-presets-v1'
 MAX_PRESETS_BYTES = 512 * 1024
 PHYSICS = dict(rigStiffness=(0, 100, .01), rigDamping=(0, 100, .01), rigCohesion=(0, 100, .01),
@@ -384,6 +398,11 @@ class Request(BaseHTTPRequestHandler):
                 status['presets'] = True
                 status['layout'] = 'blender'
                 try:
+                    with s.layout_file.with_name('sidebar.json').open('rb') as prefs:
+                        status['sidebar'] = sidebar_settings(prefs.read(513))
+                except (OSError, ValueError, RecursionError):
+                    status['sidebar'] = {}
+                try:
                     if json.loads(s.layout_file.read_text('ascii')) == 'classic':
                         status['layout'] = 'classic'
                 except (OSError, ValueError):
@@ -497,7 +516,7 @@ class Request(BaseHTTPRequestHandler):
     def do_POST(self):
         s = self.server
         if (self.path != '/bake' and not (self.path == '/regions' and s.regions)
-                and not (self.path in ('/view', '/presets', '/recovery', '/recovery/discard') and s.layout_file)):
+                and not (self.path in ('/view', '/sidebar', '/presets', '/recovery', '/recovery/discard') and s.layout_file)):
             return self.reply(404, {})
         if not self.allowed(True) or self.headers.get('Origin') != s.origin:
             return self.reply(403, {'error': 'Open the editor from Blender.'})
@@ -505,6 +524,23 @@ class Request(BaseHTTPRequestHandler):
             return self.handle_recovery(writing=True)
         if self.path == '/presets':
             return self.put_presets()
+        if self.path == '/sidebar':
+            try:
+                length = int(self.headers.get('Content-Length', ''))
+                if not 2 <= length <= 512 or 'Transfer-Encoding' in self.headers:
+                    raise ValueError
+                data = self.rfile.read(length)
+                if len(data) != length:
+                    raise ValueError
+                values = sidebar_settings(data)
+            except (ValueError, RecursionError):
+                return self.reply(400, {'error': 'Invalid panel preferences.'})
+            try:
+                with s.layout_lock:
+                    atomic_json(s.layout_file.with_name('sidebar.json'), values)
+            except OSError:
+                return self.reply(507, {'error': 'Could not save panel preferences.'})
+            return self.reply(200, {})
         if self.path == '/view':
             # Both supported layout names are exactly seven ASCII bytes.
             if self.headers.get('Content-Length') != '7' or 'Transfer-Encoding' in self.headers:

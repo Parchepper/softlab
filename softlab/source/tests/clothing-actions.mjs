@@ -126,6 +126,12 @@ cache.detach();cache.move(60);assert(original.equals(pose()));
 const combined=await bakeCombined(r,jobs(),{cap:96,verifyClothing:true});
 assert(!combined.fit.warning,combined.fit.warning);
 assert.equal(combined.fit.clips.length,2);
+for (const clip of combined.fit.clips) {
+  const x=clip.crossings;
+  assert.equal(x.checked,clip.keys+clip.midpoints);
+  assert(x.keys<=clip.keys && x.midpoints<=clip.midpoints);
+  if(x.peak) assert(x.part && Number.isFinite(x.first) && x.first<=x.at);
+}
 assert(combined.fit.clips.every(c=>c.parts[0].midpoints!==null));
 assert(combined.fit.clips.every(c=>Number.isFinite(c.parts[0].exportLoss)));
 const playback=await load(await combined.blob.arrayBuffer());

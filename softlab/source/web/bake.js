@@ -474,9 +474,12 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
         const phase = tick < 0 ? ((tick % ticks) + ticks) % ticks : tick;
         driveBlend(r.regions, valueAt(clipPlan.blendTrack, phase));
       }
+      const record = tick > -warm && tick === keyTicks[key] && clipPlan.cloth;
+      let offsets;
       if (tick > -warm) {
-        if (r.motion !== 'rest') r.poseAt(normalized(tick), true);
-        r.e.ch_bake_step();
+        if (r.motion !== 'rest') r.poseAt(normalized(tick), !record);
+        if (record) offsets = r.e.ch_record_step();
+        else r.e.ch_bake_step();
         if(logSweeps && tick>=0) {
           const n=r.e.ch_sweep_info(5);
           if(n) ++clipPlan.sweep.ticks;
@@ -494,7 +497,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
       }
       if (tick === keyTicks[key]) {
         check(
-          r.e.ch_local_offsets() >= 0,
+          (record ? offsets : r.e.ch_local_offsets()) >= 0,
           'A selected bone has a collapsed transform. Remove zero scales and bake again.',
         );
         if (!project && correcting(r.regions)) {

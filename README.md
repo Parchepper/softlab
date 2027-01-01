@@ -1,30 +1,30 @@
 # SoftLab for Blender
 
-Paint soft-body regions, simulate layered clothing and compare the result with the original animation. Bake the motion to shape keys on your Blender rig or export several clips in one GLB for Godot.
+Paint soft-body regions, bind clothing and compare the simulation with the original animation. Bake shape keys onto your Blender rig or export several clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Alpha 8 for Blender (.zip)](./downloads/SoftLab-2.0.0-Alpha-8.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Beta 1 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-1.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.8) · [Install or update](./downloads/README.md#install-or-update) · [Alpha 7](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.7) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.1) · [Source](./softlab/source/) · [Alpha 8](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.8) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## New in 2.0.0 Alpha 8
+## New in 2.0.0 Beta 1
 
-**Try layered clothing in a minute.** In Blender’s 3D Viewport, press **N** and choose **SoftLab → Mica · Layered Cape**. Play **Twist** in Compare. Watch the lining and red shell on the right, then toggle **Override clothing for this clip** to compare the two friction settings. [Walk through the sample](./downloads/README.md#try-the-layered-cape).
+**Try it on Mica.** Press **N** in Blender’s 3D Viewport and open **SoftLab → Mica · Layered Cape**. Play **Twist** in Compare. Click **Clothing** to hide the controls while the cape keeps moving. Scrub back to a fold, open **Fabric collisions** and adjust the gap. [Walk through the sample](./downloads/README.md#try-the-layered-cape).
 
-- **Set up your character.** [Guided setup](./downloads/README.md#guided-setup) takes you through body meshes, fabric roles and binding. Pick from nine presets for fitted clothes, skirts, dresses and capes. SoftLab suggests a collision detail level and pass count for your outfit.
-- **Separate tight layers.** [Adaptive refinement](./downloads/README.md#adaptive-refinement) retries deep contacts and checks the original vertices of dense garments after a reduced mesh solve. The fabric map shows where it intervened and where layers are still too close.
-- **Find problems after export.** [Check baked clothing](./downloads/README.md#check-baked-clothing) tests the exported mesh at each key and midpoint. Use the reported time and part to inspect a fold, a pin or a loss of clearance from compression.
-- **Measure your results.** Time five seconds of [playback](./downloads/README.md#measure-playback) or [compare cleanup time](./downloads/README.md#compare-cleanup-time) on the same animation.
+- **A more compact sidebar.** Open [only the controls you need](./downloads/README.md#organize-the-sidebar). Closed sections show values and warnings. **Mute** and **Edit binding** stay within reach. SoftLab remembers your layout across sessions.
+- **Better contact around fast limbs.** With [swept correction](./downloads/README.md#check-fast-motion), fitted garments get an extra check for a limb passing through the middle of a linked triangle. Open cuffs also reject distant skin matches beyond the edge.
+- **Faster replay and scrubbing.** The [playback cache](./downloads/README.md#manage-the-playback-cache) gives priority to frames you have viewed. Fast and Balanced fabric checks skip work on separated layers and unchanged areas during retries. [See the test results](./downloads/README.md#beta-1-test-results).
+- **More useful bake checks.** [Check baked clothing](./downloads/README.md#check-baked-clothing) reopens the exported GLB and tests for body crossings at animation keys and halfway between them. The report gives the first and worst times to inspect and distinguishes crossings from a small gap.
 
 > [!IMPORTANT]
-> Back up your scene and projects before upgrading. Adaptive refinement starts **on** for older projects too. Existing bakes stay intact. Review the motion before rebaking, especially around fast limbs, tight folds and locked pins. Turn refinement off for fixed fabric passes.
+> Back up your .blend and .softlab projects before upgrading. Keep your existing bakes until you have reviewed the new motion. Fast limbs, deep folds and locked pins can still clip. Inspect the flagged frames and any areas where checks were skipped.
 
-[Bind clothing](./downloads/README.md#bind-clothing) · [Adjust friction](./downloads/README.md#adjust-friction) · [Collision detail](./downloads/README.md#choose-collision-detail) · [Fabric layers](./downloads/README.md#separate-folds-and-garments) · [Swept collisions](./downloads/README.md#check-fast-motion) · [Paint pins](./downloads/README.md#paint-pins) · [Clip overrides](./downloads/README.md#override-clothing-for-one-clip)
+[Guided setup](./downloads/README.md#guided-setup) · [Bind clothing](./downloads/README.md#bind-clothing) · [Adjust friction](./downloads/README.md#adjust-friction) · [Collision detail](./downloads/README.md#choose-collision-detail) · [Fabric layers](./downloads/README.md#separate-folds-and-garments) · [Paint pins](./downloads/README.md#paint-pins) · [Clip overrides](./downloads/README.md#override-clothing-for-one-clip)
 
 ## Tune body physics for individual animations
 
 **Give each animation its own physics.** Dampen a walk, let a landing bounce and mute a region during an idle. All three animations share the same painted weights.
 
-- Enable **Override for this animation** to change stiffness, damping, surface cohesion, gravity, max travel, preset links and region switches for just that clip.
+- Open **Regions by clip** and enable **Override for this animation** to change stiffness, damping, surface cohesion, gravity, max travel, preset links and region switches for just that clip.
 - Copy settings from another animation while keeping the destination’s blend keys. Turn an override off to compare it with the character defaults, or use **Reset** to discard it.
 - Type a frame number in **F** or step with `[` and `]`. Preview at 1–120 fps, including fractional rates such as 29.97. Playback speed and bake sample rate stay independent.
 
@@ -38,7 +38,7 @@ Choose the original **Mica** sample for these two animation exercises. Choose **
 
 1. In Blender, open **Edit → Preferences → Get Extensions**. Use the top-right menu to choose **Install from Disk**, select the downloaded ZIP intact and enable **SoftLab**.
 2. In the 3D Viewport, press **N**, open **SoftLab** and choose **Mica**. The editor opens in a local browser tab.
-3. Choose **Hop**, enable **Override for this animation** above the region list and set the belly’s **Damping** to **80%** in **Physics**.
+3. Choose **Hop**, expand **Regions by clip** and enable **Override for this animation** and set the belly’s **Damping** to **80%** in **Physics**.
 4. Set the preview to **30 fps**, enter **40** in **F** and press **C**. The view pauses at the landing, 1.300 seconds into the clip. Toggle the override off and on to compare the two settings on the simulated side.
 5. Switch to **Wave**. The **Character** badge means Wave still uses the defaults. Switch back to **Hop** to see your override again.
 
@@ -61,7 +61,7 @@ Choose the original **Mica** sample for these two animation exercises. Choose **
 
 Select an armature or skinned mesh. In the SoftLab sidebar, set **Motion** to **Actions** and choose **Send Selected Character**. SoftLab includes assigned and stashed actions. Choose **Timeline** instead to capture a blended NLA performance as one clip.
 
-Bind clothing or paint regions. Use an animation override to change painted motion for one action. Use **Override clothing for this clip** separately to change fabric motion for that action. To vary the response during the action, adjust **Preset blend** and use **Add key**. Enabled keys drive linked regions during playback and baking. Bake your selection to Blender. In **Object Mode**, check the **New** and **Replace** labels under **Returned clips**, then choose **Apply Selected**. You can also use **Apply to Original** for a single result. Wait for **Regions synced** and save the .blend. Keep SoftLab enabled for automatic switching in the Action Editor.
+Bind clothing or paint regions. Use an animation override to change painted motion for one action. Open **Clothing by clip** and enable **Override clothing for this clip** to change fabric motion for that action. To vary the response during the action, adjust **Preset blend** and use **Add key**. Enabled keys drive linked regions during playback and baking. Bake your selection to Blender. In **Object Mode**, check the **New** and **Replace** labels under **Returned clips**, then choose **Apply Selected**. You can also use **Apply to Original** for a single result. Wait for **Regions synced** and save the .blend. Keep SoftLab enabled for automatic switching in the Action Editor.
 
 **Needs bake** selects new, changed and unverified clips. Retry a failed job without repeating completed bakes. The **Batch** tab can also package separate GLBs in a ZIP for sets up to 128 MiB.
 
@@ -96,6 +96,6 @@ Both views share one camera and playhead.
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md) or the [full user guide](./softlab/README.md). For development, open the [source folder](./softlab/source/) and follow the [Alpha 8 build and test instructions](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md) or the [full user guide](./softlab/README.md). For development, open the [source folder](./softlab/source/) and follow the [Beta 1 build and test instructions](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

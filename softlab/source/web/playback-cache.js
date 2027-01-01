@@ -39,6 +39,7 @@ export class PlaybackCache {
     this.page = new Float32Array(e.memory.buffer, e.ch_cache_buffer(), width * this.capacity);
     this.grid = new Map();
     this.nearby = new Map();
+    this.intermediate = new Set();
     this.setLimit(limitMiB);
     this.refresh();
   }
@@ -53,6 +54,7 @@ export class PlaybackCache {
   clear() {
     this.grid.clear();
     this.nearby.clear();
+    this.intermediate.clear();
     this.cursor = -1;
     this.through = 0;
     this.count = this.rig.e.ch_cache_count();
@@ -123,7 +125,12 @@ export class PlaybackCache {
     if (bank.has(tick)) return;
     let state;
     if (!regular && bank.size >= this.localSlots) {
-      const first = bank.keys().next().value;
+      // Most solver ticks fall between visible poses. When memory fills
+      // up, recycle these first, keeping about a quarter of the nearby
+      // pool for fine scrubbing. No additional pose buffers are allocated.
+      const discard = this.intermediate.size > this.localSlots * .25 ? this.intermediate : bank;
+      const first = discard.keys().next().value;
+      this.intermediate.delete(first);
       state = bank.get(first);
       bank.delete(first);
     }
@@ -132,12 +139,14 @@ export class PlaybackCache {
       if (!(err instanceof RangeError)) throw err;
       this.grid.clear();
       this.nearby.clear();
+      this.intermediate.clear();
       this.stride = Infinity;
       this.lowMemory = true;
       return;
     }
     this.transfer(state, false);
     bank.set(tick, state);
+    if (!regular && tick !== goal) this.intermediate.add(tick);
   }
   anchor(goal) {
     let best = this.cursor <= goal ? this.cursor : -1;
@@ -170,6 +179,8 @@ export class PlaybackCache {
       this.cursor = goal;
     } else {
       const from = this.anchor(goal);
+      let rendered = this.cursor !== from && from === goal && from > 0 &&
+        (sweepActive(this.layers) || fabricActive(this.layers) || skinActive(this.layers));
       if (this.cursor !== from) {
         this.pose(from, from < goal);
         if (!from) e.ch_reset();
@@ -179,7 +190,10 @@ export class PlaybackCache {
       while (this.cursor < goal) {
         const tick = this.cursor + 1;
         this.pose(tick, tick < goal);
-        e.ch_bake_step();
+        // At the destination the full skin is already available. Ask
+        // the integrator to measure and draw once, without replaying it.
+        if (tick === goal) { e.ch_advance(1); rendered = true; }
+        else e.ch_bake_step();
         this.remember(tick, goal);
         this.cursor = tick;
         if (tick < goal && until !== Infinity && performance.now() >= until) {
@@ -187,8 +201,10 @@ export class PlaybackCache {
           break;
         }
       }
-      e.ch_cache_show();
+      if (!rendered) e.ch_cache_show();
     }
+    // Include partial seeks that ran out of their playback time slice.
+    this.intermediate.delete(this.cursor);
     ++r.shapeVersion;
     return this.cursor;
   }

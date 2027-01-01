@@ -1,4 +1,4 @@
-# SoftLab 2.0.0 Alpha 8 for Blender
+# SoftLab 2.0.0 Beta 1 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -8,7 +8,16 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
-## Clothing in 2.0.0 Alpha 8
+## Clothing in 2.0.0 Beta 1
+
+### New in Beta 1
+
+- **Compact sidebar.** Click **Clothing** to fold the entire section. **Edit binding** and **Mute** stay available. Folding keeps physics active. Use the arrows to open individual groups, or choose **Expand all** or **Collapse all**. The closed rows show current settings and flag warnings. Closing **Paint pins** finishes a stroke and restores the previous visualization.
+- **Clip controls.** Open **Clothing by clip** for garment overrides and **Regions by clip** for body overrides. The editor remembers which groups you open separately from your project.
+- **Fitted clothing.** Enable **Auto correct** and **Swept collisions** for shots with bent elbows or fast limbs. SoftLab now checks for body triangles passing through the middle of a fully linked panel, even if its corners clear their original anchors. Local retries respect the pin weights and the body push limit. A small clearance margin helps at shallow contacts. Open hems also reject distant skin probes beyond the edge.
+- **Loose and layered clothing.** Fast and Balanced modes skip unchanged areas on repeat checks. Moving fabric pairs can be ruled out early when they stay separated. The cache favors frames you viewed when memory fills up and keeps nearby steps for scrubbing. Playback and bake keys reuse poses the solver has already evaluated.
+- **Check baked clothing.** This optional check reopens the GLB and tests actual body and garment triangles at each key and halfway between keys. The report lists affected keys and midpoints, the first time and the peak pair count with an example part. These counts are separate from signed clearance samples and fabric proximity warnings. A crossing at a midpoint alone can call for a higher bake rate.
+- **Upgrading.** Keep a copy of the original project and bake. Reopen your setup, review the clothing and re-bake affected clips. Unlinked triangles, edge grazes, coplanar contact and motion between sampled poses can escape the check. Tight folds, overlapping skin, full pins and limited travel can still leave clipping. Inspect the flagged times before delivery.
 
 ### New in Alpha 8
 
@@ -90,7 +99,7 @@ The sweep tests fabric vertices against outward-facing body triangles moving lin
 
 1. Keep the skin under the garment and its normals pointing out. Use separate skinned meshes or material primitives for the body, fabric and trim. Model the character upright at the intended scale. SoftLab reads glTF distances in metres.
 2. Choose **Clothing → Bind clothing**. Check the suggested roles. Mark the underlying skin and limbs as **Body**. Use **Garment** for a fitted layer or **Skirt**, **Dress** or **Cape** for a moving panel. Mark nearby edging as **Detail** and unrelated parts as **Ignore**.
-3. Choose **Auto bind**, review the counts and click **Apply binding**. **Search distance** (default 20 mm) controls rest-pose matching for fitted fabric and details. Loose hems can extend farther. Unmatched points retain their original motion. If a detail attaches to the wrong layer, reduce the distance and bind again.
+3. Choose **Auto bind**, review the counts and click **Apply binding**. **Binding options → Search distance** (default 20 mm) controls rest-pose matching for fitted fabric and details. Loose hems can extend farther. Unmatched points retain their original motion. If a detail attaches to the wrong layer, reduce the distance and bind again.
 4. Play a clip or scrub the timeline. Press **C** for a comparison. **Follow Surface** transfers painted body motion to fitted fabric. With strength at 100%, a linked vertex uses that motion once, even if you also painted the garment. Use **Selection → Solo** to reach the skin, then turn Solo off. **Edit binding → Unbind** removes links, clothing overrides and painted pins. Body paint is preserved. Rebinding keeps pins on vertices that remain linked and retains motion settings for matching roles.
 
 ### Set the clearance and inspect collisions

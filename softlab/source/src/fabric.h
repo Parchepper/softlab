@@ -15,7 +15,7 @@ struct Report {
     float peak;
 };
 struct Box {V lo,hi;};
-struct Face {Box bounds; V normal; unsigned char features;};
+struct Face {Box bounds; V normal; unsigned char features; bool revisit;};
 Face *geometry;
 struct Range {int part,highest;};
 Range *rangeInfo;
@@ -29,7 +29,8 @@ int used,total,original,mode,passes;
 int *triangles,*firstEdge,*neighbour;
 float gap,cap,minimum,friction,grip;
 bool sliding,adaptive,critical;
-bool self,between,ready,seed;
+bool self,between,ready,seed,hasPairs;
+inline bool needsStep() { return grip>0 || (mode && hasPairs); }
 Report report;
 inline bool active() { return mode || grip>0; }
 inline bool correcting() { return mode==2 || grip>0; }
@@ -61,6 +62,7 @@ void build() {
         const int i=target(k);
         points[i].row=k;
     }
+    hasPairs=false;
     used=original=total=0;
     proxy::reduced=false;
     refine::count=0;refine::skipped=false;
@@ -75,6 +77,12 @@ void build() {
         faces[total++]=f;
     }
     original=total;
+    hasPairs=self && total>1;
+    if(!hasPairs && between && total>1) {
+        const int part=points[indexBuffer[3*faces[0]]].part;
+        for(int j=1;j<total;j++) if(points[indexBuffer[3*faces[j]]].part!=part) {hasPairs=true;break;}
+    }
+    if(!hasPairs) return;
     if(adaptive && between && mode==2 && proxy::quality && refine::tree)
         std::copy_n(faces,original,refine::order);
     proxy::reduced=proxy::make(original);
@@ -240,7 +248,10 @@ void pointFace(int i,int f,const int *t,V axis,bool moving,bool same) {
     if(same && (adjacent(i,t[0]) || adjacent(i,t[1]) || adjacent(i,t[2]))) return;
     const V p=world[i];
     const int ids[4]={i,t[0],t[1],t[2]};
-    if(moving) {
+    // A proximity query uses the gap, whereas a swept intersection
+    // must also overlap the unexpanded trajectory of the face.
+    const V eps={1.e-6f,1.e-6f,1.e-6f};
+    if(moving && overlaps(geometry[f].bounds,low(at,priorPos)-eps,high(at,priorPos)+eps)) {
         const V va=last[t[0]],u=last[t[1]]-va,v=last[t[2]]-va;
         const float prior=dot(last[i]-va,cross(u,v)),now=dot(p-world[t[0]],axis);
         const V vel=p-last[i];
@@ -317,6 +328,27 @@ void pair(int f,int g,bool moving,bool same) {
         if(rep[a[h]]==rep[b[j]]) return;
     const V na=geometry[f].normal,nb=geometry[g].normal;
     if(!dot(na,na) || !dot(nb,nb)) return;
+    // A separating plane can reject the entire pair before any edge
+    // tests. For motion, require the start and end hulls to remain
+    // separated too. Removing a common translation preserves crossings.
+    const V origin=world[a[0]];
+    float x=dot(world[b[0]]-origin,na);
+    const float side=x<0 ? -1.f : 1.f;
+    const V axis=na*side;
+    const float pad=gap+1.e-6f;
+    if(x*side>pad) {
+        const float near=min(x*side,min(dot(world[b[1]]-origin,axis),dot(world[b[2]]-origin,axis)));
+        if(near>pad) {
+            if(!moving) return;
+            const V prior=origin-drift;
+            float upper=0,lower=near;
+            for(int j=0;j<3;j++) {
+                upper=max(upper,dot(last[a[j]]-prior,axis));
+                lower=min(lower,dot(last[b[j]]-prior,axis));
+            }
+            if(lower>upper+1.e-6f) return;
+        }
+    }
     const int ma=geometry[f].features,mb=geometry[g].features;
     for(int h=0;h<3;h++) {
         if(ma&(1<<h)) pointFace(a[h],g,b,nb,moving,same);
@@ -362,7 +394,15 @@ V protect(int i,V d) {
         n=axis*((l.face<0?-1.f:1.f)/norm(axis));
         before=dot(p.base-a,n);
     } else {
-        before=cloth::distance(p.base,n);
+        // The base is fixed throughout the contact passes and local
+        // retries. Reuse the structural workspace after integration.
+        auto &cache=cloth::points[p.row-panelLinks];
+        if(cache.protectedGap< -1.e19f) {
+            cache.next={};
+            cache.protectedGap=cloth::distance(p.base,cache.next);
+        }
+        before=cache.protectedGap;
+        n=cache.next;
     }
     const float room=max(0.f,before-goalGap(i)),in=-dot(d,n);
     if(in>room) {
@@ -486,6 +526,7 @@ void solve(bool moving) {
         const int i=target(k);
         auto &p=points[i];
         p.flags=0;p.base=world[i];p.skin=p.shift={};
+        if(k>=panelLinks) cloth::points[k-panelLinks].protectedGap=-1.e20f;
         p.free=k<panelLinks ? mobility(i) : cloth::points[cloth::root(k-panelLinks)].free;
     }
     if(moving && grip>0) {
@@ -502,7 +543,7 @@ void solve(bool moving) {
             points[i].base=world[i];
         }
     }
-    if(!mode || !possible(moving)) return;
+    if(!mode || !hasPairs || !possible(moving)) return;
     const V pad={gap,gap,gap};
     int budget=passes;
     for(int pass=0;pass<budget && total;++pass) {

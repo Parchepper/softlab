@@ -1,6 +1,7 @@
 import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport, sweepReport, residuals } from './surface.js';
 import {garments,preset,isPanel,recommend,guidedContact} from './garment-presets.js';
 import { fabricUI } from './fabric-ui.js';
+import { panelFolds } from './panel-folds.js';
 import { clothingTools } from './clothing-tools.js';
 
 const $ = id => document.getElementById(id);
@@ -18,6 +19,7 @@ export function bindClothing(editor) {
   const status=$('contactStatus'), note=$('contactNote');
   const fabric=fabricUI(editor,refresh);
   const tools=clothingTools(editor,refresh);
+  const folds=panelFolds(editor,tools);
   let lastPaint=-Infinity;
   function reportContacts(now=Infinity) {
     const c=editor.regions?.surface?.contact;
@@ -25,11 +27,12 @@ export function bindClothing(editor) {
     if (editor.playing && now-lastPaint<100) return;
     lastPaint=Number.isFinite(now) ? now : -Infinity;
     fabric.reportContacts(c);
-    if(c.mode==='off') return;
+    if(c.mode==='off') { folds.warnings(); return; }
     fabric.report(c);
     if (!$('enableRig').checked) {
       status.textContent='Turn on All physics to check clothing.';
       note.textContent='';
+      folds.warnings();
       return;
     }
     const q=contactReport(editor.rig), auto=c.mode==='correct';
@@ -53,22 +56,22 @@ export function bindClothing(editor) {
     }
     note.textContent=notes.join(' · ');
     note.classList.toggle('warning',!!(fast?.capped || fast?.pinned || q.capped || q.invalid || left.inside));
+    folds.warnings();
   }
   let rig, roles, rows = [], proposal = null, running = false;
   function render() {
     const { surface: opts, surfaceStats: stats } = editor.regions;
     $('openSurface').textContent = opts ? 'Edit binding' : 'Bind clothing';
-    $('surfaceControls').hidden = !opts;
-    if (!opts) return tools.render(editor.regions);
+    if (!opts) {
+      tools.render(editor.regions);
+      folds.render(null);
+      return;
+    }
     toggle.checked = opts.enabled;
     slider.disabled = !opts.enabled;
     slider.value = opts.strength;
     $('surfaceValue').value = opts.strength + '%';
     slider.style.setProperty('--fill', opts.strength + '%');
-    const skipped = stats.requested-stats.total;
-    $('surfaceCount').textContent = count(stats.total) + ' linked' +
-      (skipped ? ' · ' + count(skipped) + ' unmatched' : '') + ' · Shared binding' +
-      (opts.binding ? ' · '+count(stats.audit.changed)+' redirected by weights' : '');
     const c=opts.contact || {...defaultContact,mode:'off'};
     mode.value=c.mode;
     sweep.checked=!!c.swept;
@@ -89,6 +92,7 @@ export function bindClothing(editor) {
       field.style.setProperty('--fill',((value-Number(field.min))/(Number(field.max)-Number(field.min))*100)+'%');
       $(field.id+'Value').value=value+' mm';
     }
+    folds.render(opts,stats);
     reportContacts();
   }
   function refresh() {
@@ -125,7 +129,7 @@ export function bindClothing(editor) {
     next.hidden=!guided || step===3;
     $('surfaceSuggest').hidden=$('surfaceClear').hidden=guided;
     $('surfaceOnly').closest('label').hidden=guided && step<3;
-    gap.parentElement.hidden=guided && step<3;
+    $('bindOptions').hidden=guided && step<3;
     remove.hidden=guided || !editor.regions.baseSurface;
     button.hidden=!!proposal || guided && step<3;
     if(!guided) { $('guideStage').textContent=''; return; }
@@ -204,7 +208,7 @@ export function bindClothing(editor) {
     const valid=gap.valueAsNumber>=1 && gap.valueAsNumber<=250 && Number.isInteger(gap.valueAsNumber);
     button.disabled=!valid || !totals[0] || !totals[1];
     report.className='';
-    report.textContent=!valid ? 'Choose a whole number from 1 to 250 mm.' :
+    report.textContent=!valid ? 'Open Binding options and set a whole number from 1 to 250 mm.' :
       rig.parts.length<2 ? 'This model has one mesh part. Export the body and fabric as separate meshes or material primitives.' :
       button.disabled ? 'Assign Body and a separate fitted or loose fabric part.' :
       binding.value==='strict' ? 'Require at least 25% shared weight. Points without a match stay on their original rig.' :
@@ -297,6 +301,7 @@ export function bindClothing(editor) {
     remove.hidden=!l.surface;
     fill(l.surfaceStats?.roles || suggestRoles(rig));
     if (l.surface) summary(l.surfaceStats,true);
+    folds.bindingSummary();
     dialog.showModal();
   };
   search.oninput=only.onchange=filter;
@@ -361,6 +366,6 @@ export function bindClothing(editor) {
   remove.onclick=()=>{
     if (window.confirm('Remove clothing links, pins and clothing overrides for this character? Body regions and paint will stay.')) commit(null);
   };
-  return { render, reportContacts,stop:tools.stop,snapshot:tools.snapshot,restore:tools.restore };
+  return { render, connect:folds.connect, reportContacts,stop:tools.stop,snapshot:tools.snapshot,restore:tools.restore };
 }
 

@@ -21,6 +21,20 @@ export function showFit(report) {
   for(const c of report.clips) {
     add(c.name+(c.muted?' · Clothing muted, check skipped':' · '+c.keys+' keys + '+c.midpoints+' midpoints'),'strong');
     if(c.muted) continue;
+    if(c.crossings) {
+      const x=c.crossings;
+      if(x.checked!==c.keys+c.midpoints) {
+        add('Triangle check incomplete. Check that whole garment faces are linked and the character fits in memory.','p',true);
+        ++warnings;
+      } else if(x.peak) {
+        ++warnings;
+        add('Body and fabric triangles crossed at '+x.keys+' keys and '+x.midpoints+
+          ' midpoints. First at '+x.first.toFixed(3)+' s. Most at '+x.at.toFixed(3)+
+          ' s ('+x.peak+' pairs'+(x.part?', including '+x.part:'')+').','p',true);
+        add(x.keys?'Inspect this pose, the rest fit, pins and push limit. Check fast limbs with Swept collisions.':
+          'Crossings appear between keys. Try increasing the bake rate.');
+      } else add('No body crossings found on fully linked fabric triangles across '+x.checked+' checked poses.');
+    }
     if(c.fabric) {
       const f=c.fabric,issue=!!(f.keys || f.midpoints);
       add('Fabric below '+f.gap+' mm at '+f.keys+' keys and '+f.midpoints+' midpoints · '+f.self+
@@ -40,7 +54,7 @@ export function showFit(report) {
       }
     }
     if(c.invalid) add('Inspect collapsed faces or sharp folds, then rebind and repeat the check.','p',true);
-    if(c.invalid || c.inside) add(c.inside+' poses with detected intersections · '+c.invalid+' checks skipped','p',true);
+    if(c.invalid || c.inside) add(c.inside+' poses with negative clearance samples · '+c.invalid+' checks skipped','p',true);
     if(c.inside || c.invalid || c.parts.some(p=>p.below)) ++warnings;
     for(const p of c.parts) {
       add(p.name+' · Minimum gap at keys '+gap(p.keys)+' · Between '+gap(p.midpoints)+
@@ -58,11 +72,11 @@ export function showFit(report) {
   }
   add('GLB '+size(report.bytes)+' · New shape data by mesh','strong');
   for(const m of report.meshes) add(m.name+' · '+m.added+' shapes · '+size(m.bytes)+' stored · '+size(m.expanded)+' expanded');
-  add('Local samples can miss fast crossings and folds. Inspect the motion before delivery.');
+  add('Unlinked faces, grazing edges and motion between samples can slip through these checks. Inspect the animation before delivery.');
   const files=1+Number(results.dataset.count||0);
   results.dataset.count=String(files);
   results.dataset.warnings=String(warnings);
-  $('fitSummary').textContent='Clothing checks · '+files+' GLB'+(files===1?'':'s')+(warnings?' · Review gaps or skipped checks':'');
+  $('fitSummary').textContent='Clothing checks · '+files+' GLB'+(files===1?'':'s')+(warnings?' · Review contacts or skipped checks':'');
   $('fitReport').hidden=false;
   $('fitReport').open=!!warnings;
 }

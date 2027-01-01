@@ -33,6 +33,15 @@ for (const layout of ['classic', 'blender', 'classic']) {
   await client.saveView(layout);
   assert.equal((await client.info()).layout, layout);
 }
+assert.deepEqual(info.sidebar, {});
+const panelState={clothing:false, clothingClip:true, followPanel:false, bodyFold:true, fabricFold:false,
+  fitPanel:true, loosePanel:false, pinPanel:true, mapPanel:false, clipSettings:true, bindOptions:false};
+await client.saveSidebar(panelState);
+for(const invalid of [{clothing:1}, {unknown:true}, [], null, {pinPanel:'on'}, {clothing:'x'.repeat(520)}])
+  await assert.rejects(client.saveSidebar(invalid), /Invalid panel preferences/);
+await assert.rejects(localClient('wrong-session',transport).saveSidebar({}), /Open the editor/);
+assert.deepEqual((await client.info()).sidebar,panelState);
+assert.equal((await client.info()).layout,'classic');
 assert.equal(info.presets, true);
 const wrong = localClient('wrong-session', transport);
 await assert.rejects(wrong.presets(), /Open this editor/);

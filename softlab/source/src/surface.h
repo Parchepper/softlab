@@ -94,7 +94,8 @@ void candidate(int f, V p, Link &best, float &limit,const int *tri=nullptr) {
         limit=d; best.face=f;best.b=w;best.c=h;
     }
 }
-void nearest(int node,V p, Link &best,float &limit) {
+template<class Filter> void nearest(int node,V p,Link &best,float &limit,Filter include) {
+    if(!include(node)) return;
     const auto &q=nodes[node];
     if (q.size) {
         for (int i=q.first;i<q.first+q.size;i++) candidate(order[i],p,best,limit);
@@ -103,12 +104,15 @@ void nearest(int node,V p, Link &best,float &limit) {
     const int a=q.first,b=a+1;
     const float da=boxDistance(nodes[a],p), db=boxDistance(nodes[b],p);
     if (da<=db) {
-        if (da<=limit) nearest(a,p,best,limit);
-        if (db<=limit) nearest(b,p,best,limit);
+        if (da<=limit) nearest(a,p,best,limit,include);
+        if (db<=limit) nearest(b,p,best,limit,include);
     } else {
-        if (db<=limit) nearest(b,p,best,limit);
-        if (da<=limit) nearest(a,p,best,limit);
+        if (db<=limit) nearest(b,p,best,limit,include);
+        if (da<=limit) nearest(a,p,best,limit,include);
     }
+}
+inline void nearest(int node,V p,Link &best,float &limit) {
+    nearest(node,p,best,limit,[](int) { return true; });
 }
 bool prepare(int from,bool withLoose=false) {
     int total=0;
@@ -194,6 +198,16 @@ void pass(int to,float gap) {
                 // undo the binding choice. Sweeps still see all body faces.
                 if(mode==2 || (to==1 && w>=0)) {quality[i]|=8;continue;}
             }
+        }
+        if(to==1) {
+            // Skin tangentially beyond an open hem is not under the panel.
+            // Attaching it to a remote corner creates a false plane when
+            // the joint bends. Dynamic crossings still test all body faces.
+            const V a=vertex(l.face,0),u=vertex(l.face,1)-a,v=vertex(l.face,2)-a;
+            const V delta=(p-a)-u*l.b-v*l.c;
+            const V axis=normalized(cross(u,v));
+            const float z=dot(delta,axis);
+            if(dot(delta,delta)>3.f*z*z+1.e-12f) continue;
         }
         links[size++]=l;
         roles[i]|=128;

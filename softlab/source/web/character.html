@@ -107,177 +107,225 @@
     </section>
     <section class="rigGroup regionPanel" aria-labelledby="regionsTitle">
       <div id="surfacePanel">
-        <div class="row">
-          <h3><i data-i="layers"></i>Clothing</h3>
+        <div id="clothingHeader">
+          <h3 id="clothingEmpty"><i data-i="layers"></i>Clothing</h3>
+          <button id="clothingToggle" type="button" aria-expanded="true" aria-controls="surfaceControls" hidden>
+            <i data-i="layers"></i>Clothing<span class="foldNotice" hidden title="Review clothing warnings" aria-label="Review clothing warnings">!</span>
+          </button>
+          <label class="toggle" id="clothingMuteRow" title="Mute clothing without removing the binding" hidden>
+            <input id="clothingMute" type="checkbox" role="switch" aria-label="Mute clothing"><span class="track"></span>Mute
+          </label>
           <button id="openSurface" type="button" class="secondary" aria-haspopup="dialog" aria-controls="surfaceDialog">Bind clothing</button>
         </div>
         <div id="surfaceControls" hidden>
-          <div id="clothingScope"></div>
-          <div id="clothingOptions" hidden>
-            <label class="toggle"><input id="clothingOverride" type="checkbox" role="switch"><span class="track"></span>Override clothing for this clip</label>
-            <div id="copyClothingRow">
-              <select id="clothingSource" aria-label="Copy clothing from another animation"></select>
-              <button type="button" class="secondary" id="copyClothing">Copy</button>
-              <button type="button" class="secondary" id="resetClothing" title="Remove this clip’s clothing override">Reset</button>
-            </div>
+          <div id="clothingBar">
+            <span id="surfaceCount"></span>
+            <button id="foldClothing" class="plain" type="button">Expand all</button>
           </div>
-          <label class="toggle"><input id="clothingMute" type="checkbox" role="switch"><span class="track"></span>Mute clothing</label>
-          <div id="garmentMotion">
-          <label class="toggle"><input id="surfaceEnabled" type="checkbox" role="switch"><span class="track"></span>Follow Surface</label>
-          <label class="slider"><span class="row"><span>Follow strength</span><output id="surfaceValue" for="surfaceStrength">100%</output></span>
-            <input aria-label="Follow strength" type="range" id="surfaceStrength" min="0" max="100" value="100" step="1">
-          </label>
-          <div id="surfaceCount"></div>
-          <div class="row contactMode">
-            <label for="contactMode">Body collisions</label>
-            <div class="selectbox"><select id="contactMode" aria-label="Body collisions">
-              <option value="off">Off</option>
-              <option value="detect">Detect only</option>
-              <option value="correct">Auto correct</option>
-            </select><i data-i="chev"></i></div>
-          </div>
-          <div id="contactPanel" hidden>
-            <label class="slider" title="Target gap between the bound fabric and skin in millimetres.">
-              <span class="row"><span>Surface clearance</span><output id="contactGapValue" for="contactGap"></output></span>
-              <input id="contactGap" aria-label="Surface clearance in millimetres" type="range" min="0" max="30" step="0.5" value="2">
-            </label>
-            <label class="slider" id="contactLimitRow" title="Limit the outward correction per fabric vertex to prevent large jumps.">
-              <span class="row"><span>Max push</span><output id="contactLimitValue" for="contactLimit"></output></span>
-              <input id="contactLimit" aria-label="Maximum push in millimetres" type="range" min="1" max="60" step="1" value="25">
-            </label>
-            <label class="slider" id="skinFrictionRow" title="Resist sliding at active body contacts. A value of zero lets fabric slip freely.">
-              <span class="row"><span>Skin friction</span><output id="skinFrictionValue" for="skinFriction">0%</output></span>
-              <input id="skinFriction" aria-label="Skin friction" type="range" min="0" max="100" step="1" value="0">
-            </label>
-            <label class="toggle" title="Check the moving body between poses. This adds work during playback and baking."><input id="sweepEnabled" type="checkbox" role="switch"><span class="track"></span>Swept collisions</label>
-            <label class="slider" id="sweepThresholdRow" hidden title="Minimum relative travel in one 120 Hz tick. Lower values also catch slower motion.">
-              <span class="row"><span>Min. travel per tick</span><output id="sweepThresholdValue" for="sweepThreshold"></output></span>
-              <input id="sweepThreshold" aria-label="Sweep threshold in millimetres per tick" type="range" min="0" max="30" step="1" value="4">
-            </label>
-            <div id="contactStatus" title="Local contact samples before correction. Counts include skin points tested against panel interiors."></div>
-            <div id="contactNote"></div>
-          </div>
-          <div class="row contactMode">
-            <label for="fabricMode">Fabric collisions</label>
-            <div class="selectbox"><select id="fabricMode">
-              <option value="off">Off</option>
-              <option value="detect">Detect only</option>
-              <option value="correct">Auto correct</option>
-            </select><i data-i="chev"></i></div>
-          </div>
-          <div class="row contactMode" id="fabricDetailRow" title="Choose how many triangles to test for fabric contacts. Rendering, body checks and exported meshes keep all vertices.">
-            <label for="fabricDetail">Collision detail</label>
-            <div class="selectbox"><select id="fabricDetail">
-              <option value="full">Full mesh</option>
-              <option value="balanced">Balanced</option>
-              <option value="fast">Fast</option>
-            </select><i data-i="chev"></i></div>
-          </div>
-          <div id="qualityAdvice">
-            <div id="qualityText"></div>
-            <button id="useQuality" class="secondary" type="button">Use recommendation</button>
-          </div>
-          <div id="fabricContactPanel" hidden>
-            <label class="toggle" id="adaptiveRow" title="Retry deep contacts and check nearby layers after reduced mesh transfer. Adds work when surfaces are close."><input id="fabricAdaptive" type="checkbox" role="switch" checked><span class="track"></span>Adaptive refinement</label>
-            <label class="toggle" title="Check non-neighbouring folds within each fabric part."><input id="fabricSelf" type="checkbox" role="switch"><span class="track"></span>Self-collision</label>
-            <label class="toggle" title="Check contact between separate bound clothing parts."><input id="fabricBetween" type="checkbox" role="switch"><span class="track"></span>Between garments</label>
-            <label class="slider" title="Target distance between the two fabric surfaces.">
-              <span class="row"><span>Fabric gap</span><output id="fabricGapValue" for="fabricGap"></output></span>
-              <input id="fabricGap" aria-label="Fabric gap in millimetres" type="range" min="0.5" max="20" step="0.5" value="4">
-            </label>
-            <label class="slider" id="fabricFrictionRow" title="Resist sliding between touching layers and folds. The effect increases with contact pressure.">
-              <span class="row"><span>Fabric friction</span><output id="fabricFrictionValue" for="fabricFriction">0%</output></span>
-              <input id="fabricFriction" aria-label="Fabric friction" type="range" min="0" max="100" step="1" value="0">
-            </label>
-            <label class="slider" id="fabricPassesRow" title="More passes can help close folds and cost more time per tick.">
-              <span class="row"><span>Solver passes</span><output id="fabricPassesValue" for="fabricPasses"></output></span>
-              <input id="fabricPasses" aria-label="Fabric collision solver passes" type="range" min="1" max="5" step="1" value="3">
-            </label>
-            <label class="slider" id="fabricLimitRow" title="Maximum fabric displacement per vertex at a solver tick.">
-              <span class="row"><span>Max fabric push</span><output id="fabricLimitValue" for="fabricLimit"></output></span>
-              <input id="fabricLimit" aria-label="Maximum fabric push in millimetres" type="range" min="1" max="60" step="1" value="20">
-            </label>
-            <div id="fabricStatus"></div>
-            <div id="fabricNote"></div>
-          </div>
-          <div id="fabricSettings">
-            <label for="fabricPart">Fabric part</label>
-            <div class="selectbox"><select id="fabricPart"></select><i data-i="chev"></i></div>
-            <div id="garmentPresets">
-              <select id="garmentPreset" aria-label="Garment preset"></select>
-              <button class="secondary" id="applyGarment" type="button">Apply</button>
-            </div>
-            <small id="presetHint"></small>
-            <div class="row contactMode" id="fabricLayerRow" title="Equal layers share the push. Higher layers yield to lower ones. Exclude skips both fabric tests for this part.">
-              <label for="fabricLayer">Collision layer</label>
-              <div class="selectbox"><select id="fabricLayer">
-                <option value="0">Exclude</option><option value="1">1 · Inner</option>
-                <option value="2">2</option><option value="3">3</option><option value="4">4 · Outer</option>
-              </select><i data-i="chev"></i></div>
-            </div>
-            <div id="partClearance">
-              <label class="toggle"><input type="checkbox" role="switch" id="partOverride"><span class="track"></span>Custom clearance</label>
-              <label class="slider" id="partGapRow"><span class="row"><span>Part clearance</span><output id="partGapValue" for="partGap"></output></span>
-                <input type="range" id="partGap" min="0" max="30" step="0.5" value="2" aria-label="Part clearance in millimetres"></label>
-              <div id="gapReadout" title="Minimum measured gap and number of sampled vertices still inside the body on this part."></div>
-            </div>
-            <details id="loosePanel" open hidden>
-              <summary id="looseTitle">Loose clothing</summary>
-              <div id="clothSliders"></div>
-              <button type="button" class="secondary" id="clothReset">Reset fabric motion</button>
-            </details>
-            <details id="pinPanel">
-              <summary>Paint pins <span id="pinCount"></span></summary>
-              <div id="pinFields">
-                <span>Shared across clips. Paint a cuff or seam to keep it on the rig. Erase removes painted pins only.</span>
-                <div class="segments" role="group" aria-label="Pin brush">
-                  <button type="button" id="pinBrush" aria-pressed="false">Pin</button>
-                  <button type="button" id="pinErase" aria-pressed="false">Erase</button>
-                  <button type="button" id="pinDone" aria-pressed="true">Done</button>
+          <div id="bindingWarning" hidden></div>
+          <details class="panelFold" id="clothingClip">
+            <summary aria-label="Clothing clip settings"><span>Clothing by clip</span><span class="foldValue" id="clothingScope"></span></summary>
+            <div class="foldFields">
+              <div id="clothingOptions" hidden>
+                <label class="toggle"><input id="clothingOverride" type="checkbox" role="switch"><span class="track"></span>Override clothing for this clip</label>
+                <div id="copyClothingRow">
+                  <select id="clothingSource" aria-label="Copy clothing from another animation"></select>
+                  <button type="button" class="secondary" id="copyClothing">Copy</button>
+                  <button type="button" class="secondary" id="resetClothing" title="Remove this clip’s clothing override">Reset</button>
                 </div>
-                <label class="slider"><span class="row"><span>Radius</span><output id="pinSizeValue" for="pinSize"></output></span>
-                  <input id="pinSize" aria-label="Pin radius" type="range" min="5" max="150" value="28"></label>
-                <label class="slider"><span class="row"><span>Strength</span><output id="pinPowerValue" for="pinPower"></output></span>
-                  <input id="pinPower" aria-label="Pin strength" type="range" min="1" max="100" value="100"></label>
-                <label class="slider"><span class="row"><span>Falloff</span><output id="pinFalloffValue" for="pinFalloff"></output></span>
-                  <input id="pinFalloff" aria-label="Pin falloff" type="range" min="0" max="100" value="60"></label>
-                <div class="row"><button type="button" class="secondary" id="undoPins">Undo pins</button>
-                  <button type="button" class="secondary" id="redoPins">Redo</button>
-                  <button type="button" class="secondary" id="clearPins">Clear part</button></div>
+              </div>
+            </div>
+          </details>
+          <div id="garmentMotion">
+            <details class="panelFold" id="followPanel">
+              <summary><span>Follow Surface</span><span class="foldValue" id="followSummary"></span></summary>
+              <div class="foldFields">
+                <label class="toggle"><input id="surfaceEnabled" type="checkbox" role="switch"><span class="track"></span>Enable Follow Surface</label>
+                <label class="slider"><span class="row"><span>Follow strength</span><output id="surfaceValue" for="surfaceStrength">100%</output></span>
+                  <input aria-label="Follow strength" type="range" id="surfaceStrength" min="0" max="100" value="100" step="1">
+                </label>
               </div>
             </details>
-            <div id="pinWarning" role="status"></div>
+            <details class="panelFold" id="bodyFold">
+              <summary><span>Body collisions</span><span class="foldValue" id="bodySummary"></span></summary>
+              <div class="foldFields">
+                <div class="row contactMode">
+                  <label for="contactMode">Mode</label>
+                  <div class="selectbox"><select id="contactMode" aria-label="Body collisions">
+                    <option value="off">Off</option>
+                    <option value="detect">Detect only</option>
+                    <option value="correct">Auto correct</option>
+                  </select><i data-i="chev"></i></div>
+                </div>
+                <div id="contactPanel" hidden>
+                  <label class="slider" title="Target gap between the bound fabric and skin in millimetres.">
+                    <span class="row"><span>Surface clearance</span><output id="contactGapValue" for="contactGap"></output></span>
+                    <input id="contactGap" aria-label="Surface clearance in millimetres" type="range" min="0" max="30" step="0.5" value="2">
+                  </label>
+                  <label class="slider" id="contactLimitRow" title="Limit the outward correction per fabric vertex to prevent large jumps.">
+                    <span class="row"><span>Max push</span><output id="contactLimitValue" for="contactLimit"></output></span>
+                    <input id="contactLimit" aria-label="Maximum push in millimetres" type="range" min="1" max="60" step="1" value="25">
+                  </label>
+                  <label class="slider" id="skinFrictionRow" title="Resist sliding at active body contacts. A value of zero lets fabric slip freely.">
+                    <span class="row"><span>Skin friction</span><output id="skinFrictionValue" for="skinFriction">0%</output></span>
+                    <input id="skinFriction" aria-label="Skin friction" type="range" min="0" max="100" step="1" value="0">
+                  </label>
+                  <label class="toggle" title="Check the moving body between poses. This adds work during playback and baking."><input id="sweepEnabled" type="checkbox" role="switch"><span class="track"></span>Swept collisions</label>
+                  <label class="slider" id="sweepThresholdRow" hidden title="Minimum relative travel in one 120 Hz tick. Lower values also catch slower motion.">
+                    <span class="row"><span>Min. travel per tick</span><output id="sweepThresholdValue" for="sweepThreshold"></output></span>
+                    <input id="sweepThreshold" aria-label="Sweep threshold in millimetres per tick" type="range" min="0" max="30" step="1" value="4">
+                  </label>
+                  <div id="contactStatus" title="Local contact samples before correction. Counts include skin points tested against panel interiors."></div>
+                  <div id="contactNote"></div>
+                </div>
+              </div>
+            </details>
+            <details class="panelFold" id="fabricFold">
+              <summary><span>Fabric collisions</span><span class="foldValue" id="fabricSummary"></span></summary>
+              <div class="foldFields">
+                <div class="row contactMode">
+                  <label for="fabricMode">Mode</label>
+                  <div class="selectbox"><select id="fabricMode" aria-label="Fabric collisions">
+                    <option value="off">Off</option>
+                    <option value="detect">Detect only</option>
+                    <option value="correct">Auto correct</option>
+                  </select><i data-i="chev"></i></div>
+                </div>
+                <div class="row contactMode" id="fabricDetailRow" title="Choose how many triangles to test for fabric contacts. Rendering, body checks and exported meshes keep all vertices.">
+                  <label for="fabricDetail">Collision detail</label>
+                  <div class="selectbox"><select id="fabricDetail">
+                    <option value="full">Full mesh</option>
+                    <option value="balanced">Balanced</option>
+                    <option value="fast">Fast</option>
+                  </select><i data-i="chev"></i></div>
+                </div>
+                <div id="qualityAdvice">
+                  <div id="qualityText"></div>
+                  <button id="useQuality" class="secondary" type="button">Use recommendation</button>
+                </div>
+                <div id="fabricContactPanel" hidden>
+                  <label class="toggle" id="adaptiveRow" title="Retry deep contacts and check nearby layers after reduced mesh transfer. Adds work when surfaces are close."><input id="fabricAdaptive" type="checkbox" role="switch" checked><span class="track"></span>Adaptive refinement</label>
+                  <label class="toggle" title="Check non-neighbouring folds within each fabric part."><input id="fabricSelf" type="checkbox" role="switch"><span class="track"></span>Self-collision</label>
+                  <label class="toggle" title="Check contact between separate bound clothing parts."><input id="fabricBetween" type="checkbox" role="switch"><span class="track"></span>Between garments</label>
+                  <label class="slider" title="Target distance between the two fabric surfaces.">
+                    <span class="row"><span>Fabric gap</span><output id="fabricGapValue" for="fabricGap"></output></span>
+                    <input id="fabricGap" aria-label="Fabric gap in millimetres" type="range" min="0.5" max="20" step="0.5" value="4">
+                  </label>
+                  <label class="slider" id="fabricFrictionRow" title="Resist sliding between touching layers and folds. The effect increases with contact pressure.">
+                    <span class="row"><span>Fabric friction</span><output id="fabricFrictionValue" for="fabricFriction">0%</output></span>
+                    <input id="fabricFriction" aria-label="Fabric friction" type="range" min="0" max="100" step="1" value="0">
+                  </label>
+                  <label class="slider" id="fabricPassesRow" title="More passes can help close folds and cost more time per tick.">
+                    <span class="row"><span>Solver passes</span><output id="fabricPassesValue" for="fabricPasses"></output></span>
+                    <input id="fabricPasses" aria-label="Fabric collision solver passes" type="range" min="1" max="5" step="1" value="3">
+                  </label>
+                  <label class="slider" id="fabricLimitRow" title="Maximum fabric displacement per vertex at a solver tick.">
+                    <span class="row"><span>Max fabric push</span><output id="fabricLimitValue" for="fabricLimit"></output></span>
+                    <input id="fabricLimit" aria-label="Maximum fabric push in millimetres" type="range" min="1" max="60" step="1" value="20">
+                  </label>
+                  <div id="fabricStatus"></div>
+                  <div id="fabricNote"></div>
+                </div>
+              </div>
+            </details>
+            <div id="fabricSettings">
+              <div class="partChoice">
+                <label for="fabricPart">Fabric part</label>
+                <div class="selectbox"><select id="fabricPart"></select><i data-i="chev"></i></div>
+              </div>
+              <details class="panelFold" id="fitPanel">
+                <summary><span>Preset &amp; fit</span><span class="foldValue" id="partSummary"></span></summary>
+                <div class="foldFields">
+                  <div id="garmentPresets">
+                    <select id="garmentPreset" aria-label="Garment preset"></select>
+                    <button class="secondary" id="applyGarment" type="button">Apply</button>
+                  </div>
+                  <small id="presetHint"></small>
+                  <div class="row contactMode" id="fabricLayerRow" title="Equal layers share the push. Higher layers yield to lower ones. Exclude skips both fabric tests for this part.">
+                    <label for="fabricLayer">Collision layer</label>
+                    <div class="selectbox"><select id="fabricLayer">
+                      <option value="0">Exclude</option><option value="1">1 · Inner</option>
+                      <option value="2">2</option><option value="3">3</option><option value="4">4 · Outer</option>
+                    </select><i data-i="chev"></i></div>
+                  </div>
+                  <div id="partClearance">
+                    <label class="toggle"><input type="checkbox" role="switch" id="partOverride"><span class="track"></span>Custom clearance</label>
+                    <label class="slider" id="partGapRow"><span class="row"><span>Part clearance</span><output id="partGapValue" for="partGap"></output></span>
+                      <input type="range" id="partGap" min="0" max="30" step="0.5" value="2" aria-label="Part clearance in millimetres"></label>
+                    <div id="gapReadout" title="Minimum measured gap and number of sampled vertices still inside the body on this part."></div>
+                  </div>
+                </div>
+              </details>
+              <details class="panelFold" id="loosePanel" hidden>
+                <summary><span id="looseTitle">Motion</span><span class="foldValue" id="looseSummary"></span></summary>
+                <div class="foldFields">
+                  <div id="clothSliders"></div>
+                  <button type="button" class="secondary" id="clothReset">Reset fabric motion</button>
+                </div>
+              </details>
+              <details class="panelFold" id="pinPanel">
+                <summary><span>Paint pins</span><span class="foldValue" id="pinCount"></span></summary>
+                <div class="foldFields">
+                  <div id="pinFields">
+                      <span>Shared across clips. Paint a cuff or seam to keep it on the rig. Erase removes painted pins only.</span>
+                      <div class="segments" role="group" aria-label="Pin brush">
+                        <button type="button" id="pinBrush" aria-pressed="false">Pin</button>
+                        <button type="button" id="pinErase" aria-pressed="false">Erase</button>
+                        <button type="button" id="pinDone" aria-pressed="true">Done</button>
+                      </div>
+                      <label class="slider"><span class="row"><span>Radius</span><output id="pinSizeValue" for="pinSize"></output></span>
+                        <input id="pinSize" aria-label="Pin radius" type="range" min="5" max="150" value="28"></label>
+                      <label class="slider"><span class="row"><span>Strength</span><output id="pinPowerValue" for="pinPower"></output></span>
+                        <input id="pinPower" aria-label="Pin strength" type="range" min="1" max="100" value="100"></label>
+                      <label class="slider"><span class="row"><span>Falloff</span><output id="pinFalloffValue" for="pinFalloff"></output></span>
+                        <input id="pinFalloff" aria-label="Pin falloff" type="range" min="0" max="100" value="60"></label>
+                      <div class="row"><button type="button" class="secondary" id="undoPins">Undo pins</button>
+                        <button type="button" class="secondary" id="redoPins">Redo</button>
+                        <button type="button" class="secondary" id="clearPins">Clear part</button></div>
+                    </div>
+                  <div id="pinWarning"></div>
+                </div>
+              </details>
+            </div>
+            <details class="panelFold" id="mapPanel">
+              <summary><span>Visualization</span><span class="foldValue" id="mapSummary"></span></summary>
+              <div class="foldFields">
+                <label class="toggle" id="contactMapRow"><input type="checkbox" role="switch" id="contactMap"><span class="track"></span>Show visualization</label>
+                <div id="mapSettings" hidden>
+                  <div class="selectbox"><select id="contactDisplay" aria-label="Clothing visualization">
+                    <option value="points">Contact points</option>
+                    <option value="before">Clearance · Before</option>
+                    <option value="after">Clearance · After</option>
+                    <option value="fabric">Fabric contacts</option>
+                    <option value="sweeps">Swept contacts · Last 50 ms</option>
+                    <option value="pins">Pins and free fabric</option>
+                  </select><i data-i="chev"></i></div>
+                  <div id="contactLegend" hidden></div>
+                  <label class="toggle" id="fabricOnlyRow"><input type="checkbox" role="switch" id="fabricOnly"><span class="track"></span>Selected fabric only</label>
+                </div>
+              </div>
+            </details>
           </div>
-          <label class="toggle" id="contactMapRow"><input type="checkbox" role="switch" id="contactMap"><span class="track"></span>Show visualization</label>
-          <div id="mapSettings" hidden>
-            <div class="selectbox"><select id="contactDisplay" aria-label="Clothing visualization">
-              <option value="points">Contact points</option>
-              <option value="before">Clearance · Before</option>
-              <option value="after">Clearance · After</option>
-              <option value="fabric">Fabric contacts</option>
-              <option value="sweeps">Swept contacts · Last 50 ms</option>
-              <option value="pins">Pins and free fabric</option>
-            </select><i data-i="chev"></i></div>
-            <div id="contactLegend" hidden></div>
-            <label class="toggle" id="fabricOnlyRow"><input type="checkbox" role="switch" id="fabricOnly"><span class="track"></span>Selected fabric only</label>
-          </div>
-          </div>
-        </div>
-      </div>
-      <div id="clipSettings" hidden>
-        <div class="row clipHeading"><span id="clipLabel"></span><span id="clipScope"></span></div>
-        <label class="toggle" id="overrideSwitch"><input type="checkbox" role="switch" id="clipOverride"><span class="track"></span><span>Override for this animation</span></label>
-        <div id="overrideHint"></div>
-        <div id="copyOptions">
-          <select id="copySource" aria-label="Copy physics from another animation"></select>
-          <button type="button" id="copyOverride" title="Copy the chosen animation’s base physics to this animation. Keep paint and keyframes.">Copy</button>
-          <button type="button" id="resetOverride" title="Discard saved overrides and use the character defaults">Reset</button>
         </div>
       </div>
       <div class="row">
         <h3 id="regionsTitle"><i class="blenderOnly" data-i="layers"></i>Regions</h3>
         <button id="addRegion" class="plain"><i data-i="plus"></i>Add region</button>
       </div>
+      <details class="panelFold" id="clipSettings" hidden>
+        <summary class="clipHeading" aria-label="Region clip settings">
+          <span>Regions by clip</span><span class="foldValue" id="clipLabel"></span><span id="clipScope"></span>
+        </summary>
+        <div class="foldFields">
+          <label class="toggle" id="overrideSwitch"><input type="checkbox" role="switch" id="clipOverride"><span class="track"></span><span>Override for this animation</span></label>
+          <div id="overrideHint"></div>
+          <div id="copyOptions">
+            <select id="copySource" aria-label="Copy physics from another animation"></select>
+            <button type="button" id="copyOverride" title="Copy the chosen animation’s base physics to this animation. Keep paint and keyframes.">Copy</button>
+            <button type="button" id="resetOverride" title="Discard saved overrides and use the character defaults">Reset</button>
+          </div>
+        </div>
+      </details>
       <div id="regionList" role="group" aria-label="Soft-body regions"></div>
       <button type="button" id="applyExaggerated" class="secondary" disabled
         title="Create and paint up to seven promo regions from skin weights. Keeps existing regions and respects Solo mesh.">
@@ -459,7 +507,7 @@
   </div>
   <div id="fitChecks" hidden>
     <label class="toggle"><input type="checkbox" role="switch" id="verifyClothing"><span class="track"></span>Check baked clothing</label>
-    <div>Check the full mesh at every exported sample and midpoint. This can take much longer on dense clothing.</div>
+    <div>Check body crossings and fabric gaps at every key and midpoint. Full mesh checks can take longer on dense clothing.</div>
     <details id="fitReport" hidden><summary id="fitSummary"></summary><div id="fitResults"></div></details>
   </div>
   <div id="singleBake">
@@ -624,7 +672,7 @@
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
     <h2 id="surfaceTitle">Bind clothing</h2>
-    <span class="surfaceTag">2.0.0 · Alpha 8</span>
+    <span class="surfaceTag">2.0.0 · Beta 1</span>
   </div>
   <div id="guideSteps">
     <button type="button" id="guidedStart" class="secondary">Guided setup</button>
@@ -641,15 +689,18 @@
   </div>
   <div class="row surfaceSummary"><span id="surfaceSelection"></span><label><input type="checkbox" id="surfaceOnly">Assigned only</label></div>
   <div id="surfaceList" role="group" aria-label="Mesh roles"></div>
-  <div class="surfaceDistance"><label for="surfaceGap">Search distance</label>
-    <input type="number" id="surfaceGap" min="1" max="250" step="1" value="20"> mm
-    <label for="surfaceBinding">Fitted fabric &amp; trim</label>
-    <select id="surfaceBinding" aria-label="Garment binding">
-      <option value="prefer">Prefer matching bones</option>
-      <option value="strict">Require shared weights</option>
-      <option value="distance">Distance only</option>
-    </select>
-  </div>
+  <details id="bindOptions" class="panelFold">
+    <summary><span>Binding options</span><span class="foldValue" id="bindingSummary"></span></summary>
+    <div class="surfaceDistance"><label for="surfaceGap">Search distance</label>
+      <input type="number" id="surfaceGap" min="1" max="250" step="1" value="20"> mm
+      <label for="surfaceBinding">Fitted fabric &amp; trim</label>
+      <select id="surfaceBinding" aria-label="Garment binding">
+        <option value="prefer">Prefer matching bones</option>
+        <option value="strict">Require shared weights</option>
+        <option value="distance">Distance only</option>
+      </select>
+    </div>
+  </details>
   <div id="surfaceReport" role="status" aria-live="polite"></div>
   <div class="surfaceActions">
     <button type="button" id="removeSurface" class="plain" hidden>Unbind</button>
@@ -689,17 +740,19 @@
   <h3>Guided clothing setup</h3>
   <p>Try <strong>Mica · Layered cape</strong> from the sample list. Play Twist in Compare and watch the red shell over its lining. Turn on the fabric contact display to see where the layers touch. Change friction or switch the clip override off to compare.</p>
   <p>For a new model, choose <strong>Bind clothing → Guided setup</strong>. Check the skin, choose each fabric role and optional preset, then review the suggested collision detail before binding. Apply only after checking the linked counts. A new binding is shared across clips.</p>
-  <p>After binding, choose a Fabric part to apply a preset to that part. Fitted presets adjust body clearance. Loose presets also set motion and the top pin percentage. Painted pins and layer order stay intact. Turn on a clothing override first to change one clip.</p>
+  <p>After binding, click <strong>Clothing</strong> to fold the entire section. <strong>Mute</strong> switches off clothing physics. Use the arrows to open individual settings, or <strong>Expand all</strong> to see them together. Closing Paint pins finishes the stroke and restores your previous visualization.</p>
+  <p>Choose a Fabric part to apply a preset to that part. Fitted presets adjust body clearance. Loose presets also set motion and the top pin percentage. Painted pins and layer order stay intact. Turn on a clothing override first to change one clip.</p>
   <h3>Bind clothing</h3>
-  <p>Choose <strong>Clothing → Bind clothing</strong>. Mark skin and limbs as Body, fitted fabric as Garment and nearby trim as Detail. For loose pieces choose Skirt, Dress or Cape. Review <strong>Auto bind</strong> and choose <strong>Apply binding</strong>. Search distance limits rest-pose matching for fitted pieces and trim. Loose hems can reach farther.</p>
+  <p>Choose <strong>Clothing → Bind clothing</strong>. Mark skin and limbs as Body, fitted fabric as Garment and nearby trim as Detail. For loose pieces choose Skirt, Dress or Cape. Review <strong>Auto bind</strong> and choose <strong>Apply binding</strong>. Open <strong>Binding options</strong> to change search distance and bone matching for fitted pieces and trim. Loose hems can reach farther.</p>
   <p><strong>Prefer matching bones</strong> compares skin weights inside the search distance. Check the redirected and fallback counts. <strong>Require shared weights</strong> leaves points with less than 25% overlap unbound. Choose <strong>Distance only</strong> for independent rigs or the original nearest-surface behavior.</p>
   <p>Use <strong>Solo</strong> to paint underneath, then turn Solo off. At 100% Follow strength, linked fitted points take only the transferred body motion. Unbinding clears garment pins and clothing overrides. Body paint stays.</p>
   <p>Select a <strong>Fabric part</strong>, open <strong>Paint pins</strong> and choose Pin. Paint on the visible fabric, or on the right in Compare. Full pins follow the original rig even during collision correction. Erase softens painted anchors. Automatic top pins are separate. Use Undo pins or Redo while painting. Choose Done or press Escape to return.</p>
-  <p>Turn on <strong>Override clothing for this clip</strong> before adjusting follow, collisions, fabric motion or mute for one animation. Turn it off to suspend your settings. Reset discards that override. The binding and painted pins stay shared. During a bake, <strong>Check baked clothing</strong> reports sampled gaps in the finished GLB, including between frames.</p>
+  <p>Open <strong>Clothing by clip</strong> and turn on <strong>Override clothing for this clip</strong> before adjusting follow, collisions, fabric motion or mute for one animation. Turn it off to suspend your settings. Reset discards that override. The binding and painted pins stay shared. During a bake, <strong>Check baked clothing</strong> reports sampled gaps in the finished GLB, including between frames.</p>
   <h3>Clearance and collisions</h3>
   <p>Choose <strong>Detect only</strong> to check the gap without pushing fabric. <strong>Auto correct</strong> pushes it outward and brings attached trim along. Set <strong>Surface clearance</strong> in millimetres or choose a <strong>Fabric part</strong> and enable <strong>Custom clearance</strong>. Check scale, normals and fit before raising Max push.</p>
   <p>Turn on <strong>Show visualization</strong>. Compare <strong>Clearance · Before</strong> and <strong>Clearance · After</strong> on the physics side. Red is inside the skin, yellow is below target, green meets it and blue is farther away. Contact points show through the mesh. Violet dots have reached the push limit. Global counts include pre-correction samples inside fitted triangles. The selected part reports the remaining gap.</p>
   <p>For a kick or fast arm swing, include the limb as Body and enable <strong>Swept collisions</strong> on that clip. Play or scrub into the movement. <strong>Min. travel per tick</strong> filters relative motion over 1/120 second. Lower it to catch slower crossings. Testing every tick costs more on dense meshes.</p>
+  <p>With <strong>Auto correct</strong> and <strong>Swept collisions</strong>, SoftLab also checks the interiors of fully linked fitted triangles. It can push a sleeve away from another limb even when its original anchors are clear. Full pins and the push limit can leave a crossing unresolved.</p>
   <p>Choose <strong>Show visualization → Swept contacts</strong> for the last 50 ms. Turquoise marks crossings, orange marks capped pushes and yellow marks full pins. The bake counts individual crossing events. A brief impact can fall between exported samples. Inspect playback and try 60 fps for fast shots.</p>
   <h3>Fabric collisions</h3>
   <p>Start with <strong>Detect only</strong> and turn on <strong>Show visualization → Fabric contacts</strong>. Violet marks a fold within one part. Turquoise marks different parts touching. Yellow means motion was blocked by pins or skin. Orange marks the push limit. Counts refer to vertices contacted during the current solver tick.</p>
@@ -710,7 +763,7 @@
   <h3>Friction and dense clothing</h3>
   <p>With <strong>Auto correct</strong> enabled, try 25% <strong>Skin friction</strong> to reduce sliding against the body or 40% <strong>Fabric friction</strong> for folds and layers. Play the clip to see the effect. Friction needs contact and relative motion. At 0% the surfaces slip freely. Use painted pins for a permanent attachment.</p>
   <p>For dense clothing, set <strong>Collision detail</strong> before enabling fabric checks. <strong>Fast</strong> uses fewer triangles. <strong>Balanced</strong> keeps more detail. Both build a temporary mesh for fabric contacts and transfer corrections to the original vertices. The triangle count shows the actual reduction. Small pieces can stay at full resolution. Use <strong>Full mesh</strong> for fine folds, narrow straps or final checks.</p>
-  <p>Playback and baking use the selected detail. A reduced mesh can miss contacts or bridge gaps. <strong>Check baked clothing</strong> inspects the exported mesh at full resolution and can be slow. Use a clothing override for settings specific to one clip.</p>
+  <p>Playback and baking use the selected detail. A reduced mesh can miss contacts or bridge gaps. <strong>Check baked clothing</strong> reports body intersections separately from clearance. Review the first and worst times. The test covers fully linked fabric triangles at keys and midpoints. It can miss contact between samples, grazing edges and coplanar folds. Use a clothing override for settings specific to one clip.</p>
   <h3>Skirts, dresses and capes</h3>
   <p>Choose <strong>Pins and free fabric</strong> and adjust <strong>Pinned from top</strong> so blue covers the waistband, bodice or collar. Green swings freely. Each piece uses its upright rest height. Increase stiffness to resist stretching, damping to settle faster or inertia to swing farther behind the rig. Adjust gravity, travel and side wind for the shot.</p>
   <p>Loose motion works without paint and with body collisions off. Save your project or setup to keep these settings for all clips. Bakes include the motion and any automatic correction. Visualization stays in the editor.</p>

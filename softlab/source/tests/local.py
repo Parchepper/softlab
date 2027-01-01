@@ -35,6 +35,8 @@ finally:
     s.close()
 assert not s.work.exists()
 assert json.loads(layout.read_text('ascii')) == 'classic'
+panels = json.loads(layout.with_name('sidebar.json').read_text('ascii'))
+assert panels['clothing'] is False and panels['bodyFold'] is True
 presets = json.loads(layout.with_name('presets.json').read_text('ascii'))
 assert presets['presets'][0]['name'] == 'Waist – Walk' and presets['revision'] == 1
 config.cleanup()

@@ -90,7 +90,7 @@ export function clothingTools(editor,refresh) {
     const id=clipId(r),entry=l.garments.get(id);
     active.checked=!!entry?.enabled;
     $('clothingOptions').hidden=!id;
-    const text=active.checked ? label()+' · Clothing override' : 'Character defaults'+(entry?' · Override paused':'');
+    const text=active.checked ? 'Override · '+label() : entry?'Override paused':'Character defaults';
     scope.textContent=scope.title=text;
     scope.classList.toggle('custom',active.checked);
     mute.checked=$('garmentMotion').hidden=!!l.surface.muted;
@@ -110,7 +110,7 @@ export function clothingTools(editor,refresh) {
     $('pinPanel').hidden=!pinField(r);
     let count=0;
     if(l.pins && p) for(let k=p.begin;k<p.begin+p.v;k++) if(l.pins[k]>0) ++count;
-    $('pinCount').textContent=count ? ' · '+count.toLocaleString('en-US')+' painted' : '';
+    $('pinCount').textContent=count.toLocaleString('en-US')+' painted';
     $('undoPins').disabled=!l.pinUndo.some(row=>row.index===i);
     $('redoPins').disabled=!l.pinRedo.some(row=>row.index===i);
     $('clearPins').disabled=!count;

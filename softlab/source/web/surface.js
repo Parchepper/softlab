@@ -119,15 +119,15 @@ export function surfaceRecipe(layers) {
       return Object.keys(style).length?[...p.slice(0,3),style]:p.slice(0,3);
     });
     const base=surfaceRecipe({...layers,surface:{...opts,parts,contact:opts.contact && body}});
-    return fabricCorrecting(layers) ? [fabric.adaptive===false ? 'fabric-1':'fabric-2',fabric,opts.parts,opts.binding,opts.gap,...base] : base;
+    return fabricCorrecting(layers) ? [fabric.adaptive===false ? 'fabric-3':'fabric-4',fabric,opts.parts,opts.binding,opts.gap,...base] : base;
   }
   if(opts?.binding && (clothActive(layers) || correcting(layers) || activeSurface(layers))) {
     const {binding,...surface}=opts;
     return ['binding-1',binding,...surfaceRecipe({...layers,surface})];
   }
-  if (clothActive(layers)) return [correcting(layers)?'cloth-2':'cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
+  if (clothActive(layers)) return [correcting(layers)?'cloth-3':'cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
     correcting(layers) ? opts.contact : null];
-  if (correcting(layers)) return ['contact-2',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
+  if (correcting(layers)) return ['contact-3',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
   if (!activeSurface(layers)) return [];
   const {contact,...legacy}=opts;
   return ['follow-1',legacy];
@@ -315,14 +315,16 @@ export function showSurface(layers,bind=false) {
     r.e.ch_sweep_set(0,0,1);
     r.e.ch_surface(0,0,0,mm);
     r.e.ch_cloth_install(0);
+    r.e.ch_panel_bind();
     r.e.ch_cache_show();
     ++r.shapeVersion;
     return;
   }
-  if((useFabric && restartFabric) || (bind && stats?.loose) || (swept && restart && !stats.loose)) new Float32Array(r.e.memory.buffer,r.e.ch_ptr(11),3*r.n).set(r.restPose);
+  if((useFabric && restartFabric) || (bind && stats?.panels) || (swept && restart && !stats.loose)) new Float32Array(r.e.memory.buffer,r.e.ch_ptr(11),3*r.n).set(r.restPose);
   r.e.ch_surface(stats?.fitted || 0,stats?.total || 0,(activeSurface(layers)?.strength || 0) / 100,mm);
   if(bind) {
     r.e.ch_cloth_install(stats?.loose || 0);
+    r.e.ch_panel_bind();
     // Even an identical rebind initializes a new solver state.
     if(stats?.loose) layers.clothRevision=(layers.clothRevision || 0)+1;
   }

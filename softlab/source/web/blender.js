@@ -70,6 +70,12 @@ export function localClient(key, transport = fetch) {
         method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: layout, keepalive: true,
       });
     },
+    async saveSidebar(preferences) {
+      await request('/sidebar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(preferences), keepalive: true,
+      });
+    },
     async presets() {
       return (await request('/presets')).json();
     },
@@ -136,6 +142,7 @@ export async function openFromBlender(editor, link) {
     const file = await link.info();
     if (!$('importBox').open || editor.busy || editor.rig) return;
     editor.layout.connect(link, file.layout);
+    if (file.sidebar) editor.clothing.connect(link, file.sidebar);
     await editor.projects.recovery.connect(link.recovery);
     await editor.presets.connect(file.presets ? link : null);
     const saved = file.regions

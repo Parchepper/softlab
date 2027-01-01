@@ -77,6 +77,24 @@ for (const cap of [0, .04, .5, 64]) {
   for (const k of [128,156,198,195,196,155,77,1,198,0,157]) check(cache,k,normal);
   if (cap === .04) assert(cache.grid.has(100) && cache.grid.size === 1);
 }
+// The pool holds the visible 30 fps frames, but cannot fit every 120 Hz
+// solver tick. Intermediate states must not push out early display poses.
+cache.setLimit(cache.frameBytes * 125 / 1024 ** 2);
+cache.move(4);
+const firstDisplayed=r.world.slice();
+for(let k=8;k<=196;k+=4) cache.move(k);
+assert(cache.bytes<=cache.limit && cache.through===196);
+assert(cache.nearby.has(4) && !cache.intermediate.has(4));
+assert([...cache.intermediate].every(k=>cache.nearby.has(k)));
+visits=0;
+r.poseAt=(...args)=>{++visits;originalPose(...args);};
+cache.move(4);
+r.poseAt=originalPose;
+assert.equal(visits,1);
+assert.deepEqual(r.world,firstDisplayed);
+cache.setLimit(64);
+assert.equal(cache.intermediate.size,0);
+console.log('PASS  Eviction prioritizes viewed frames within a limited cache');
 cache.clear();
 assert.equal(cache.move(198, 0),1);
 assert.equal(cache.move(198, 0),2);

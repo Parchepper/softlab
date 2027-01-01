@@ -99,6 +99,7 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
           target:stats.styles[i]?.clearance ?? contact.clearance,linked:stats.matched[i],
           keys:null,midpoints:null,worstTime:null,loss:0,inside:0,below:0,pinned:0,exportLoss:null});
       }
+      const crossings=clip.crossings={keys:0,midpoints:0,peak:0,at:null,first:null,part:null,checked:0};
       const n=clip.parts.length,minima=new Float64Array(n);
       const blocked=new Int32Array(n);
       for(let k=0;k<2*times.length-1;++k) {
@@ -117,6 +118,17 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
           }
           if(q.self) ++f.self;
           if(q.between) ++f.between;
+        }
+        const pairs=v.e.ch_panel_crossings();
+        if(pairs>=0) ++crossings.checked;
+        if(pairs>0) {
+          ++crossings[mid?'midpoints':'keys'];
+          crossings.first ??= time;
+          if(pairs>crossings.peak) {
+            crossings.peak=pairs;
+            crossings.at=time;
+            crossings.part=clip.parts[which[v.e.ch_panel_first()]]?.name;
+          }
         }
         const samples=contactReport(v);
         clip.invalid+=samples.invalid;
