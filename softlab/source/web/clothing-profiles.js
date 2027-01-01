@@ -87,6 +87,8 @@ export function rebindClothing(l,next) {
   if(!next) { l.garments.clear(); return; }
   for(const entry of l.garments.values()) {
     const prior=stylesByKey(entry.value);
+    if(next.binding) entry.value.binding=next.binding;
+    else delete entry.value.binding;
     entry.value={...entry.value,gap:next.gap,parts:next.parts.map(p=>
       prior.has(key(p)) ? withStyle(p,prior.get(key(p))) : p.slice())};
   }

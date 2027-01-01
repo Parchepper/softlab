@@ -562,7 +562,7 @@ export class CharacterEditor {
     if (!this.timeline.advance(steps, enabled)) {
       // Live cloth edits and manual tests use the same fixed integration
       // interval as cached scrubbing and export, even on a slow display.
-      if (enabled && !this.regions.surface?.muted && this.regions.surfaceStats?.loose && steps>1) {
+      if (enabled && !this.regions.surface?.muted && (this.regions.surfaceStats?.loose || (this.regions.surface?.contact?.swept && this.regions.surface.contact.mode!=='off')) && steps>1) {
         for (let n=1;n<steps;++n) {
           this.time+=1/120;
           if (this.rig.motion!=='rest') this.rig.poseAt(this.time,true);

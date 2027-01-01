@@ -130,7 +130,7 @@ export async function runBatch(r, selection, {
     progress(0, 'Preparing');
     const { blob, plan, clipName } = await bake(r, { ...job.options, returnTime, signal, onProgress: progress, verifyClothing });
     const result = { job, size: blob.size, name: clipName, shapes: plan.totalShapes ??
-      plan.meshStats.reduce((n,m) => n + m.added, 0), rms: plan.error, blob, fit:plan.fit };
+      plan.meshStats.reduce((n,m) => n + m.added, 0), rms: plan.error, blob, fit:plan.fit, ...(plan.sweep && {sweep:plan.sweep}) };
     let reference = job.filename;
     if (send && !signal?.aborted) {
       progress(1, 'Sending to Blender');

@@ -1,4 +1,4 @@
-# SoftLab 2.0.0 Alpha 4 for Blender
+# SoftLab 2.0.0 Alpha 5 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -8,9 +8,30 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
-## Clothing in 2.0.0 Alpha 4
+## Clothing in 2.0.0 Alpha 5
 
-### New in Alpha 4
+### New in Alpha 5
+
+**Bone-aware binding.** If a sleeve sits against the torso in the rest pose, mark both the arm and the torso as **Body**. Set the sleeve to **Garment**. Under **Fitted fabric & trim**, choose a binding mode, run **Auto bind** and review the counts before applying.
+
+| Binding | When to use it |
+| --- | --- |
+| **Prefer matching bones** | Default for new bindings. Favors nearby surfaces with similar skin weights. If there is no good match, the nearest surface is still available. |
+| **Require shared weights** | Requires at least 25% shared weight at the attachment point. Rejected vertices keep their original animation. Use this to find problem areas or avoid cross-limb links. |
+| **Distance only** | Uses the closest triangle. Older projects retain this behavior when reopened. Useful for separate rigs and unweighted accessories. |
+
+The comparison uses actual shared joints, even when two skins list them in a different order. It compares up to four weights per vertex to the weights interpolated at the closest point on the triangle. **Search distance** remains a hard limit. Redirected points found a better match than their nearest triangle. Check weak matches, missing weights and unmatched counts per part. Changing the binding affects all clips. Skirts, dresses and capes keep their own rig and pinned areas. Their trim can use bone-aware matching.
+
+**Swept collisions.** For a high step, kick or fast hand movement, include that limb as **Body**. Enable **Override clothing for this clip** to isolate your changes. Choose **Detect only** or **Auto correct**, then enable **Swept collisions**. Play the action or scrub into the fast pose. A still frame by itself has no motion history.
+
+- **Min. travel per tick** defaults to 4 mm of relative movement in 1/120 second. Lower the value to include slower crossings. Zero tests all speeds. The extra checks cost time on dense characters, so the switch starts off.
+- Under **Show visualization**, choose **Swept contacts · Last 50 ms**. Turquoise marks crossings, orange marks limited pushes and yellow marks fully painted pins that blocked a push. Use **Detect only** for a map without added motion. The readout counts recent vertices. The bake report totals crossing events over the clip, so a vertex may appear more than once.
+- **Auto correct** pushes along the impacting surface normal. Loose fabric carries that movement into the next step. Fitted fabric shares the push budget with regular contact correction. Attached trim follows the result. Full painted pins remain fixed to the rig. If many points hit **Max push**, check fit and scale before increasing it.
+- The sweep switch and threshold follow the clip’s collision override. Cached playback, projects, Blender region sync and single, batch and combined bakes use the saved choices. For a brief hit, compare the exported animation at 30 and 60 fps. Compression and sampling can soften or miss a short movement.
+
+The sweep tests fabric vertices against outward-facing body triangles moving linearly between solver ticks. It does not test every edge crossing, cloth against cloth or a fast body point passing through the middle of a large fabric triangle. Open surfaces, reversed normals and deep intersections can still clip. **Check baked clothing** samples clearance on the exported geometry. It does not rerun the sweep.
+
+### Clothing workflow from Alpha 4
 
 - Choose an animation and enable **Override clothing for this clip**. Adjust follow strength, collision mode, clearance, push limit, wind or any fabric setting. **Mute clothing** bypasses the binding, loose solver and contact correction. Separately painted body regions remain active. With the override off, changes affect every clip still using the character defaults.
 - Turn the override off to suspend it, turn it back on to restore it, or use **Reset** to remove it. **Copy** takes a snapshot of another clip’s effective clothing settings. Body overrides, painted pins and roles stay independent.

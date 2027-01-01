@@ -975,6 +975,8 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   border:1px solid var(--sline); min-height:30px; appearance:auto; min-width:0;
 }
 #surfaceDialog #surfaceSearch { flex:1 1 125px; }
+#surfaceDialog .surfaceDistance {flex-wrap:wrap;}
+#surfaceDialog #surfaceBinding {flex:1 1 168px;min-width:0;}
 #surfaceDialog #surfaceGap { width:74px; text-align:right; }
 #surfaceDialog button { font-size:13px; min-height:31px; }
 #surfaceDialog .surfaceSummary { color:var(--smuted); gap:6px; flex-wrap:wrap; font-size:12px; }

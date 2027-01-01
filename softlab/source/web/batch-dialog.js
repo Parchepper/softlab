@@ -101,6 +101,7 @@ export function bindBatch(editor, sending) {
     const name = out.receipt ? out.name : job.filename;
     const detail = [name, job.options.fps + ' fps', job.compressed ? 'Compressed' : 'Exact',
       job.closed ? 'Loop' : 'Once', out.shapes + ' shapes', mb(out.size)];
+    if (out.sweep) detail.push(out.sweep.crossings+' swept crossings, '+out.sweep.capped+' limited');
     if (out.rms != null) detail.push((out.rms * 100).toFixed(2) + '% RMS');
     const label = element('span', '', detail.join(' · '));
     row.result.append(label);
@@ -431,7 +432,8 @@ export function bindBatch(editor, sending) {
       ' expanded · ' + result.tracks.toLocaleString() + ' shape tracks · ' +
       (worst.error ? 'Largest RMS error ' + (100 * worst.error).toFixed(2) + '% on ' + worst.name + ' / ' + worst.mesh : 'No compression error');
     $('combinedNames').replaceChildren(...clips.map(c => element('div', '',
-      c.name + ' · ' + c.fps + ' fps · ' + c.samples + ' samples · ' + (c.closed ? 'Loop' : 'Once'))),
+      c.name + ' · ' + c.fps + ' fps · ' + c.samples + ' samples · ' + (c.closed ? 'Loop' : 'Once')+
+      (c.sweep?' · '+c.sweep.crossings+' swept crossings, '+c.sweep.capped+' limited':''))),
       ...meshStats.map(m => element('div', '', m.name + ' · ' + m.old + ' existing + ' + m.added + ' physics')));
   }
   async function runCombined() {

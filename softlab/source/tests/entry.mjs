@@ -25,7 +25,7 @@ for (const id of [
   'stepBack', 'reversePlay', 'rangeIn', 'rangeOut', 'fullRange',
   'frameNumber', 'prevFrame', 'nextFrame', 'previewFps', 'autoFps', 'fpsSource',
   'clipOverride', 'copySource', 'copyOverride', 'resetOverride', 'clipScope', 'clipSettings',
-  'surfaceDialog', 'openSurface', 'surfaceList', 'surfaceEnabled', 'surfaceStrength', 'bindSurface', 'applySurface',
+  'surfaceBinding', 'sweepEnabled', 'sweepThreshold', 'surfaceDialog', 'openSurface', 'surfaceList', 'surfaceEnabled', 'surfaceStrength', 'bindSurface', 'applySurface',
   'contactMode', 'contactPanel', 'contactGap', 'contactLimit', 'contactStatus', 'contactNote', 'contactMap', 'contactLegend',
   'contactDisplay', 'fabricPart', 'fabricOnly', 'partOverride', 'partGap', 'gapReadout', 'loosePanel', 'clothReset', 'clothSliders',
   'clothingOverride', 'copyClothing', 'resetClothing', 'clothingMute', 'pinPanel', 'pinBrush', 'pinErase', 'pinDone', 'undoPins', 'redoPins', 'pinWarning', 'fitResults', 'verifyClothing',

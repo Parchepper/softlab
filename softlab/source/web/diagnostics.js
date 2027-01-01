@@ -31,7 +31,9 @@ export function report(editor) {
     number(rig.n) + ' vertices · ' + number(rig.f) + ' triangles',
     number(editor.regions.items.length) + ' regions · ' + number(editor.regions.simulated) + ' active vertices',
     ...(editor.regions.surfaceStats ? ['Clothing · '+number(editor.regions.surfaceStats.fitted)+' fitted · '+
-      number(editor.regions.surfaceStats.loose)+' loose · '+(editor.regions.surface.contact?.mode || 'off')] : []),
+      number(editor.regions.surfaceStats.loose)+' loose · '+(editor.regions.surface.contact?.mode || 'off')+
+      ' · '+(editor.regions.surface.binding || 'distance')+
+      (editor.regions.surface.contact?.swept ? ' · sweeps ≥ '+editor.regions.surface.contact.threshold+' mm/tick' : '')] : []),
     timing ? number(timing.fps) + ' fps · ' + number(timing.panes) + ' viewport(s) at last measurement' : 'Play for one second to measure timing',
     timing ? 'CPU per frame · ' + number(timing.sim) + ' ms simulation · ' + number(timing.draw) + ' ms drawing and submission' : '',
     timing?.window ? 'Frame intervals · '+number(timing.window.median)+' ms median · '+number(timing.window.p95)+

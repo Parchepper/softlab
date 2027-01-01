@@ -20,7 +20,10 @@ unsigned char *roles;
 Link *links;
 Node *nodes;
 int verts, faces, used, size, panels;
-uintptr_t base, slots[6];
+uintptr_t base, slots[9];
+int mode, *bones;
+float bias, *weights;
+unsigned char *quality;
 template<typename T> T* allocate(int slot, int n) {
     base = (base + 15) & ~uintptr_t(15);
     slots[slot] = base;
@@ -121,6 +124,49 @@ bool prepare(int from,bool withLoose=false) {
     used=1;build(0,0,total);
     return true;
 }
+// Compare normalized distributions in one skeleton identity space. The
+// source distribution belongs to the closest point, not the whole triangle.
+float overlap(int i,const Link &l) {
+    if (bones[4*i]<0) return -1;
+    const int *t=indices+3*l.face;
+    const float area[3]={1-l.b-l.c,l.b,l.c};
+    for(int j=0;j<3;++j) if(area[j]>1.e-5f && bones[4*t[j]]<0) return -1;
+    float sum=0;
+    for(int k=4*i;k<4*i+4;++k) {
+        if(weights[k]<=0) continue;
+        const int id=bones[k];
+        bool duplicate=false;
+        for(int j=4*i;j<k;++j) if(bones[j]==id && weights[j]>0) duplicate=true;
+        if(duplicate) continue;
+        float target=weights[k],src=0;
+        for(int j=k+1;j<4*i+4;++j) if(bones[j]==id) target+=weights[j];
+        for(int j=0;j<3;++j) for(int s=4*t[j];s<4*t[j]+4;++s)
+            if(bones[s]==id) src+=area[j]*weights[s];
+        sum+=std::min(src,target);
+    }
+    return unit(sum);
+}
+void ranked(int node,V p,float radius2,float cost,Link &best,float &score,float &affinity) {
+    const auto &q=nodes[node];
+    if(boxDistance(q,p)>std::min(radius2,score)) return;
+    if(!q.size) {
+        ranked(q.first,p,radius2,cost,best,score,affinity);
+        ranked(q.first+1,p,radius2,cost,best,score,affinity);
+        return;
+    }
+    for(int j=q.first;j<q.first+q.size;++j) {
+        Link l={best.target,-1,0,0};
+        float d=std::min(radius2,score);
+        candidate(order[j],p,l,d);
+        if(l.face<0) continue;
+        const float w=overlap(best.target,l);
+        if(w<.25f) continue;
+        const float value=d+cost*(1-w)*(1-w);
+        if(value<score || (value==score && l.face<best.face)) {
+            best=l;score=value;affinity=w;
+        }
+    }
+}
 void pass(int to,float gap) {
     for (int i=0;i<verts;++i) if (roles[i]==to) {
         const V p=points[i];
@@ -129,6 +175,25 @@ void pass(int to,float gap) {
         Link l={i,-1,0,0};
         nearest(0,p,l,best);
         if (l.face<0) continue;
+        if(mode) {
+            const int nearestFace=l.face;
+            float w=overlap(i,l);
+            const float cost=std::min(bias*bias,gap*gap);
+            // Keep a spatial fallback unless the artist required evidence
+            // of shared motion. Never expand the user's search radius.
+            if (bones[4*i]>=0 && w<.99999f) {
+                const float loss=1-std::max(0.f,w);
+                float score=mode==2 && w<.25f ? gap*gap+2*cost : best+cost*loss*loss;
+                ranked(0,p,gap*gap,cost,l,score,w);
+            }
+            if(nearestFace!=l.face) quality[i]|=1;
+            if(w<.25f) {
+                quality[i]|=w<0 ? 4 : 2;
+                // A reverse probe on an unrelated limb would immediately
+                // undo the binding choice. Sweeps still see all body faces.
+                if(mode==2 || (to==1 && w>=0)) {quality[i]|=8;continue;}
+            }
+        }
         links[size++]=l;
         roles[i]|=128;
     }
@@ -137,12 +202,20 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE int sl_bind_layout(int n,int f) {
     if(n<1 || n>1000000 || f<1 || f>2000000) return 0;
     base=reinterpret_cast<uintptr_t>(&__heap_base);
-    verts=n;faces=f;
+    verts=n;faces=f;mode=0;
     points=allocate<V>(0,n);indices=allocate<int>(1,3*f);roles=allocate<unsigned char>(2,n);
     links=allocate<Link>(3,n);order=allocate<int>(4,f);nodes=allocate<Node>(5,f);
     return int(base);
 }
-EMSCRIPTEN_KEEPALIVE int sl_bind_ptr(int slot) {return slot>=0 && slot<4 ? int(slots[slot]) : 0;}
+EMSCRIPTEN_KEEPALIVE int sl_bind_weights(int strategy,float scale) {
+    if(!points || strategy<1 || strategy>2 || !(scale>0 && std::isfinite(scale))) return 0;
+    mode=strategy;bias=20.f*scale;
+    bones=allocate<int>(6,4*verts);
+    weights=allocate<float>(7,4*verts);
+    quality=allocate<unsigned char>(8,verts);
+    return int(base);
+}
+EMSCRIPTEN_KEEPALIVE int sl_bind_ptr(int slot) {return slot>=0 && slot<9 ? int(slots[slot]) : 0;}
 EMSCRIPTEN_KEEPALIVE int sl_bind_panels() {return panels;}
 EMSCRIPTEN_KEEPALIVE int sl_bind_count() {return size;}
 EMSCRIPTEN_KEEPALIVE int sl_bind(float gap,int details) {
@@ -151,6 +224,7 @@ EMSCRIPTEN_KEEPALIVE int sl_bind(float gap,int details) {
         if (!std::isfinite(dot(points[i],points[i])) || roles[i]>4) return -1;
     for(int i=0;i<faces*3;i++) if (indices[i]<0 || indices[i]>=verts) return -1;
     size=panels=0;
+    if(mode) std::fill_n(quality,verts,0);
     if (!prepare(1)) return -2;
     pass(2,gap);
     panels=size;

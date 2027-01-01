@@ -53,9 +53,7 @@ void tune() {
         else p.d=limit(p.d,p.free*style(k).travel);
     }
 }
-void install(int n) {
-    size=n;
-    if(!size) return;
+void tree() {
     // world contains the rest pose only during binding. Tree connectivity
     // stays fixed while its boxes follow the actual animated skin.
     surface::points=world;
@@ -64,6 +62,11 @@ void install(int n) {
     surface::roles=tags;
     surface::used=0;
     surface::prepare(1);
+}
+void install(int n) {
+    size=n;
+    if(!size) return;
+    tree();
     for (int k=0;k<size;++k) points[k].rest=world[row(k).target];
     reset();
 }
@@ -112,7 +115,7 @@ inline float distance(V pos,V &out) {
     if(dot(out,face)<.08f) { out=face; return length; }
     return sign*length;
 }
-void collide(bool display) {
+void collide(bool display,bool integrate=false) {
     if (!size) return;
     if (contactMode) refit();
     for (int k=0;k<size;++k) {
@@ -142,10 +145,10 @@ void collide(bool display) {
         }
         // Display never mutates the state captured in playback checkpoints.
         if(display) world[i]=pos+lift;
-        else if (root(k)==k) p.lift=lift;
+        if ((!display || integrate) && root(k)==k) p.lift=lift;
     }
 }
-void step(int steps) {
+void step(int steps,bool combine) {
     if(!size) return;
     const float time=steps*dt;
     for(int k=0;k<size;++k) {
@@ -207,6 +210,7 @@ void step(int steps) {
         p.d=d;
         p.last=anchor;
     }
+    if(combine) return;
     if(contactMode==2) {
         for(int i=0;i<nv;++i) if(tags[i]&1) world[i]=pose[i]+weighted[rep[i]];
         collide(false);

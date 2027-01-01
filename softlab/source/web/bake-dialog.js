@@ -47,6 +47,14 @@ function showChecks(plan, size) {
   $('bakeFootnote').textContent = plan.fps + ' fps · ' + plan.samples + ' samples · ' +
     Math.ceil(mb) + ' MB estimated for new shape positions and normals on import. ' +
     (plan.compressed ? 'RMS estimates motion error after compression.' : 'Exact samples use no compression.');
+  if(result) {
+    const reports=plan.sweep ? [plan.sweep] : [];
+    if(reports.length) {
+      const sum=k=>reports.reduce((n,s)=>n+s[k],0);
+      $('bakeFootnote').textContent+=' Swept collisions found '+sum('crossings')+' vertex crossings over '+
+        sum('ticks')+' solver ticks. '+sum('capped')+' at the push limit. Check fast motion at the export frame rate.';
+    }
+  }
   if (result && plan.contact) {
     const c=plan.contact;
     $('bakeFootnote').textContent+=' Clothing moved in '+c.active+' samples. Peak push '+c.peak.toFixed(1)+

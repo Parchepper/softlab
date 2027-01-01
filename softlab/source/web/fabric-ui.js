@@ -2,6 +2,7 @@ import { clothDefaults, clothRanges, looseRole } from './surface.js';
 
 const $=id=>document.getElementById(id);
 const legends={
+  sweeps:[['Crossed','#2aeee0'],['At limit','#ff562e'],['Pinned','#ffc541']],
   points:[['Close','#ffcc54'],['Inside','#ff524e'],['At limit','#cc85ff']],
   clearance:[['Inside','#ff593f'],['Close','#ffcb48'],['Clear','#44e49d'],['Far','#2793cb']],
   pins:[['Pinned','#4784ff'],['Free','#3fefad']]
@@ -50,7 +51,7 @@ export function fabricUI(editor,refresh) {
     const c=editor.regions.surface.contact,checking=!!c && c.mode!=='off';
     for(const option of display.options) {
       option.disabled=option.value==='pins' ? !editor.rig.e.ch_ptr(51) && !stats.loose : !checking ||
-        (option.value!=='points' && !editor.rig.e.ch_ptr(50));
+        (option.value==='sweeps' && !c.swept) || (option.value!=='points' && !editor.rig.e.ch_ptr(50));
     }
     if(display.selectedOptions[0]?.disabled) display.value=checking?'points':'pins';
     $('contactMapRow').hidden=(!stats.loose && !checking && !editor.pinTool && !editor.regions.pins) || !editor.rig.e.ch_ptr(43);

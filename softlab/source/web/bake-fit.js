@@ -75,7 +75,7 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
       const clip={name,keys:times.length,midpoints:times.length-1,parts:[],invalid:0,inside:0};
       report.clips.push(clip);
       if(s.muted) {clip.muted=true;count+=2*times.length-1;continue;}
-      const contact={...(s.contact||defaultContact),mode:'detect'};
+      const contact={...(s.contact||defaultContact),mode:'detect',swept:false};
       const binding=prepareSurface(v,{...s,contact,enabled:false,strength:0});
       const stats=binding.stats;
       installSurface({rig:v},binding);

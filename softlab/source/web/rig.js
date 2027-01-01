@@ -244,6 +244,7 @@ function fill(model, s) {
         }
       }
       if (sum < 1e-7) {
+        if (p.skin) (p.unweighted ??= new Set()).add(k);
         s.joints[4 * k] = slot;
         s.weights[4 * k] = 1;
       } else for (let c = 0; c < 4; c++) s.weights[k * 4 + c] /= sum;

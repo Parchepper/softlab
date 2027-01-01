@@ -1,18 +1,18 @@
-# SoftLab 2.0.0 Alpha 4 for Blender
+# SoftLab 2.0.0 Alpha 5 for Blender
 
-**[Download the Alpha 4 Blender add-on (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.4) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
+**[Download the Alpha 5 Blender add-on (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-alpha.5) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
-Install **SoftLab-2.0.0-Alpha-4.zip**. The ZIP includes the Blender integration, local editor, WebAssembly solver, Mica, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
+Install **SoftLab-2.0.0-Alpha-5.zip**. The ZIP includes the Blender integration, local editor, WebAssembly solver, Mica, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
 
-**ZIP SHA-256** `0285abdaf8cbaf2544e3e2c605f22e49c59568baf979be1d764e0932dcfe9ac8`
+**ZIP SHA-256** `79039c7fb3f23efa62dd236772f2c222976eab0d5604c4acebd11367890a32bd`
 
 ## Install or update
 
-1. Back up your .blend and .softlab projects and end any open SoftLab session. Alpha 4 uses the existing extension ID. Keep the ZIP intact.
+1. Back up your .blend and .softlab projects and end any open SoftLab session. Alpha 5 uses the existing extension ID. Keep the ZIP intact.
 2. In Blender 5.3, open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica** to test animation and baking, or use a character with separate clothing for the exercises below.
 
-Alpha 3 projects keep their fabric settings. Alpha 2 bindings retain their collision settings, and Alpha 1 bindings open with collisions **Off**. Save a fresh copy before editing. Earlier builds cannot preserve painted pins or clothing overrides.
+Existing projects retain their binding and collision choices. To upgrade an older binding, open **Edit binding** and select **Prefer matching bones**. Review the new links before applying. Save a fresh copy to keep the old file compatible with earlier versions.
 
 ## Bind clothing
 
@@ -29,6 +29,18 @@ Use a rigged character with outward-facing skin beneath the garment. Separate th
 | **Skirt**, **Dress**, **Cape** | A loose piece with a skinned waistband, bodice or collar. |
 | **Detail** | Trim or seams that move with nearby fabric. |
 | **Ignore** | Hair, rigid accessories and unrelated parts. |
+
+### Choose a binding mode
+
+If an arm rests against the torso, the closest skin triangle to a sleeve may belong to the chest. SoftLab can compare the sleeve’s skin weights with the weights interpolated at each candidate attachment. It recognizes shared joints even if the two meshes list them in different orders.
+
+| Fitted fabric & trim | How it selects a surface |
+| --- | --- |
+| **Prefer matching bones** | Default for new bindings. Favors compatible nearby joints and can fall back to the closest triangle. |
+| **Require shared weights** | Requires at least 25% shared weight. Points with missing weights or no qualifying match retain their original animation. |
+| **Distance only** | Uses the closest triangle. Useful for rigid accessories and independent skeletons. |
+
+All three choices respect **Search distance**. Check the counts for each part. Redirected points found a better weighted match. A large fallback count can indicate that the two skins use different rigs. Matching joint names alone cannot connect separate skeletons. Loose panels keep their own skinning and pin bands.
 
 ### Bind fitted clothing
 
@@ -50,6 +62,18 @@ Keep **All physics** on. Press **C** to compare the original and simulated poses
 | **Max push** | 25 mm | Maximum outward correction per vertex, from 1 to 60 mm. Check fit, scale, normals and roles before increasing it. |
 
 The global counts describe incoming samples. **Below clearance** includes **Inside**. Several samples can refer to one vertex, including projections inside fitted triangles. Check the selected part’s remaining gap and the warnings for capped or skipped checks.
+
+## Check fast motion
+
+A hand or knee can move through fabric between poses. Swept collisions test the path of each fabric point against the moving triangles of the selected body. The setting starts off.
+
+1. Include the moving limb in **Body**. Enable **Override clothing for this clip** if only one action needs sweeps.
+2. Choose **Body collisions → Detect only**, enable **Swept collisions** and play or scrub through the movement. A single still pose has no previous trajectory.
+3. Start with **Min. travel per tick** at 4 mm. This is relative travel in one 1/120-second step. Lower it for slower crossings or raise it to concentrate on fast movements. Zero checks all speeds. Dense characters can slow down considerably.
+4. Choose **Show visualization → Swept contacts**. Turquoise marks crossings in the last 50 ms. Orange indicates a limited push and yellow indicates a full painted pin. Compare **Clearance · After** with **Clearance · Before** to inspect the final gap.
+5. Switch to **Auto correct** and repeat the motion. A fast hit carries into the next loose-fabric step. Fitted contact and swept correction share the push limit. A full painted pin stays on the rig.
+
+The preview counts recent vertices. A bake counts crossing events across the clip, so one vertex can contribute several times. **Check baked clothing** measures the resulting geometry. It does not rerun the sweep. Inspect tight areas at the final frame rate, especially where a limb can pass through the middle of a large triangle without hitting any cloth vertices.
 
 ## Tune loose clothing
 
@@ -75,7 +99,7 @@ Painted pins are shared across animations. The automatic **Pinned from top** ban
 
 ## Override clothing for one clip
 
-Choose **Motion → Actions** when sending the rig. On a uniquely linked animation, enable **Override clothing for this clip** before editing. Try increasing side wind for a jump, then switch back to a walk. Actions using the character defaults keep their previous motion.
+Choose **Motion → Actions** when sending the rig. On a uniquely linked animation, enable **Override clothing for this clip** before editing. Try increasing side wind or enabling swept collisions for a jump, then switch back to a walk. Actions using the character defaults keep their previous motion.
 
 - Turn the switch off to suspend the override. Turn it back on to restore the values. **Reset** discards the selected override.
 - Choose a source animation and click **Copy** for an independent copy of its effective clothing settings. This preserves the destination’s painted pins, body overrides and blend keys.

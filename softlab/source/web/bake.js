@@ -1,7 +1,7 @@
 import { driveBlend, pairFor } from './preset-pairs.js';
 import { verifyBaked,captureClearance } from './bake-fit.js';
 import { motionSpec, trackFor, valueAt } from './blend-keys.js';
-import { includeFollowers, correcting, clothActive, contactReport } from './surface.js';
+import { includeFollowers, correcting, clothActive, sweepActive, contactReport } from './surface.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MotionBasis, axesPerBlock } from './pca.js';
 import { GLBWriter, shapeWriter } from './glb-writer.js';
@@ -116,7 +116,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   const ticks = Math.round(duration * 120);
   const { affected, active, expanded, previous, nodes, old, coverage } = geometry ||
     bakeGeometry(r, r.regions.profiles.entries.size ? layers : null);
-  const cloth=clothActive(profile);
+  const cloth=clothActive(profile) || (correcting(profile) && sweepActive(profile));
   const fixedIntervals=Math.min(ticks,Math.max(1,Math.ceil(duration*fps-Math.max(.0001,duration*fps*1e-7))));
   const fullIntervals = cloth ? fixedIntervals : Math.min(ticks, Math.max(1, Math.round(duration * fps)));
   const full = fullIntervals + (closed ? 0 : 1);
@@ -455,6 +455,8 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
       await pulse(true);
     }
     r.changeMotion(clipPlan.kick ? 'rest' : motion);
+    const logSweeps=!project && sweepActive(r.regions);
+    if(logSweeps) clipPlan.sweep={ticks:0,crossings:0,capped:0};
     const capture=!project && options.verifyClothing ? captureClearance(r,take) : null;
     if (plan.coverage) local.fill(0);
     r.poseAt(normalized(-warm));
@@ -471,6 +473,12 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
       if (tick > -warm) {
         if (r.motion !== 'rest') r.poseAt(normalized(tick), true);
         r.e.ch_bake_step();
+        if(logSweeps && tick>=0) {
+          const n=r.e.ch_sweep_info(5);
+          if(n) ++clipPlan.sweep.ticks;
+          clipPlan.sweep.crossings+=n;
+          clipPlan.sweep.capped+=r.e.ch_sweep_info(6);
+        }
       }
       if (tick === keyTicks[key]) {
         check(

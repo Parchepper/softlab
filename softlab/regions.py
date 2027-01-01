@@ -84,6 +84,14 @@ def _fabric(role, value):
     return dict(value)
 
 
+def _sweeps(src, dst):
+    _require(type(src.get('swept', False)) is bool, 'Invalid swept collision mode.')
+    threshold = src.get('threshold', 4)
+    _require(type(threshold) is int and 0 <= threshold <= 30, 'Invalid sweep threshold.')
+    if src.get('swept'):
+        dst.update(swept=True, threshold=threshold)
+
+
 def _metadata(data):
     _require(data['format'] == FORMAT and type(data['enabled']) is bool)
     items = data['regions']
@@ -131,6 +139,10 @@ def _metadata(data):
         _require(type(opts.get('muted',False)) is bool)
         if opts.get('muted'):
             out['surface']['muted']=True
+        if 'binding' in opts:
+            _require(opts['binding'] in ('distance', 'prefer', 'strict'), 'Invalid garment binding mode.')
+            if opts['binding'] != 'distance':
+                out['surface']['binding'] = opts['binding']
         if 'contact' in opts:
             contact = opts['contact']
             _require(isinstance(contact, dict) and contact.get('mode') in ('off', 'detect', 'correct')
@@ -139,6 +151,7 @@ def _metadata(data):
                      and type(contact.get('limit')) is int and 1 <= contact['limit'] <= 60,
                      'Invalid clothing collision settings.')
             out['surface']['contact'] = dict(mode=contact['mode'], clearance=contact['clearance'], limit=contact['limit'])
+            _sweeps(contact, out['surface']['contact'])
     if 'clothingOverrides' in data:
         rows = data['clothingOverrides']
         _require('surface' in out and isinstance(rows,list) and len(rows)<=256)
@@ -164,6 +177,7 @@ def _metadata(data):
                          type(c.get('clearance')) in (int,float) and 0<=c['clearance']<=30 and
                          int(c['clearance']*2)==c['clearance']*2 and type(c.get('limit')) is int and 1<=c['limit']<=60)
                 checked['contact']=dict(mode=c['mode'],clearance=c['clearance'],limit=c['limit'])
+                _sweeps(c, checked['contact'])
             accepted.append(checked)
         out['clothingOverrides']=accepted
     if 'frameRate' in data:

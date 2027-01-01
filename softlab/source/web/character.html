@@ -145,6 +145,11 @@
               <span class="row"><span>Max push</span><output id="contactLimitValue" for="contactLimit"></output></span>
               <input id="contactLimit" aria-label="Maximum push in millimetres" type="range" min="1" max="60" step="1" value="25">
             </label>
+            <label class="toggle" title="Check the moving body between poses. This adds work during playback and baking."><input id="sweepEnabled" type="checkbox" role="switch"><span class="track"></span>Swept collisions</label>
+            <label class="slider" id="sweepThresholdRow" hidden title="Minimum relative travel in one 120 Hz tick. Lower values also catch slower motion.">
+              <span class="row"><span>Min. travel per tick</span><output id="sweepThresholdValue" for="sweepThreshold"></output></span>
+              <input id="sweepThreshold" aria-label="Sweep threshold in millimetres per tick" type="range" min="0" max="30" step="1" value="4">
+            </label>
             <div id="contactStatus" title="Local contact samples before correction. Counts include skin points tested against panel interiors."></div>
             <div id="contactNote"></div>
           </div>
@@ -190,6 +195,7 @@
               <option value="points">Contact points</option>
               <option value="before">Clearance · Before</option>
               <option value="after">Clearance · After</option>
+              <option value="sweeps">Swept contacts · Last 50 ms</option>
               <option value="pins">Pins and free fabric</option>
             </select><i data-i="chev"></i></div>
             <div id="contactLegend" hidden></div>
@@ -557,7 +563,7 @@
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
     <h2 id="surfaceTitle">Bind clothing</h2>
-    <span class="surfaceTag">2.0.0 · Alpha 4</span>
+    <span class="surfaceTag">2.0.0 · Alpha 5</span>
   </div>
   <p>Assign <strong>Body</strong> to skin and <strong>Garment</strong> to fitted clothing. Choose <strong>Skirt</strong>, <strong>Dress</strong> or <strong>Cape</strong> for loose fabric. The top stays attached to the rig. Use <strong>Detail</strong> for trim.</p>
   <div class="surfaceTools">
@@ -569,7 +575,12 @@
   <div id="surfaceList" role="group" aria-label="Mesh roles"></div>
   <div class="surfaceDistance"><label for="surfaceGap">Search distance</label>
     <input type="number" id="surfaceGap" min="1" max="250" step="1" value="20"> mm
-    <span>Fitted fabric and trim only</span>
+    <label for="surfaceBinding">Fitted fabric &amp; trim</label>
+    <select id="surfaceBinding" aria-label="Garment binding">
+      <option value="prefer">Prefer matching bones</option>
+      <option value="strict">Require shared weights</option>
+      <option value="distance">Distance only</option>
+    </select>
   </div>
   <div id="surfaceReport" role="status" aria-live="polite"></div>
   <div class="surfaceActions">
@@ -593,12 +604,15 @@
   <p>Drag the divider to resize or double-click to center it. Hold <strong>O</strong> for a full-width look at the original. Release to return. Use <strong>C</strong> again to close Compare. Comparison changes only the viewport. To try a bake, start Mica from the SoftLab sidebar, choose <strong>Bake for Blender</strong> and use <strong>Import as New Copy</strong> in Blender.</p>
   <h3>Bind clothing</h3>
   <p>Choose <strong>Clothing → Bind clothing</strong>. Mark skin and limbs as Body, fitted fabric as Garment and nearby trim as Detail. For loose pieces choose Skirt, Dress or Cape. Review <strong>Auto bind</strong> and choose <strong>Apply binding</strong>. Search distance limits rest-pose matching for fitted pieces and trim. Loose hems can reach farther.</p>
+  <p><strong>Prefer matching bones</strong> compares skin weights inside the search distance. Check the redirected and fallback counts. <strong>Require shared weights</strong> leaves points with less than 25% overlap unbound. Choose <strong>Distance only</strong> for independent rigs or the original nearest-surface behavior.</p>
   <p>Use <strong>Solo</strong> to paint underneath, then turn Solo off. At 100% Follow strength, linked fitted points take only the transferred body motion. Unbinding clears garment pins and clothing overrides. Body paint stays.</p>
   <p>Select a <strong>Fabric part</strong>, open <strong>Paint pins</strong> and choose Pin. Paint on the visible fabric, or on the right in Compare. Full pins follow the original rig even during collision correction. Erase softens painted anchors. Automatic top pins are separate. Use Undo pins or Redo while painting. Choose Done or press Escape to return.</p>
   <p>Turn on <strong>Override clothing for this clip</strong> before adjusting follow, collisions, fabric motion or mute for one animation. Turn it off to suspend your settings. Reset discards that override. The binding and painted pins stay shared. During a bake, <strong>Check baked clothing</strong> reports sampled gaps in the finished GLB, including between frames.</p>
   <h3>Clearance and collisions</h3>
   <p>Choose <strong>Detect only</strong> to check the gap without pushing fabric. <strong>Auto correct</strong> pushes it outward and brings attached trim along. Set <strong>Surface clearance</strong> in millimetres or choose a <strong>Fabric part</strong> and enable <strong>Custom clearance</strong>. Check scale, normals and fit before raising Max push.</p>
   <p>Turn on <strong>Show visualization</strong>. Compare <strong>Clearance · Before</strong> and <strong>Clearance · After</strong> on the physics side. Red is inside the skin, yellow is below target, green meets it and blue is farther away. Contact points show through the mesh. Violet dots have reached the push limit. Global counts include pre-correction samples inside fitted triangles. The selected part reports the remaining gap.</p>
+  <p>For a kick or fast arm swing, include the limb as Body and enable <strong>Swept collisions</strong> on that clip. Play or scrub into the movement. <strong>Min. travel per tick</strong> filters relative motion over 1/120 second. Lower it to catch slower crossings. Testing every tick costs more on dense meshes.</p>
+  <p>Choose <strong>Show visualization → Swept contacts</strong> for the last 50 ms. Turquoise marks crossings, orange marks capped pushes and yellow marks full pins. The bake counts individual crossing events. A brief impact can fall between exported samples. Inspect playback and try 60 fps for fast shots.</p>
   <h3>Skirts, dresses and capes</h3>
   <p>Choose <strong>Pins and free fabric</strong> and adjust <strong>Pinned from top</strong> so blue covers the waistband, bodice or collar. Green swings freely. Each piece uses its upright rest height. Increase stiffness to resist stretching, damping to settle faster or inertia to swing farther behind the rig. Adjust gravity, travel and side wind for the shot.</p>
   <p>Loose motion works without paint and with body collisions off. Save your project or setup to keep these settings for all clips. Bakes include the motion and any automatic correction. Visualization stays in the editor.</p>

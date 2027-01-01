@@ -1,4 +1,4 @@
-import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport } from './surface.js';
+import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport, sweepReport } from './surface.js';
 import { fabricUI } from './fabric-ui.js';
 import { clothingTools } from './clothing-tools.js';
 
@@ -12,6 +12,7 @@ export function bindClothing(editor) {
   const button = $('bindSurface'), apply = $('applySurface'), remove = $('removeSurface');
   const slider = $('surfaceStrength'), toggle = $('surfaceEnabled');
   const mode=$('contactMode'), margin=$('contactGap'), cap=$('contactLimit');
+  const binding=$('surfaceBinding'),sweep=$('sweepEnabled'),threshold=$('sweepThreshold');
   const status=$('contactStatus'), note=$('contactNote');
   const fabric=fabricUI(editor,refresh);
   const tools=clothingTools(editor,refresh);
@@ -34,8 +35,15 @@ export function bindClothing(editor) {
     else notes.push(q.inside ? 'Deepest contact '+q.depth.toFixed(1)+' mm' : 'Checking only · Fabric unchanged');
     if (q.capped) notes.push(count(q.capped)+' at limit');
     if (q.invalid) notes.push(count(q.invalid)+' checks skipped');
+    const fast=c.swept && sweepReport(editor.rig);
+    if(fast) {
+      notes.push(count(fast.crossings)+' swept in 50 ms');
+      if(fast.capped) notes.push(count(fast.capped)+' sweep limited');
+      if(fast.pinned) notes.push(count(fast.pinned)+' sweep pinned');
+      if(fast.push) notes.push(fast.push.toFixed(1)+' mm sweep push');
+    }
     note.textContent=notes.join(' · ');
-    note.classList.toggle('warning',!!(q.capped || q.invalid || (!auto && q.inside)));
+    note.classList.toggle('warning',!!(fast?.capped || fast?.pinned || q.capped || q.invalid || (!auto && q.inside)));
   }
   let rig, roles, rows = [], proposal = null, running = false;
   function render() {
@@ -50,14 +58,19 @@ export function bindClothing(editor) {
     slider.style.setProperty('--fill', opts.strength + '%');
     const skipped = stats.requested-stats.total;
     $('surfaceCount').textContent = count(stats.total) + ' linked' +
-      (skipped ? ' · ' + count(skipped) + ' unmatched' : '') + ' · Shared binding';
+      (skipped ? ' · ' + count(skipped) + ' unmatched' : '') + ' · Shared binding' +
+      (opts.binding ? ' · '+count(stats.audit.changed)+' redirected by weights' : '');
     const c=opts.contact || {...defaultContact,mode:'off'};
     mode.value=c.mode;
+    sweep.checked=!!c.swept;
+    sweep.disabled=!editor.rig.e.ch_sweep_available();
+    sweep.parentElement.title=sweep.disabled?'Reduce mesh resolution to use sweeps.':'Check fast motion between poses at 120 Hz. Adds playback and bake cost.';
+    $('sweepThresholdRow').hidden=!c.swept;
     fabric.render(stats,c);
     tools.render(editor.regions);
     $('contactPanel').hidden=c.mode==='off';
     $('contactLimitRow').hidden=c.mode!=='correct';
-    for (const [field,value] of [[margin,c.clearance],[cap,c.limit]]) {
+    for (const [field,value] of [[margin,c.clearance],[cap,c.limit],[threshold,c.threshold ?? 4]]) {
       field.value=value;
       field.style.setProperty('--fill',((value-Number(field.min))/(Number(field.max)-Number(field.min))*100)+'%');
       $(field.id+'Value').value=value+' mm';
@@ -74,9 +87,10 @@ export function bindClothing(editor) {
     editor.regions.tuneSurface(toggle.checked, Number(slider.value));
     refresh();
   };
-  mode.onchange=margin.oninput=cap.oninput=()=>{
+  sweep.onchange=threshold.oninput=mode.onchange=margin.oninput=cap.oninput=()=>{
     if (!editor.regions?.surface || editor.busy || editor.baking) return;
-    editor.regions.tuneContact({mode:mode.value,clearance:margin.valueAsNumber,limit:cap.valueAsNumber});
+    editor.regions.tuneContact({mode:mode.value,clearance:margin.valueAsNumber,limit:cap.valueAsNumber,
+      swept:sweep.checked,threshold:threshold.valueAsNumber});
     refresh();
   };
   function filter() {
@@ -93,7 +107,11 @@ export function bindClothing(editor) {
       const i=row.index, role=roles[i], v=rig.parts[i].v;
       const assigned=stats && role!=='ignore' && role!=='body';
       row.stats.textContent = assigned ? count(stats.matched[i])+' / '+count(v)+' linked' : count(v)+' vertices';
-      row.classList.toggle('missed', assigned && stats.matched[i]<v);
+      const a=assigned && stats.audit?.parts[i];
+      if(a?.changed) row.stats.textContent+=' · '+count(a.changed)+' redirected';
+      if(a?.weak || a?.missing) row.stats.textContent+=' · '+count(a.weak+a.missing)+' fallback';
+      if(a?.rejected) row.stats.textContent+=' · '+count(a.rejected)+' rejected';
+      row.classList.toggle('missed', assigned && (stats.matched[i]<v || a?.weak || a?.missing));
     }
   }
   function edit() {
@@ -108,7 +126,9 @@ export function bindClothing(editor) {
     report.textContent=!valid ? 'Choose a whole number from 1 to 250 mm.' :
       rig.parts.length<2 ? 'This model has one mesh part. Export the body and fabric as separate meshes or material primitives.' :
       button.disabled ? 'Assign Body and a separate fitted or loose fabric part.' :
-      'Auto bind checks the rest pose across the whole character. Your current setup stays unchanged until you apply.';
+      binding.value==='strict' ? 'Require at least 25% shared weight. Points without a match stay on their original rig.' :
+      binding.value==='prefer' ? 'Compare skin weights within the search distance. If no good match exists, use the nearest surface. Loose fabric keeps its own rig.' :
+      'Use the nearest surface in the rest pose. The current binding stays unchanged until you apply.';
     reportCounts(null);
   }
   function fill(next) {
@@ -147,12 +167,17 @@ export function bindClothing(editor) {
   }
   function summary(stats,current) {
     const missing=stats.requested-stats.total;
-    report.className=missing ? 'warn' : 'success';
+    const a=stats.audit;
+    report.className=missing || a.weak || a.missing ? 'warn' : 'success';
     report.textContent=(current ? 'Current binding · ' : '') + count(stats.panels)+' fabric + '+
       count(stats.total-stats.panels)+' detail vertices linked. '+
       (stats.loose ? count(stats.loose)+' loose. Adjust the top pins after binding. ' : '')+
       (missing ? count(missing)+' unmatched. These keep their own motion. ' : '')+
-      (current ? 'Change roles or distance to rebind.' : 'Applies to all clips. Only pins on linked fabric stay.');
+      (a.changed ? count(a.changed)+' redirected by bone weights. ' : '')+
+      (a.weak ? count(a.weak)+' weak matches. ' : '')+
+      (a.missing ? count(a.missing)+' without weights used distance. ' : '')+
+      (a.rejected ? count(a.rejected)+' rejected by weight check. ' : '')+
+      (current ? 'Change roles, distance or binding to rebind.' : 'Applies to all clips. Only pins on linked fabric stay.');
     reportCounts(stats);
   }
   $('openSurface').onclick=()=>{
@@ -164,13 +189,14 @@ export function bindClothing(editor) {
     rig=editor.rig;
     const l=editor.regions;
     gap.value=l.surface?.gap ?? 20;
+    binding.value=l.surface ? l.surface.binding || 'distance' : 'prefer';
     remove.hidden=!l.surface;
     fill(l.surfaceStats?.roles || suggestRoles(rig));
     if (l.surface) summary(l.surfaceStats,true);
     dialog.showModal();
   };
   search.oninput=only.onchange=filter;
-  gap.oninput=edit;
+  gap.oninput=binding.onchange=edit;
   $('surfaceSuggest').onclick=()=>fill(suggestRoles(rig));
   $('surfaceClear').onclick=()=>fill(rig.parts.map(()=>'ignore'));
   $('closeSurface').onclick=()=>dialog.close();
@@ -186,7 +212,7 @@ export function bindClothing(editor) {
       prior ? prior.contact : defaultContact,roles.map((role,i)=>{
         const p=rig.parts[i];
         return prior?.parts.find(a=>a[0]===p.nodeIndex && a[1]===p.primitiveIndex && a[2]===role)?.[3];
-      }));
+      }),binding.value);
     if(prior?.muted) opts.muted=true;
     running=true;
     dialog.setAttribute('aria-busy','true');

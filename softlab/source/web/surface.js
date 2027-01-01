@@ -11,6 +11,7 @@ export const clothRanges = {
   gravity:['Gravity',0,200], inertia:['Inertia',0,100], travel:['Travel',5,600], wind:['Side wind',-100,100]
 };
 export const looseRole=role=>Object.hasOwn(clothDefaults,role);
+export const sweepActive=layers=>!!layers?.surface?.contact?.swept && layers.surface.contact.mode!=='off' && !layers.surface.muted;
 export const clothActive=layers=>!!layers?.surfaceStats?.loose && !layers.surface?.muted;
 const validGap=x=>typeof x==='number' && Number.isInteger(x*2) && x>=0 && x<=30;
 export function fabricSettings(role,raw) {
@@ -40,7 +41,15 @@ export function contactSettings(options) {
   check(options && ['off','detect','correct'].includes(options.mode) &&
     validGap(options.clearance) && Number.isInteger(options.limit) &&
     options.limit>=1 && options.limit<=60, 'Invalid clothing collision settings.');
-  return {mode:options.mode,clearance:options.clearance,limit:options.limit};
+  check(options.swept===undefined || typeof options.swept==='boolean','Invalid swept collision mode.');
+  check(options.threshold===undefined || (Number.isInteger(options.threshold) && options.threshold>=0 && options.threshold<=30),
+    'Choose a sweep threshold from 0 to 30 mm per solver tick.');
+  return {mode:options.mode,clearance:options.clearance,limit:options.limit,
+    ...(options.swept && {swept:true,threshold:options.threshold ?? 4})};
+}
+export function sweepReport(r) {
+  const read=r.e.ch_sweep_info;
+  return {crossings:read(0),moved:read(1),capped:read(2),pinned:read(3),push:read(4)};
 }
 export function contactReport(r) {
   const read=r.e.ch_contact_info;
@@ -53,6 +62,10 @@ export function surfaceRecipe(layers) {
   const opts=layers.surface;
   if(opts?.muted) return ['clothing-muted',opts.parts.map(p=>p.slice(0,3))];
   if(layers.pinKey) return ['pins-1',layers.pinKey,...surfaceRecipe({...layers,pinKey:''})];
+  if(opts?.binding && (clothActive(layers) || correcting(layers) || activeSurface(layers))) {
+    const {binding,...surface}=opts;
+    return ['binding-1',binding,...surfaceRecipe({...layers,surface})];
+  }
   if (clothActive(layers)) return ['cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
     correcting(layers) ? opts.contact : null];
   if (correcting(layers)) return ['contact-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
@@ -88,13 +101,14 @@ export function suggestRoles(r) {
   return ranked.map(x => x.role);
 }
 
-export function settingsFor(r, roles, gap = 20, strength = 100, enabled = true, contact, styles=[]) {
+export function settingsFor(r, roles, gap = 20, strength = 100, enabled = true, contact, styles=[], binding='distance') {
+  check(['distance','prefer','strict'].includes(binding),'Invalid garment binding mode.');
   const parts = [];
   for (const [j,p] of r.parts.entries()) if (roles[j] && roles[j] !== 'ignore') {
     const s=fabricSettings(roles[j],styles[j]);
     parts.push([p.nodeIndex,p.primitiveIndex,roles[j],...(s ? [s] : [])]);
   }
-  return { version: 1, enabled, gap, strength, parts,
+  return { version: 1, enabled, gap, strength, parts, ...(binding!=='distance' && {binding}),
     ...(contact!==undefined && {contact:contactSettings(contact)}) };
 }
 
@@ -117,7 +131,7 @@ export function prepareSurface(r, source) {
     styles[i]=fabricSettings(role,row[3]);
   }
   check(roles.includes('body') && roles.some(x=>x==='garment'||looseRole(x)), 'Choose a Body and at least one fabric part.');
-  const settings=settingsFor(r,roles,source.gap,source.strength,source.enabled,source.contact,styles);
+  const settings=settingsFor(r,roles,source.gap,source.strength,source.enabled,source.contact,styles,source.binding);
   check(source.muted===undefined || typeof source.muted==='boolean');
   if(source.muted) settings.muted=true;
   const loose=r.parts.reduce((n,p,i)=>n+(looseRole(roles[i]) ? p.v : 0),0);
@@ -128,7 +142,9 @@ export function prepareSurface(r, source) {
   check(dst, 'No space for clothing on this character. Reduce geometry or embedded textures.');
   const tmp = new WebAssembly.Instance(r.solverModule, {}).exports;
   tmp._initialize?.();
-  const end = tmp.sl_bind_layout(r.n,r.f);
+  let end = tmp.sl_bind_layout(r.n,r.f);
+  if(end && settings.binding) end=tmp.sl_bind_weights(settings.binding==='strict' ? 2 : 1,r.fit.elements[0]*.001);
+  check(!settings.contact?.swept || r.e.ch_sweep_available(),'Reduce mesh size to enable swept collisions.');
   check(end > 0);
   const pages = Math.ceil((end - tmp.memory.buffer.byteLength) / 65536);
   if (pages > 0) tmp.memory.grow(pages);
@@ -136,10 +152,18 @@ export function prepareSurface(r, source) {
   new Float32Array(mem,tmp.sl_bind_ptr(0),r.n*3).set(r.restPose);
   new Int32Array(mem,tmp.sl_bind_ptr(1),r.f*3).set(r.indices);
   const flags = new Uint8Array(mem,tmp.sl_bind_ptr(2),r.n);
+  // A palette slot is private to a mesh. Compare actual shared bone IDs,
+  // even across differently ordered skins. Keep rigid fallbacks unweighted.
+  const ids=settings.binding && new Int32Array(mem,tmp.sl_bind_ptr(6),4*r.n).fill(-1);
+  if(ids) new Float32Array(mem,tmp.sl_bind_ptr(7),4*r.n).set(r.weights);
   let requested = 0;
   for (const [i,p] of r.parts.entries()) {
     const code = Math.min(4,roleNames.indexOf(roles[i]));
     flags.fill(code,p.begin,p.begin+p.v);
+    if(ids && p.skin && code) for(let j=p.begin;j<p.begin+p.v;j++) {
+      if(p.unweighted?.has(j)) continue;
+      for(let k=4*j;k<4*j+4;k++) ids[k]=p.localBones[r.joints[k]-p.slot];
+    }
     if (code >= 2) requested += p.v;
   }
   // The solver normalizes the character. Convert glTF metres before querying.
@@ -147,6 +171,18 @@ export function prepareSurface(r, source) {
   check(total !== -2,'No usable triangles on the selected body. Choose another mesh.');
   check(total >= 0,'Unable to read the rest pose. Check the source mesh.');
   const fitted=tmp.sl_bind_panels(),panels = fitted+loose;
+  const audit={changed:0,weak:0,missing:0,rejected:0,parts:[]};
+  if(ids) {
+    const q=new Uint8Array(mem,tmp.sl_bind_ptr(8),r.n);
+    for(const [j,p] of r.parts.entries()) if(['garment','detail'].includes(roles[j])) {
+      const row=audit.parts[j]={changed:0,weak:0,missing:0,rejected:0};
+      for(let i=p.begin;i<p.begin+p.v;++i) if(q[i]) {
+        const field=q[i]&8?'rejected':q[i]&4?'missing':q[i]&2?'weak':'changed';
+        row[field]++;audit[field]++;
+      }
+    }
+  }
+  check(panels || !audit.rejected,'No fitted points share enough bone weight. Try Prefer matching bones or check the rig.');
   check(panels > 0, 'No garment points within ' + source.gap + ' mm. Check the body selection, fit or search distance.');
   const matched = r.parts.map((p,i) => {
     if (roles[i] === 'ignore' || roles[i] === 'body') return 0;
@@ -164,12 +200,13 @@ export function prepareSurface(r, source) {
     for (let j=1;j<rows.length;j+=4) if (reversed[rows[j]]) rows[j]=~rows[j];
   }
   let tags;
-  if (loose) {
+  if (loose || r.e.ch_sweep_available()) {
     tags=new Uint8Array(r.n);
     const rows=new Float32Array(mem,start,count*4);
     let k=fitted;
     for (const [j,p] of r.parts.entries()) {
       if (roles[j]==='body') tags.fill(p.reflected ? 65 : 1,p.begin,p.begin+p.v);
+      if (roles[j]==='garment') tags.fill(2,p.begin,p.begin+p.v);
       if (!looseRole(roles[j])) continue;
       tags.fill(4,p.begin,p.begin+p.v);
       let top=-Infinity,bottom=Infinity;
@@ -184,7 +221,7 @@ export function prepareSurface(r, source) {
       }
     }
   }
-  return { settings, stats: { panels, fitted, loose, total, requested, matched, roles, styles, probes:count-total },
+  return { settings, stats: { panels, fitted, loose, total, audit, requested, matched, roles, styles, probes:count-total },
     data: new Uint8Array(mem,start,count*16).slice(),tags };
 }
 
@@ -204,14 +241,19 @@ export function showSurface(layers,bind=false) {
   const r=layers.rig, stats=layers.surfaceStats;
   const mm=r.fit.elements[0]*.001;
   r.e.ch_pins(+(!!layers.pins && !layers.surface?.muted));
+  const swept=sweepActive(layers), action=layers.surface?.contact;
+  const sweepKey=swept ? JSON.stringify([layers.surface,layers.pinKey]) : '';
+  const restart=bind || sweepKey!==layers.sweepKey;
+  layers.sweepKey=sweepKey;
   if(layers.surface?.muted) {
+    r.e.ch_sweep_set(0,0,1);
     r.e.ch_surface(0,0,0,mm);
     r.e.ch_cloth_install(0);
     r.e.ch_cache_show();
     ++r.shapeVersion;
     return;
   }
-  if(bind && stats?.loose) new Float32Array(r.e.memory.buffer,r.e.ch_ptr(11),3*r.n).set(r.restPose);
+  if((bind && stats?.loose) || (swept && restart && !stats.loose)) new Float32Array(r.e.memory.buffer,r.e.ch_ptr(11),3*r.n).set(r.restPose);
   r.e.ch_surface(stats?.fitted || 0,stats?.total || 0,(activeSurface(layers)?.strength || 0) / 100,mm);
   if(bind) {
     r.e.ch_cloth_install(stats?.loose || 0);
@@ -229,6 +271,8 @@ export function showSurface(layers,bind=false) {
   const c=layers.surface?.contact;
   if (c && c.mode!=='off')
     r.e.ch_contacts(c.mode==='detect' ? 1 : 2, stats.probes, r.fit.elements[0]*.001, c.clearance, c.limit);
+  r.e.ch_sweep_set(+swept,action?.threshold ?? 4,+restart);
+  if(swept && restart) layers.clothRevision=(layers.clothRevision || 0)+1;
   r.e.ch_cache_show();
   ++r.shapeVersion;
 }
