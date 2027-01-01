@@ -766,3 +766,94 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   #batchPanel .batchActions { flex-wrap: wrap; }
   #batchPanel #batchStart { padding-inline: 10px; }
 }
+
+/* The same transport is visible with or without a preset curve. */
+#motionTimeline {
+  --cache-color: #57d3a6; --cursor-color: var(--accent); --well: #121922;
+  pointer-events: auto; position: relative; display: flex; align-items: center; gap: 4px;
+  width: min(740px, calc(100% - 24px)); padding: 5px 9px; font: 500 12px/1.4 Inter,sans-serif;
+  font-variant-numeric: tabular-nums; color: #dbe4ec; background: #1b232ef5;
+  border: 1px solid #47515d; border-radius: 9px;
+}
+#motionTimeline > button, #cacheMenu summary {
+  color: inherit; height: 24px; width: 26px; min-height: 0; padding: 0;
+  flex: none; border: 0; border-radius: 4px; display: flex; align-items: center; justify-content: center;
+}
+#motionTimeline > button svg { transform: scaleX(-1); width: 16px; height: 16px; }
+#motionTimeline > button:hover, #cacheMenu summary:hover, #cacheMenu[open] summary { background: #ffffff20; }
+#motionTimeline #reversePlay[aria-pressed="true"] { background: var(--cursor-color); color: #112233; }
+#scrubRail { min-width: 24px; flex: 1; margin: 0 7px; position: relative; }
+#motionScrub {
+  --in: 0%; --out: 100%; --cached: 0%;
+  --bar: linear-gradient(90deg, var(--cache-color) var(--cached), transparent var(--cached)) bottom / 100% 2px no-repeat,
+    linear-gradient(90deg, #1a1d22 0 var(--in), var(--range,#4a5563) var(--in) var(--out), #1a1d22 var(--out));
+  width: 100%; height: 24px; padding: 0; margin: 0; border: 0; cursor: ew-resize; touch-action: none;
+}
+#motionTimeline.subrange #motionScrub { --range: #547baa; }
+#motionScrub::-webkit-slider-runnable-track { height: 9px; border-radius: 2px; }
+#motionScrub::-moz-range-track { height: 9px; border-radius: 2px; }
+#motionScrub::-webkit-slider-thumb {
+  height: 19px; width: 7px; margin-top: -5px; border-radius: 2px; box-shadow: 0 0 0 1px #171a20;
+  background: var(--cursor-color);
+}
+#motionScrub::-moz-range-thumb {
+  height: 19px; width: 7px; border-radius: 2px; box-shadow: 0 0 0 1px #171a20; background: var(--cursor-color);
+}
+#previewClock { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; margin-right: 5px; }
+#previewTime {
+  color: #fff; font: inherit; background: var(--well); border: 1px solid #ffffff18; border-radius: 4px;
+  width: 67px; padding: 2px 5px; text-align: right; appearance: textfield; cursor: text;
+}
+#previewTime::-webkit-inner-spin-button, #previewTime::-webkit-outer-spin-button { appearance: none; margin: 0; }
+#previewEnd { color: #bec5cd; }
+#cacheMenu { position: relative; flex: none; }
+#cacheMenu summary { width: 123px; gap: 5px; cursor: pointer; list-style: none; }
+#cacheMenu summary::-webkit-details-marker { display: none; }
+#cacheMenu summary i { display: inline-flex; }
+#cacheMenu svg { width: 14px; height: 14px; }
+#cacheMenu summary i:last-child { transform: rotate(180deg); }
+#cacheMenu[open] summary i:last-child { transform: none; }
+#motionTimeline[data-mode="ready"] summary { color: var(--cache-color); }
+#motionTimeline[data-mode="seeking"] summary { color: #f4c585; }
+.cacheSheet {
+  position: absolute; right: -4px; bottom: 33px; z-index: 10; width: min(302px, 100cqw - 34px);
+  max-height: min(54vh, 290px); overflow: auto; border-radius: 7px;
+  padding: 14px; background: #202a36; box-shadow: 0 6px 22px #0007; border: 1px solid #000a;
+}
+.cacheSheet > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.cacheSheet strong { color: #fff; font-size: 13px; }
+.cacheSheet p { font: inherit; line-height: 1.4; margin: 6px 0 10px; color: #c5cbd1; }
+.cacheSheet .loopTitle { margin-top: 13px; border-top: 1px solid #ffffff21; padding-top: 13px; }
+#cacheMenu .cacheSheet button, #cacheLimit {
+  height: 25px; min-height: 0; padding: 0 8px; color: #eee; line-height: normal;
+  background: #ffffff1a; border: 1px solid #ffffff18; border-radius: 4px; font: inherit;
+}
+#cacheLimit { appearance: auto; background: var(--well); margin-left: auto; }
+#cacheMenu .cacheSheet button:enabled:hover { background: #ffffff30; }
+.loopActions button { flex: 1; white-space: nowrap; }
+[data-layout="blender"] #motionTimeline {
+  --well: #202020; --cursor-color: #8ab9ff; --range: #525252;
+  width: 100%; background: #303030; border-radius: 0; padding: 3px 9px;
+  border: none; border-top: 1px solid #181818; color: #e6e6e6;
+}
+[data-layout="blender"] .cacheSheet { background: #353535; }
+#rigStage.hasTimeline #motionClock { display: none; }
+#rigStage.hasTimeline #splitHandle { bottom: 150px; }
+#rigStage.hasTimeline:is(.comparing,.peeking) #weightKey { bottom: 159px; }
+[data-layout="blender"] #rigStage.hasTimeline #splitHandle { bottom: 96px; }
+[data-layout="blender"] #rigStage.hasTimeline:is(.comparing,.peeking) #weightKey { bottom: 110px; }
+@container (max-width: 582px) {
+  #motionTimeline { padding-inline: 6px; gap: 2px; font-size: 11px; }
+  #previewEnd, #cacheMenu summary i:first-child { display: none; }
+  #cacheMenu summary { width: 93px; }
+  #cacheMenu .cacheSheet button { padding-inline: 4px; }
+  #previewClock { margin: 0; }
+}
+@container (max-width: 385px) {
+  #motionTimeline > button { width: 21px; }
+  #motionTimeline #cacheMenu summary { width: 75px; }
+  #cacheMenu summary i { display: none; }
+  #previewTime { width: 56px; }
+  #scrubRail { margin-inline: 4px; }
+}
+

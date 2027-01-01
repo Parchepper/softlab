@@ -65,9 +65,38 @@
     <div class="rigBottom">
       <div id="rigNotice" role="status" hidden></div>
       <div id="rigHint">Paint on the model · Drag background to orbit · Shift + drag to pan</div>
+      <div id="motionTimeline" role="group" aria-label="Physics playback" hidden>
+        <button type="button" id="stepBack" title="Back one physics step (,)" aria-label="Back one physics step"><i data-i="step"></i></button>
+        <button type="button" id="reversePlay" title="Play in reverse" aria-pressed="false" aria-label="Reverse playback"><i data-i="play"></i></button>
+        <label id="scrubRail">
+          <input id="motionScrub" type="range" min="0" max="1" value="0" step="1" aria-label="Scrub animation with physics" title="Drag to scrub. Arrow keys move by one physics step.">
+        </label>
+        <label id="previewClock"><input id="previewTime" type="number" min="0" step="0.001" value="0" aria-label="Animation time in seconds" title="Enter a time in seconds"><span id="previewEnd"></span></label>
+        <details id="cacheMenu">
+          <summary title="Playback cache and loop range" aria-label="Playback cache and loop range"><i data-i="layers"></i><span id="cacheState">Cache 0%</span><i data-i="chev"></i></summary>
+          <div class="cacheSheet">
+            <div><strong>Physics cache</strong><span id="cacheMemory"></span></div>
+            <p id="cacheDetail"></p>
+            <div><label for="cacheLimit">Memory limit</label>
+              <select id="cacheLimit" aria-label="Physics cache memory limit">
+                <option value="0">Off</option><option value="16">16 MiB</option><option value="32">32 MiB</option>
+                <option value="64" selected>64 MiB</option><option value="128">128 MiB</option><option value="256">256 MiB</option>
+              </select>
+              <button type="button" id="clearCache">Clear</button>
+            </div>
+            <div class="loopTitle"><strong>Preview loop</strong><span id="rangeReadout"></span></div>
+            <p>Set the start and end at the playhead. Bakes use the full clip.</p>
+            <div class="loopActions">
+              <button type="button" id="rangeIn">Set start</button>
+              <button type="button" id="rangeOut">Set end</button>
+              <button type="button" id="fullRange">Full clip</button>
+            </div>
+          </div>
+        </details>
+      </div>
       <div class="transport glass rigPlayback">
         <button id="rigPlay" title="Play or pause (Space)" aria-label="Play"><i data-i="play"></i></button>
-        <button id="rigStep" title="Advance one step" aria-label="Advance one step"><i data-i="step"></i></button>
+        <button id="rigStep" title="Forward one physics step (.)" aria-label="Advance one step"><i data-i="step"></i></button>
         <button id="rigRestart" title="Restart motion (R)" aria-label="Restart motion"><i data-i="restart"></i></button>
         <span class="divider"></span>
         <label class="selectbox motionBox"><select id="rigMotion" aria-label="Motion"></select><i data-i="chev"></i></label>
@@ -473,6 +502,10 @@
   <p>Choose <strong>Exaggerated (promo)</strong> in the preset list for the seven responses used in the video. Compare a region with its <strong>Body parts</strong> preset during playback. For separate chest motion, use <strong>Promo · Pectorals</strong> and <strong>Promo · Chest · soft</strong> on two regions and refine any overlap.</p>
   <p>Turn off <strong>Auto-paint</strong> to change settings only. <strong>Revert</strong> restores the previous five settings. <strong>Save preset</strong> stores the five sliders for use on other characters. Paint, brush settings and symmetry stay with this region. Choose <strong>My presets</strong> to apply, rename, delete, import or export custom presets.</p>
   <p>Stiffness pulls the surface back to the animated shape. Damping slows the rebound. Cohesion keeps nearby vertices moving together. Max travel limits motion relative to the scaled model.</p>
+  <h3>Scrub with physics</h3>
+  <p>Choose an animation or Test sway. Drag the timeline above Play or type a time in seconds. Use the reverse triangle to play backwards. Comma and period step by 1/120 second. The blend graph uses the same playhead.</p>
+  <p>The green line shows how far the cache has been built. A new seek can take time on a long clip. Drag somewhere else to change the target or press Escape to stop. Open the cache menu to clear the stored poses, change the memory limit or set a preview loop. Set start and Set end use the current playhead. Full clip restores normal playback.</p>
+  <p>After a paint or physics change, pause or scrub to check the updated animation. Nudge and pulls are temporary. Scrub to return to the clean animation. The cache and preview loop stay in this session. Baking simulates the full clip separately, including any requested loop warm-up.</p>
   <h3>Playback speed and detail</h3>
   <p>Auto adjusts detail during motion. Choose Fast for a lighter preview or Full to keep every triangle. Pause to see the full mesh. All modes use the same painted vertices and 120 Hz physics. The triangle count shows the current display mesh. Hover over FPS during playback for CPU timings.</p>
   <p>WebGL 2 uses your graphics hardware when available. If the editor shows Software, check that hardware acceleration is enabled in your browser.</p>

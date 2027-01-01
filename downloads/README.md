@@ -1,6 +1,6 @@
-# SoftLab 1.21.0 beta for Blender
+# SoftLab 1.22.0 beta for Blender
 
-**[Download the Blender add-on (.zip)](./SoftLab-1.21.0.zip?raw=true)**
+**[Download the Blender add-on (.zip)](./SoftLab-1.22.0.zip?raw=true)**
 
 Tested in Blender 5.3. The ZIP includes the local editor, physics solver, Mica sample, source code and user guide.
 
@@ -9,6 +9,22 @@ Tested in Blender 5.3. The ZIP includes the local editor, physics solver, Mica s
 1. Save your Blender project and finish any active SoftLab session. Keep the downloaded ZIP intact.
 2. Open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab.
+
+## Scrub with physics
+
+1. Open **Mica** and choose **Hop**. For your own character, select an animation or choose **Test sway**. The timeline appears above **Play** in the local editor.
+2. Drag the playhead or enter a time in seconds. Try **1.300 s** on Hop and press **C** to compare Mica’s landing with the original. The main timeline and preset blend graph use the same playhead.
+3. Press **Space** to play or pause, or choose the reverse triangle to play backwards. **Comma** steps back one physics tick and **period** steps forward. Each tick is 1/120 second regardless of export frame rate.
+4. To repeat a section, move the playhead to its beginning and choose **Set start** in the cache menu. Move to the end and choose **Set end**, then press **Play**. Choose **Full clip** to restore the whole range.
+
+### Manage the playback cache
+
+The green line tracks the first simulation pass. A jump into a new part of a long clip can take a few seconds. Drag to another time to change the target or press **Esc** to stop at the latest computed pose. To prepare a whole clip, drag to the end and wait for **Cached**.
+
+- **Memory limit** defaults to **64 MiB** for saved physics states. Choose 16, 32, 64, 128 or 256 MiB. When the clip exceeds the limit, SoftLab saves checkpoints and simulates the gaps. More memory can smooth out reverse playback. **Clear** removes stored poses. **Off** allows seeking by replaying the simulation without saving checkpoints.
+- **Edits** to paint, region settings or blend keys refresh the motion. Pause or scrub after a live adjustment to see its effect from the start. Scrubbing removes temporary nudges and pulls.
+- **Projects** remember the playhead. The cache and preview loop are temporary. Switching clips or reopening the project rebuilds the motion as needed.
+- **Baking** simulates the full selected clips using your bake settings. Preview loop boundaries never trim an export. Loop warm-up and compression can affect the final motion. Apply a bake to see the resulting shape keys on Blender’s timeline.
 
 ## Export several animations in one GLB for Godot
 
@@ -32,7 +48,7 @@ SoftLab tries separate shape ranges first. If they exceed the budget, eligible c
 1. In the sidebar, choose **Mica**, **Open GLB in SoftLab** or **Send Selected Character**. Set up the physics and choose an animation.
 2. Choose **Save project** (**Ctrl+S** or **⌘S**). Check your browser downloads for the `.softlab` file. Each save downloads a new copy.
 3. In Blender, choose **Open SoftLab Project** in the sidebar or **File → Import → SoftLab · Open Project (.softlab)**. Select the saved file. Playback starts paused at the saved pose.
-4. Press **Play** to restart the simulation. Open **Bake GLB** to review the saved clip selection, sample rate, quality, loop options and combined export settings.
+4. Press **Play** to continue from the saved time. Open **Bake GLB** to review the saved clip selection, sample rate, quality, loop options and combined export settings.
 
 The project contains the source GLB with its rig, textures and animations, plus the painted regions, brush and physics settings, preset links, blend keys, view and batch history. **Save completed GLBs separately** before switching sessions. Use **Save setup** to share a smaller JSON file without the model. **Load setup** requires the same GLB.
 

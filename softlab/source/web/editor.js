@@ -4,6 +4,7 @@ import { unpackProject, restoreProject } from './project.js';
 import { previewRefresh, confirmRefresh } from './project-refresh.js';
 import { bindReport } from './diagnostics.js';
 import { bindTimeline } from './blend-timeline.js';
+import { bindPlayback } from './playback.js';
 import { trackFor } from './blend-keys.js';
 import { pairFor } from './preset-pairs.js';
 import { showLocalState } from './blender.js';
@@ -57,6 +58,7 @@ export class CharacterEditor {
     this.layout = bindLayout(this);
     this.bonePaint = bindBonePaint(this);
     this.timeline = bindTimeline(this);
+    this.playback = bindPlayback(this);
     this.presets = bindPresets(this);
     this.projects = bindProjects(this);
   }
@@ -154,6 +156,7 @@ export class CharacterEditor {
       this.tool = 'paint';
       this.view.attach(r);
       this.time = 0;
+      this.playback.attach();
       this.view.bones = false;
       $('boneOverlay').disabled = !r.bones.length;
       $('boneOverlay').setAttribute('aria-pressed', 'false');
@@ -250,6 +253,7 @@ export class CharacterEditor {
   }
   setPlaying(on) {
     this.playing = on;
+    this.playback?.playing(on);
     this.acc = 0;
     this.last = this.fpsSince = performance.now();
     this.frames = 0;
@@ -500,6 +504,7 @@ export class CharacterEditor {
     this.time = 0;
     this.acc = 0;
     this.rig.changeMotion($('rigMotion').value);
+    this.playback.restart();
     this.timeline.sync();
     this.view.dirty = true;
   }
@@ -520,10 +525,12 @@ export class CharacterEditor {
   }
   nudge() {
     if (!this.canTest()) return;
+    this.playback.interact();
     this.rig.e.ch_kick(1.12, 3.38, 0.45);
     this.setPlaying(true);
   }
   advance(steps) {
+    if (this.playback.advance(steps)) return;
     const enabled = $('enableRig').checked;
     if (!this.timeline.advance(steps, enabled)) {
       this.time += steps / 120;
@@ -539,7 +546,8 @@ export class CharacterEditor {
     if (this.baking) return;
     try {
       this.presets.flushBlend();
-      if (this.playing) {
+      if (this.playback.pump()) this.acc = 0;
+      else if (this.playing) {
         this.acc = Math.min(20, this.acc + clampTime(now - this.last) * 0.12 * +$('rigRate').value);
         const steps = Math.min(20, Math.floor(this.acc));
         if (steps > 0) {
@@ -578,6 +586,7 @@ export class CharacterEditor {
       }
     } catch (err) {
       this.view.dirty = false;
+      this.playback.cancel();
       this.setPlaying(false);
       this.lastError = 'PREVIEW';
       this.notify('Preview stopped. ' + err.message);
@@ -746,6 +755,7 @@ export class CharacterEditor {
       this.view.finish();
       this.regions.notifyChange();
       this.rig.e.ch_reset();
+      this.playback.resume();
       this.refreshCount();
       ++this.rig.shapeVersion;
       this.view.dirty = true;
@@ -762,6 +772,7 @@ export class CharacterEditor {
     };
     click('rigPlay', () => this.setPlaying(!this.playing));
     click('rigStep', () => {
+      if (this.playback.step(1)) return;
       this.setPlaying(false);
       this.advance(1);
     });
@@ -802,8 +813,10 @@ export class CharacterEditor {
       this.load(f);
     });
     window.addEventListener('keydown', (e) => {
-      if (!this.rig || document.querySelector('dialog[open]') || e.altKey || e.target === $('keySeconds')) return;
+      if (!this.rig || document.querySelector('dialog[open]') || e.altKey ||
+          e.target === $('keySeconds') || e.target === $('previewTime')) return;
       const key = e.key.toLowerCase();
+      if (key === 'escape' && this.playback.cancel()) { e.preventDefault(); return; }
       if (e.ctrlKey || e.metaKey) {
         if (key === 's' || key === 'o') {
           e.preventDefault();
@@ -817,7 +830,8 @@ export class CharacterEditor {
         return;
       }
       const motionShortcut = e.target === $('rigMotion') && (key === 'c' || key === 'o');
-      if ((e.target.matches('select') && !motionShortcut) || (key === ' ' && e.target.matches('button,input'))) return;
+      if ((e.target.matches('select') && !motionShortcut) || (key === ' ' && e.target.matches('button,input,summary') &&
+          e.target !== $('motionScrub') && e.target !== $('keyTime'))) return;
       if (['c','o','escape'].includes(key)) {
         e.preventDefault();
         if (motionShortcut) $('rigScene').focus({ preventScroll: true });
@@ -839,6 +853,7 @@ export class CharacterEditor {
         r: () => this.restart(),
         ' ': () => this.setPlaying(!this.playing),
         '.': () => $('rigStep').click(),
+        ',': () => this.playback.step(-1),
         1: () => this.display(0),
         2: () => this.display(1),
         3: () => this.display(2),

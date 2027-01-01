@@ -1,11 +1,8 @@
 import { after, motionSpec, trackFor, validateTracks, valueAt, withKey } from './blend-keys.js';
 import { driveBlend, pairedRegions } from './preset-pairs.js';
+import { tickAt as atTick, tickTime as seconds } from './playback-cache.js';
 
 const $ = id => document.getElementById(id);
-const clamp = (tick, spec) => Math.max(0, Math.min(Math.round(tick), spec.ticks));
-const atTick = (time, spec) => clamp((time % spec.duration) * 120, spec);
-// Three loops at exactly duration. Allow inspecting the final pose and key.
-const seconds = (tick, spec) => tick === spec.ticks ? spec.duration * (1 - 1e-10) : tick / 120;
 
 export function bindTimeline(editor) {
   const range = $('keyTime'), field = $('keySeconds'), graph = $('keyGraph'), marks = $('keyMarkers');
@@ -13,6 +10,7 @@ export function bindTimeline(editor) {
   let drawn, length, selected, lastEdit;
   const spec = () => motionSpec(editor.rig);
   const track = () => trackFor(editor.rig);
+  const current = s => editor.playback.target ?? atTick(editor.time, s);
   const undoable = s => lastEdit?.tracks === editor.regions.blendTracks && lastEdit.id === s.id;
 
   function draw(t, s) {
@@ -54,7 +52,7 @@ export function bindTimeline(editor) {
 
   function position(s = spec(), t = track()) {
     if (!s || $('blendKeys').hidden) return;
-    const tick = atTick(editor.time, s), str = seconds(tick, s).toFixed(3);
+    const tick = current(s), str = seconds(tick, s).toFixed(3);
     range.value = tick;
     range.setAttribute('aria-valuetext', str + ' seconds');
     if (document.activeElement !== field) field.value = str;
@@ -108,16 +106,7 @@ export function bindTimeline(editor) {
   }
 
   function seek(value) {
-    editor.presets.finishBlend();
-    pause();
-    const s = spec();
-    if (!s || !Number.isFinite(value)) return;
-    editor.time = seconds(clamp(value, s), s);
-    editor.acc = 0;
-    editor.rig.poseAt(editor.time);
-    editor.rig.e.ch_reset();
-    ++editor.rig.shapeVersion;
-    sync();
+    editor.playback.seek(value);
   }
 
   // Replace the selected track atomically. Each completed gesture generates
@@ -148,7 +137,7 @@ export function bindTimeline(editor) {
     if (!s) return;
     const t = track() || { id: s.id, interpolation: 'linear', keys: [] };
     const value = percent ?? editor.regions.animated?.percent ?? pairedRegions(editor.regions.items).percent;
-    if (value !== null) commit(withKey(t, atTick(editor.time, s), Math.round(value)));
+    if (value !== null) commit(withKey(t, current(s), Math.round(value)));
   }
 
   add.onclick = () => put();
@@ -163,12 +152,12 @@ export function bindTimeline(editor) {
     changed();
   };
   $('deleteKey').onclick = () => {
-    const t = track(), tick = atTick(editor.time, spec());
+    const t = track(), tick = current(spec());
     const keys = t.keys.filter(([time]) => time !== tick);
     commit(keys.length ? { ...t, keys } : undefined);
   };
   for (const [id, dir] of [['prevKey', -1], ['nextKey', 1]]) $(id).onclick = () => {
-    const keys = track().keys, tick = atTick(editor.time, spec());
+    const keys = track().keys, tick = current(spec());
     const i = dir < 0 ? after(keys, tick - 1) - 1 : after(keys, tick);
     if (keys[i]) seek(keys[i][0]);
   };
@@ -176,7 +165,7 @@ export function bindTimeline(editor) {
   field.onfocus = pause;
   field.onchange = () => {
     seek(field.valueAsNumber * 120);
-    field.value = seconds(atTick(editor.time, spec()), spec()).toFixed(3);
+    field.value = seconds(current(spec()), spec()).toFixed(3);
   };
   field.onkeydown = e => { if (e.key === 'Enter') field.blur(); };
 

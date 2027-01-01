@@ -1,26 +1,32 @@
 # SoftLab for Blender
 
-Paint soft-body motion onto a rigged character and compare it with the original animation. Bake several actions back to Blender or export them together in one GLB for Godot.
+Paint soft-body motion onto a rigged character, scrub through the animation and compare it with the original side by side. Bake several actions back to Blender or export them together in one GLB for Godot.
 
-**[Download SoftLab 1.21.0 beta for Blender (.zip)](./downloads/SoftLab-1.21.0.zip?raw=true)** · Tested with Blender 5.3 · Includes Mica, a rigged robot with two animations
+**[Download SoftLab 1.22.0 beta for Blender (.zip)](./downloads/SoftLab-1.22.0.zip?raw=true)** · Tested with Blender 5.3 · Includes Mica, a rigged robot with two animations
 
-## New in 1.21.0 beta
+## New in 1.22.0 beta
 
-**Export multiple baked animations in one GLB.** Select the clips you want in **Bake GLB → One GLB · Godot**. The file keeps one character, its rig, textures and all original clips. Each checked clip gets a second version ending in `_Baked`. Switch between them in Godot’s **AnimationPlayer** to compare the motion.
+**Scrub through an animation with physics.** Jump back to a landing, play it in reverse or step through the rebound. SoftLab keeps the momentum of painted regions at the selected time, even when the animation has no preset blend keys.
 
-- Keep root motion, facial expressions and each clip’s animated physics. Switching to an original clip clears the added physics weights.
-- Set a limit on new shapes per mesh and review the estimated memory use. **Auto** can share compressed shapes across animations to fit the budget.
-- Save your selection and export settings in a `.softlab` project. Keep the exported GLB separately.
+- Drag the timeline above **Play** or enter a time in seconds. The green line shows how far the simulation has run.
+- Set a short preview loop to check a movement while you tune the physics. Bakes still use the full selected clips.
+- Change paint, region settings or blend keys, then pause or scrub to see the updated motion. Camera and layout changes keep the cache.
+
+The cache runs in the local SoftLab editor. [Learn how to use the cache and adjust its memory limit](./downloads/README.md#scrub-with-physics). Apply a bake to play the result on Blender’s timeline.
 
 ## Try it with Mica
 
 1. In Blender, open **Edit → Preferences → Get Extensions**. Use the top-right menu to choose **Install from Disk**, select the downloaded ZIP intact and enable **SoftLab**.
 2. In the 3D Viewport, press **N**, open **SoftLab** and choose **Mica**. The editor opens in a local browser tab.
-3. Choose **Hop** and press **C**. Watch Mica’s belly on landing as you compare the original animation on the left with the simulation on the right.
-4. Open **Bake GLB → One GLB · Godot**, check **Wave** and **Hop**, leave **30 fps** and **Auto** selected, then click **Export one GLB**.
-5. Copy the downloaded GLB into your Godot project and open the imported scene. In **AnimationPlayer**, try **Hop_Baked** and **Wave_Baked**, then compare them with **Hop** and **Wave**.
+3. Choose **Hop** and press **C**. Drag the timeline to **1.300 s**. Compare Mica’s belly on the right with the original landing on the left.
+4. Scrub back to **0.800 s** and press **Space**. Pause on the landing, then use **comma** and **period** to step through the motion in either direction.
+5. To repeat the landing, open the cache menu at **0.800 s** and choose **Set start**. At **1.550 s**, choose **Set end**. Press **Play**. Choose **Full clip** to reset the loop.
 
-To try both actions in Blender, choose **Bake GLB → Batch → Blender** and click **Bake selected**. In the sidebar, choose a result under **Returned clips** and click **Import as New Copy**.
+## Export Wave and Hop
+
+**Blender** — Choose **Bake GLB → Batch → Blender**, check **Wave** and **Hop**, then click **Bake selected**. In the sidebar, choose a result under **Returned clips** and click **Import as New Copy**.
+
+**Godot** — Choose **Bake GLB → One GLB · Godot**, check both animations, leave **30 fps** and **Auto** selected and click **Export one GLB**. Copy the GLB into your Godot project. In **AnimationPlayer**, compare **Hop_Baked** and **Wave_Baked** with the originals. The clips share one rig and keep root motion and facial expressions.
 
 ## Choose a bake destination
 
@@ -49,7 +55,7 @@ Paint your regions, adjust **Preset blend** during playback and use **Add key** 
 
 A project includes the model. To share settings without the character, use **Save setup**. Keep finished baked GLBs separately.
 
-## Compare an animation
+## Playback and comparison controls
 
 Both views share one camera and playhead.
 
@@ -58,13 +64,15 @@ Both views share one camera and playhead.
 | **C** | Open or close the side-by-side comparison. |
 | Hold **O** | See the original at full width. Release to return. |
 | **Space** | Pause or resume playback. |
-| **Period (.)** | Step through the motion while paused. |
+| **Comma (,)** / **Period (.)** | Step back or forward by one physics tick (1/120 second). |
+| Reverse triangle | Play backwards or pause reverse playback. |
+| **Esc** while seeking | Stop at the last computed pose. |
 | Drag the divider | Resize the views. Double-click to centre it. |
 | Drag on the left | Orbit both views together. |
 | Edit on the right | Paint, smooth or test a region on the simulated character. |
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 1.21.0](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 1.22.0](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

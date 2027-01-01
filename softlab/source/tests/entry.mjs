@@ -16,6 +16,8 @@ assert.ok(style.includes('[data-layout="blender"] #rigTools'));
 for (const id of [
   'characterApp',
   'rigScene',
+  'motionTimeline', 'motionScrub', 'previewTime', 'cacheMenu', 'cacheLimit', 'cacheState', 'clearCache',
+  'stepBack', 'reversePlay', 'rangeIn', 'rangeOut', 'fullRange',
   'compareView', 'holdOriginal', 'splitHandle', 'originalBadge', 'physicsBadge',
   'bakeChecks', 'bakeTarget', 'bakeTotals', 'bakeMeshes', 'copyReport', 'supportText',
   'batchTab', 'batchStart', 'batchList', 'batchResume', 'batchZip', 'batchRetry',

@@ -51,6 +51,15 @@ uintptr_t buffers[42], top;
 V right, up, eye, center, handle, lightDir, specDir;
 float zoom;
 bool dragging;
+// Playback copies small pages of dynamic state to a bounded host cache.
+// Only welded representatives participate. Restoring the skin at this
+// tick supplies lastPose, and strength reconstructs weighted offsets.
+struct PlaybackPoint {
+    V displacement, speed, jointSpeed;
+};
+static_assert(sizeof(PlaybackPoint) == 9 * sizeof(float));
+constexpr int pageSize = 8192;
+PlaybackPoint playbackPage[pageSize];
 template <class T> T *reserve(int slot, int size) {
     top = (top + 15) & ~uintptr_t(15);
     buffers[slot] = top;
@@ -343,6 +352,32 @@ EMSCRIPTEN_KEEPALIVE int ch_setup() {
     return 1;
 }
 EMSCRIPTEN_KEEPALIVE void ch_reset() { clear(); }
+EMSCRIPTEN_KEEPALIVE int ch_cache_count() { return regional ? count : 0; }
+EMSCRIPTEN_KEEPALIVE int ch_cache_buffer() { return int(playbackPage); }
+EMSCRIPTEN_KEEPALIVE int ch_cache_capacity() { return pageSize; }
+EMSCRIPTEN_KEEPALIVE int ch_cache_page(int first, int restore) {
+    if (!regional || first < 0 || first >= count) return 0;
+    const int n = min(pageSize, count - first);
+    if (restore) {
+        dragging = false;
+        for (int k = 0; k < n; ++k) {
+            const int i = list[first + k];
+            const auto &p = playbackPage[k];
+            lastPose[i] = pose[i];
+            offset[i] = p.displacement;
+            velocity[i] = p.speed;
+            targetVel[i] = p.jointSpeed;
+            weighted[i] = offset[i] * strength[i];
+        }
+    } else {
+        for (int k = 0; k < n; ++k) {
+            const int i = list[first + k];
+            playbackPage[k] = {offset[i], velocity[i], targetVel[i]};
+        }
+    }
+    return n;
+}
+EMSCRIPTEN_KEEPALIVE void ch_cache_show() { output(); }
 EMSCRIPTEN_KEEPALIVE void ch_follow() { std::memcpy(world, pose, nv * sizeof(V)); }
 // The editor binds only the selected region to the brush and frame tools.
 EMSCRIPTEN_KEEPALIVE int ch_weld() {

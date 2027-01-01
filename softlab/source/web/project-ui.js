@@ -17,7 +17,7 @@ export function bindProjects(editor) {
     const v = editor.view;
     return snapshotProject(editor.rig, {
       enabled: $('enableRig').checked, rate: $('rigRate').value,
-      tool: editor.tool, mode: v.mode, time: editor.time, quality: v.quality,
+      tool: editor.tool, mode: v.mode, time: editor.playback.time, quality: v.quality,
       tuning: editor.tuning, grid: $('floorGrid').getAttribute('aria-pressed') === 'true',
       part: $('rigPart').value, solo: $('soloPart').checked, bones: v.bones,
       yaw: v.yaw, pitch: v.pitch, zoom: v.zoom, camera: [...v.camera],
@@ -100,10 +100,7 @@ export function bindProjects(editor) {
       view.zoom = v.zoom;
       view.camera = [...v.camera];
       editor.time = v.time;
-      r.poseAt(editor.time);
-      r.e.ch_reset();
-      ++r.shapeVersion;
-      editor.timeline.sync();
+      editor.playback.resume();
       editor.comparison.restore(v);
       view.dirty = true;
     },

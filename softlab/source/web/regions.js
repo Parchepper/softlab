@@ -168,6 +168,7 @@ function decode(r, item) {
 export class Regions {
   constructor(rig) {
     this.rig = rig;
+    this.editRevision = 0;
     this.items = [makeLayer(rig.n, 0)];
     this.blendTracks = [];
     this.bakeRecords = [];
@@ -181,6 +182,7 @@ export class Regions {
     return this.items[this.index];
   }
   notifyChange() {
+    ++this.editRevision;
     this.onChange?.();
     this.projectChanged?.();
   }

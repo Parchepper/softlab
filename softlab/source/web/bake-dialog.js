@@ -235,6 +235,7 @@ export function bindBake(editor) {
     previewMotion = editor.rig.motion;
     batch.close();
     clearDownload();
+    editor.playback.resume();
     editor.setPlaying(playing);
     editor.projects?.edited();
   };

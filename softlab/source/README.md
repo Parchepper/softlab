@@ -1,4 +1,4 @@
-# SoftLab editor · Engine 1.21.0
+# SoftLab editor · Engine 1.22.0
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
@@ -15,6 +15,20 @@ In **Bake GLB**, review the filename or the Blender rig and clip. Expand **Estim
 Launch the editor from Blender to return a bake. The sidebar checks the destination again and asks before replacing a clip’s bake. **Import as New Copy** keeps the original untouched. Use **Save project** to reopen the character with its paint and settings.
 
 For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
+
+## Scrub with physics in 1.22
+
+1. Choose **Mica → Hop** and drag the timeline above **Play** to **1.300 s**. Watch the belly settle after the landing. Scrub back, play forward or type the same time again. Press **C** to compare with the original motion.
+2. Press **Space** to play or pause. The reverse triangle plays backwards. **Comma** and **period** step by 1/120 second. The timeline and preset blend graph share the same playhead. You can scrub even if you have no blend keys.
+3. To study a short section, move the playhead to the beginning and choose **Cache → Set start**. Move to the end and choose **Set end**. Press **Play**, then use **Full clip** to remove the preview loop. Each pass uses the motion leading up to the loop.
+
+The green line shows how far SoftLab has simulated the active clip. The first jump into new territory may take a moment. Drag to a new target to change course or press **Escape** to stop at the last computed pose. **Rest pose** has no timeline.
+
+Open the cache menu to see memory use, clear the saved motion or change the limit. SoftLab reserves up to **64 MiB** by default for saved physics states. Choose **16**, **32**, **64**, **128** or **256 MiB**. On long or dense clips it stores fewer poses and replays the gaps. **Off** uses forward simulation without storing checkpoints. Larger limits can make reverse playback faster.
+
+Editing weights, region settings or animation keys refreshes the preview. While adjusting a playing clip, pause or scrub to see the result with your new settings applied from the start. Pulls and nudges are temporary live tests. Scrub to return to the animation. Camera changes, switching views and changing the brush size keep cached motion.
+
+The cache belongs to the active animation in this session. Switching animations or opening a project rebuilds it as needed. A project remembers the playhead without storing the cache. Bakes always simulate the selected clips in full with their own settings. Loop warm-up and compression can make the exported result differ slightly from the preview.
 
 ## Export several animations in one Godot GLB in 1.21
 
@@ -146,7 +160,7 @@ Without keys, the slider sets one blend for the entire animation. Your saved set
 1. Choose an animation or **Test sway**. Click **Restart** to start at zero. Set **Preset blend** to the starting amount and click **Add key**. This pauses playback and turns on **Use keys**. If you see **Mixed**, choose a common blend first.
 2. Drag the playhead across the graph or type a time in seconds and press Enter. Times snap to the nearest 1/120 second. Move the blend slider and release it to insert a key. Moving the slider during playback pauses at that point. The **Regular** and **Exaggerated** buttons set keys at 0% and 100%.
 3. Click a diamond or use the previous and next buttons to visit a key. Moving the slider there updates the existing key. The trash button removes it. **Clear** removes the selected animation’s keys. The undo arrow restores the last key edit, separately from paint undo.
-4. Choose **Linear** for a steady rate, **Smooth** to ease in and out or **Hold** for a step at the next key. Each curve holds its first and last values outside the keyed interval. Try 20% at 0 s, 95% at 1 s and 20% at 2 s with Smooth. Scrubbing resets the simulation to the selected pose. Restart and play to see the full motion with momentum.
+4. Choose **Linear** for a steady rate, **Smooth** to ease in and out or **Hold** for a step at the next key. Each curve holds its first and last values outside the keyed interval. Try 20% at 0 s, 95% at 1 s and 20% at 2 s with Smooth. Scrub either timeline to preview the changes with momentum.
 5. In **Bake GLB**, check the motion and the key count. Exact and compressed bakes both evaluate the blend at 120 physics steps per second before sampling at the export rate. The result is animated shape keys in Blender or blend shapes in Godot. Loop warm-up needs matching start and end poses and blend values. Bake again after editing a curve.
 
 **Use keys** applies the curve to all linked regions for preview and bake. Turn it off to compare or edit the shared static settings without deleting keys. Unlink a region to give it independent physics. Paint stays editable either way.

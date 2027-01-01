@@ -19,6 +19,8 @@ export function batchName(file, index, clip) {
 // preview frame, brush, active layer or the currently animated preset value.
 export function inspectClips(r, enabled) {
   const layers = r.regions.items.filter(l => l.enabled && l.count);
+  // This identifies the bake algorithm, not the editor release. The
+  // preview cache leaves 1.21 bakes valid if the recipe hasn't changed.
   const shared = fingerprint(['softlab-1.21.0', bindingDigest(r), ...layers.flatMap(l =>
     [l.values, physicsSliders.map(k => l.parameters[k]), pairFor(l)?.id || ''])]);
   let geometry, error;

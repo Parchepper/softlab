@@ -1,0 +1,266 @@
+import { PlaybackCache, clampTick, tickAt, tickTime } from './playback-cache.js';
+import { driveBlend } from './preset-pairs.js';
+import { valueAt } from './blend-keys.js';
+
+const $ = id => document.getElementById(id);
+const MiB = 1024 ** 2;
+
+// The transport and preset graph own one clock. A seek only runs for a
+// short slice per display frame, so newer input can replace a long seek.
+export function bindPlayback(editor) {
+  const bar = $('motionTimeline'), slider = $('motionScrub'), field = $('previewTime');
+  const menu = $('cacheMenu'), budget = $('cacheLimit'), state = $('cacheState');
+  const reverse = $('reversePlay');
+  let cache, spec, target = null, direction = 1, live = '', start = 0, end = 0;
+  let previousStatus, previousTick, enabled = true;
+  const position = () => tickAt(editor.time, spec);
+  const seconds = tick => tickTime(tick, spec).toFixed(3);
+  const current = () => target ?? position();
+  const active = () => $('enableRig').checked && !!cache.count;
+
+  function draw(force = false) {
+    if (!spec) return;
+    const tick = current();
+    if (tick !== previousTick || force) {
+      previousTick = tick;
+      slider.value = tick;
+      slider.setAttribute('aria-valuetext', seconds(tick) + ' seconds');
+      if (document.activeElement !== field || force) field.value = seconds(tick);
+    }
+    const ready = cache.bytes && active() ? cache.through / spec.ticks : 0;
+    const status = !enabled ? 'Physics off' : !cache.count ? 'No weights' :
+      live === 'test' ? 'Live test' : live === 'edit' ? 'Live edit' :
+      target !== null ? 'Seeking ' + Math.floor(100 * cache.cursor / Math.max(1, target)) + '%' :
+      !cache.limit ? 'Cache off' : !Number.isFinite(cache.stride) ? 'Replay' :
+      ready === 1 ? 'Cached' : 'Cache ' + Math.floor(100 * ready) + '%';
+    if (status !== previousStatus || force) {
+      previousStatus = status;
+      state.textContent = status;
+      bar.dataset.mode = target !== null ? 'seeking' : ready === 1 ? 'ready' : 'normal';
+    }
+    slider.style.setProperty('--cached', ready * 100 + '%');
+    bar.setAttribute('aria-busy', String(target !== null));
+    reverse.setAttribute('aria-pressed', String(direction < 0 && editor.playing));
+    reverse.title = direction < 0 && editor.playing ? 'Pause reverse playback' : 'Play in reverse';
+    if (menu.open || force) {
+      $('cacheMemory').textContent = (cache.bytes / MiB).toFixed(1) + ' / ' + budget.value + ' MiB';
+      $('cacheDetail').textContent = live ? 'Scrub to see the animation with your current settings.' :
+        !active() ? 'Enable physics on a painted region to cache motion.' :
+        cache.lowMemory ? 'Memory was low. Try a smaller limit or clear the cache.' :
+        !Number.isFinite(cache.stride) ? 'No stored frames. Scrubbing replays from the start.' :
+        cache.stride > 1 ? 'SoftLab replays gaps between saved poses to fit the memory limit.' :
+        'Playback and scrubbing fill the cache automatically.';
+      $('rangeReadout').textContent = seconds(start) + ' – ' + seconds(end) + ' s';
+      $('rangeIn').disabled = tick >= end;
+      $('rangeOut').disabled = tick <= start;
+      $('fullRange').disabled = !start && end === spec.ticks;
+      $('clearCache').disabled = !cache.bytes && target === null && !cache.lowMemory;
+    }
+  }
+  function configureRange() {
+    slider.style.setProperty('--in', 100 * start / spec.ticks + '%');
+    slider.style.setProperty('--out', 100 * end / spec.ticks + '%');
+    bar.classList.toggle('subrange', start > 0 || end < spec.ticks);
+    draw(true);
+  }
+  function restart(resetRange = false) {
+    const old = spec, oldMotion = cache.motion;
+    cache.refresh();
+    spec = cache.spec;
+    cache.detach();
+    enabled = $('enableRig').checked;
+    live = '';
+    target = null;
+    direction = 1;
+    menu.open = false;
+    bar.hidden = !spec;
+    $('rigStage').classList.toggle('hasTimeline', !!spec);
+    if (!spec) return;
+    if (resetRange || oldMotion !== cache.motion || old?.id !== spec.id) {
+      start = 0;
+      end = spec.ticks;
+    }
+    slider.max = spec.ticks;
+    field.max = seconds(spec.ticks);
+    $('previewEnd').textContent = '/ ' + spec.duration.toFixed(2) + ' s';
+    configureRange();
+  }
+  function attach() {
+    cache = new PlaybackCache(editor.rig, +budget.value);
+    restart(true);
+  }
+  function move(tick, fullUI = false) {
+    const r = editor.rig;
+    enabled = $('enableRig').checked;
+    tick = clampTick(tick, spec);
+    let reached = tick;
+    if (enabled) reached = cache.move(tick, 10);
+    else {
+      cache.detach();
+      driveBlend(editor.regions, cache.curve?.enabled ? valueAt(cache.curve, tick) : null);
+      r.poseAt(tickTime(tick, spec));
+      r.e.ch_follow();
+      ++r.shapeVersion;
+    }
+    target = reached === tick ? null : tick;
+    editor.time = tickTime(reached, spec);
+    editor.view.dirty = true;
+    if (fullUI) editor.showPhysics();
+    else {
+      if (editor.regions.animated) editor.presets.reflectTime();
+      editor.timeline.position();
+    }
+    draw();
+  }
+  function seek(tick) {
+    if (!spec || editor.baking || !Number.isFinite(tick)) return;
+    editor.presets.finishBlend();
+    editor.view.finish();
+    editor.setPlaying(false);
+    cache.refresh();
+    spec = cache.spec;
+    live = '';
+    editor.acc = 0;
+    // While a seek is running, coalesce drag events into one new goal
+    // per display frame. Only the most recent pointer position matters.
+    if (target !== null) {
+      target = clampTick(tick, spec);
+      editor.timeline.position();
+      draw();
+      return;
+    }
+    move(tick, true);
+  }
+  function step(delta) {
+    if (!spec) return false;
+    seek(current() + delta);
+    return true;
+  }
+  // Pull and Nudge are temporary live forces. They must never overwrite
+  // a checkpoint or follow the user into an exported animation.
+  function interact() {
+    if (!spec) return;
+    cache.detach();
+    direction = 1;
+    target = null;
+    live = 'test';
+    draw();
+  }
+  function advance(steps) {
+    if (!spec) return false;
+    if (live === 'test') return false;
+    const span = end - start;
+    const here = position();
+    let next = here + direction * steps;
+    if (here < start || here > end) {
+      live = '';
+      next = direction > 0 ? start : end;
+    } else if (live === 'edit') {
+      if (next < end) return false;
+      // Start a clean pass immediately instead of replaying an entire
+      // long clip to fill the last few ticks after an edit.
+      live = '';
+      next = start + ((next - end) % span);
+    }
+    // At 30 fps we can jump from tick 196 straight past a 198-tick end.
+    // Finish the first pass before wrapping so the final poses are cached.
+    if (direction > 0 && next > end) {
+      const finish = active() && Number.isFinite(cache.stride) && cache.through < end && here < end;
+      next = finish ? end : start + ((next - end) % span);
+    }
+    else if (direction < 0 && next < start) next = end - ((start - next) % span);
+    move(Math.min(end, Math.max(start, next)));
+    return true;
+  }
+  function pump() {
+    if (!spec || editor.busy || $('bakeDialog').open) return false;
+    // Rebuild after releasing the brush. Reposing a moving mesh between
+    // dabs would slide the target out from under the pointer.
+    const drag = editor.view.drag?.kind;
+    if (drag === 'paint' || drag === 'erase' || drag === 'smooth') return false;
+    const edited = cache.refresh();
+    if (edited) spec = cache.spec;
+    const switched = enabled !== $('enableRig').checked;
+    if (switched) enabled = $('enableRig').checked;
+    if (edited || switched) {
+      cache.detach();
+      // Maintain live feedback while adjusting a moving clip. Starting
+      // another pass, pausing or seeking rebuilds with the final settings.
+      if (editor.playing && direction > 0 && target === null && !switched) live = 'edit';
+      else {
+        live = '';
+        target ??= position();
+      }
+      draw();
+    }
+    if (live === 'edit' && !editor.playing) {
+      live = '';
+      target = position();
+    }
+    if (target === null) {
+      if (live || !enabled) draw();
+      return false;
+    }
+    move(target);
+    return true;
+  }
+  function resume() {
+    // A bake borrows the same WASM instance and leaves it at the base
+    // pose. On close restore only the active motion's preview state.
+    if (!spec) return;
+    cache.refresh();
+    spec = cache.spec;
+    cache.detach();
+    live = '';
+    target ??= position();
+    move(target, true);
+  }
+  function playing(on) {
+    if (!on) direction = 1;
+    draw();
+  }
+  function cancel() {
+    if (target === null) return false;
+    target = null;
+    editor.setPlaying(false);
+    editor.timeline.position();
+    draw(true);
+    return true;
+  }
+
+  slider.oninput = () => seek(+slider.value);
+  field.onfocus = () => editor.setPlaying(false);
+  field.onchange = () => { seek(field.valueAsNumber * 120); draw(true); };
+  field.onkeydown = event => { if (event.key === 'Enter') field.blur(); };
+  $('stepBack').onclick = () => step(-1);
+  reverse.onclick = () => {
+    if (direction < 0 && editor.playing) return editor.setPlaying(false);
+    editor.presets.finishBlend();
+    editor.view.finish();
+    if (live) seek(current());
+    direction = -1;
+    editor.setPlaying(true);
+    draw();
+  };
+  menu.ontoggle = () => { if (menu.open) draw(true); };
+  document.addEventListener('pointerdown', e => {
+    if (menu.open && !menu.contains(e.target)) menu.open = false;
+  });
+  budget.onchange = () => {
+    cache.setLimit(+budget.value);
+    draw(true);
+  };
+  $('clearCache').onclick = () => {
+    editor.setPlaying(false);
+    cancel();
+    cache.clear();
+    draw(true);
+  };
+  $('rangeIn').onclick = () => { start = current(); configureRange(); };
+  $('rangeOut').onclick = () => { end = current(); configureRange(); };
+  $('fullRange').onclick = () => { start = 0; end = spec.ticks; configureRange(); };
+  return { attach, restart, seek, step, advance, interact, pump, playing, resume, cancel,
+    get target() { return target; },
+    get time() { return target !== null ? tickTime(target, spec) : editor.time; },
+  };
+}

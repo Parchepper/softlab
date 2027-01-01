@@ -407,6 +407,7 @@ export class RigView extends Viewer {
         }
         const ratio = this.ratio;
         if (this.rig.e.ch_begin((x - this.splitX) * ratio, y * ratio, Math.max(42, +$('brushSize').value) * ratio)) {
+          this.owner.playback.interact();
           this.owner.setPlaying(true);
           this.cursorAt(x, y);
         } else if (this.owner.tuning) {
