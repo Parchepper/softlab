@@ -154,6 +154,8 @@ export async function openFromBlender(editor) {
     loaded.blenderLink = link;
     showLocalState(loaded);
     if (saved) bindRegionSync(editor, link, saved, file);
+    editor.overrides.render();
+    editor.playback.refreshFrames();
     if (editor.projects.recovery.available) editor.notify('A local recovery copy is available in Open.');
     const ping = async () => {
       if (editor.rig?.blenderLink !== link) {

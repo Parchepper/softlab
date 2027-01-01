@@ -43,9 +43,18 @@
           <input id="motionScrub" type="range" min="0" max="1" value="0" step="1" aria-label="Scrub animation with physics" title="Drag to scrub. Arrow keys move by one physics step.">
         </label>
         <label id="previewClock"><input id="previewTime" type="number" min="0" step="0.001" value="0" aria-label="Animation time in seconds" title="Enter a time in seconds"><span id="previewEnd"></span></label>
+        <div id="frameTools" role="group" aria-label="Animation frames">
+          <button id="prevFrame" aria-label="Previous animation frame" title="Previous frame ([)" type="button">‹</button>
+          <label for="frameNumber">F</label>
+          <input id="frameNumber" aria-label="Frame number" type="number" min="1" step="1" value="1">
+          <button id="nextFrame" aria-label="Next animation frame" title="Next frame (])" type="button">›</button>
+        </div>
+        <label id="fpsControl"><input id="previewFps" aria-label="Preview frames per second" type="number" min="1" max="120" step="any" value="30"> fps</label>
         <details id="cacheMenu">
           <summary title="Playback cache and loop range" aria-label="Playback cache and loop range"><i data-i="layers"></i><span id="cacheState">Cache 0%</span><i data-i="chev"></i></summary>
           <div class="cacheSheet">
+            <div><strong>Frame rate</strong><span id="fpsSource"></span><button type="button" id="autoFps">Auto</button></div>
+            <p>Frame 1 starts at 0 s. Type 1–120 fps on the timeline. Bake FPS is separate.</p>
             <div><strong>Physics cache</strong><span id="cacheMemory"></span></div>
             <p id="cacheDetail"></p>
             <div><label for="cacheLimit">Memory limit</label>
@@ -97,6 +106,16 @@
       </div>
     </section>
     <section class="rigGroup regionPanel" aria-labelledby="regionsTitle">
+      <div id="clipSettings" hidden>
+        <div class="row clipHeading"><span id="clipLabel"></span><span id="clipScope"></span></div>
+        <label class="toggle" id="overrideSwitch"><input type="checkbox" role="switch" id="clipOverride"><span class="track"></span><span>Override for this animation</span></label>
+        <div id="overrideHint"></div>
+        <div id="copyOptions">
+          <select id="copySource" aria-label="Copy physics from another animation"></select>
+          <button type="button" id="copyOverride" title="Copy the chosen animation’s base physics to this animation. Keep paint and keyframes.">Copy</button>
+          <button type="button" id="resetOverride" title="Discard saved overrides and use the character defaults">Reset</button>
+        </div>
+      </div>
       <div class="row">
         <h3 id="regionsTitle"><i class="blenderOnly" data-i="layers"></i>Regions</h3>
         <button id="addRegion" class="plain"><i data-i="plus"></i>Add region</button>
@@ -473,6 +492,11 @@
   <p>Choose <strong>Exaggerated (promo)</strong> in the preset list for the seven responses used in the video. Compare a region with its <strong>Body parts</strong> preset during playback. For separate chest motion, use <strong>Promo · Pectorals</strong> and <strong>Promo · Chest · soft</strong> on two regions and refine any overlap.</p>
   <p>Turn off <strong>Auto-paint</strong> to change settings only. <strong>Revert</strong> restores the previous five settings. <strong>Save preset</strong> stores the five sliders for use on other characters. Paint, brush settings and symmetry stay with this region. Choose <strong>My presets</strong> to apply, rename, delete, import or export custom presets.</p>
   <p>Stiffness pulls the surface back to the animated shape. Damping slows the rebound. Cohesion keeps nearby vertices moving together. Max travel limits motion relative to the scaled model.</p>
+  <h3>Animation overrides</h3>
+  <p>Choose a clip and enable <strong>Override for this animation</strong> to edit just its physics, preset links and region switches. The Character badge means edits apply to every clip using those defaults. Paint and the region list stay shared. If sliders are locked, uncheck Use keys to edit the base values.</p>
+  <p>On the destination clip, choose another animation under Copy settings from and click Copy. The destination keeps its blend keys. Turn the override off to use the character defaults temporarily, or use Reset to discard the override. Save the project or wait for Regions synced and save your .blend.</p>
+  <h3>Navigate by frame</h3>
+  <p>Enter a frame in F or step with [ and ]. Frame 1 is the start of the clip. Frame 40 at 30 fps is 1.300 s. Type a rate from 1 to 120 fps, or use Auto in the cache menu for the Blender scene rate, detected sample rate or 30 fps. Steps use the nearest physics tick. Bake FPS is independent.</p>
   <h3>Scrub with physics</h3>
   <p>Choose an animation or Test sway. Drag the timeline above Play or type a time in seconds. Use the reverse triangle to play backwards. Comma and period step by 1/120 second. The blend graph uses the same playhead.</p>
   <p>The green line shows how far the cache has been built. A new seek can take time on a long clip. Drag somewhere else to change the target or press Escape to stop. Open the cache menu to clear the stored poses, change the memory limit or set a preview loop. Set start and Set end use the current playhead. Full clip restores normal playback.</p>

@@ -1,4 +1,4 @@
-# SoftLab 1.22.0 for Blender
+# SoftLab 1.22.1 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
@@ -7,6 +7,25 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 1. Keep the ZIP intact. In Blender 5.3, open **Edit → Preferences → Get Extensions**.
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
+
+## Animation overrides and frame controls in 1.22.1
+
+1. Open **Mica**, select **Hop** and enable **Override for this animation** above the region list. The **Override** badge identifies the clip you are editing. Try changing the belly damping to 80% in **Physics**.
+2. Switch to **Wave**. The **Character** badge means the clip uses the character defaults. Changes here affect every clip that inherits those defaults. Switch back to Hop to see its own setting.
+3. To start Wave from Hop, select **Wave**, choose **Hop** under **Copy settings from…** and click **Copy**. The new override is independent. Copying replaces the destination’s static response, preset links and region switches. The destination keeps its blend keys.
+4. Turn the override off to compare with the defaults. Turning it back on restores your saved values. **Reset** discards this clip’s saved override and returns to inherited settings.
+
+Each override saves stiffness, damping, surface cohesion, gravity, max travel, the preset link and the on/off switch for every region. Static preset blending changes these same settings. Paint, names, brush settings and the region list belong to the character. Adding or deleting a region affects all clips. The **All physics** switch is global. Enabled blend keys drive linked regions during playback and baking. Uncheck **Use keys** to edit static settings, or unlink an individual region under **Switch as**.
+
+**Save project** and **Save setup** preserve overrides. On a character sent from Blender, wait for **Regions synced** and save the .blend. Action links survive renaming. For independent action settings use **Motion → Actions**. A combined Blender Timeline export is one motion. If a clip has no unique action link, send the action separately. Up to 256 overrides can be stored per character.
+
+Single bakes, batches and combined GLBs use each chosen animation’s settings. **Override** appears on the affected rows. Muting every region on a clip with an override produces a neutral bake when the character has paint. Combined compression keeps clips with different active regions separate, which can require a larger shape budget. Select fewer clips or raise the shape cap if needed.
+
+### Navigate by frame
+
+- The **F** field uses clip-local frame numbers. Frame **1** is 0 seconds. At **30 fps**, frame **40** is **1.300 s**. Use the buttons beside the field or the **[** and **]** keys to move one frame. Comma and period still move one physics tick.
+- Type a preview rate from **1 to 120 fps**, including fractional rates. The setting applies to all clips in the current character and is saved with the setup. Choose **Auto** in the cache menu to use the linked Blender scene rate when available. For GLB files, Auto uses evenly spaced animation samples when recognizable and otherwise uses 30 fps.
+- Frame positions are calculated from the start each time and rounded to the nearest 1/120 second. The final frame reaches the end of the clip even if the last interval is shorter. Changing preview FPS keeps the current time. Playback speed and bake sample rate remain independent.
 
 ## Scrub with physics in 1.22
 
@@ -46,7 +65,7 @@ Choose **Save project** or press **Ctrl+S** (**⌘S** on Mac). The browser downl
 3. Choose **Save project**. Reopen the downloaded file through **Open → Open project**, drop it into the editor, or use **Open SoftLab Project** in Blender’s sidebar. The original GLB can be offline.
 4. Press **Play** to restart simulation at the saved pose. Open **Bake GLB** to check the batch selection and quality.
 
-The file contains one copy of the source GLB, including its rig, embedded textures and source clips. It stores the region list, active selection, weights, mute switches, brush and physics settings, preset links, per-clip keys, camera, display, playback speed, comparison split, single and batch bake options and recent batch history. Only animations present in the source can travel with a project. Use **Motion → Actions** when sending several actions from Blender.
+The file contains one copy of the source GLB, including its rig, embedded textures and source clips. It stores the region list, active selection, weights, mute switches, brush and physics settings, preset links, per-clip keys and overrides, preview frame rate, camera, display, playback speed, comparison split, single and batch bake options and recent batch history. Only animations present in the source can travel with a project. Use **Motion → Actions** when sending several actions from Blender.
 
 **Keep your baked GLBs separately.** The project excludes finished exports, pending Blender results, solver state, undo history and the user’s preset library. Playback starts paused. A downloaded result may show **Needs review** until baked again. Export custom presets through **My presets** to move the entire library.
 
@@ -84,7 +103,7 @@ For help, open **Character guide → Support report**, review the text and choos
 
 ## Batch baking
 
-Try **Mica → Bake GLB → Batch**. Select **Wave** and **Hop**, leave **30 fps** and **Auto** selected, then click **Bake selected**. Each clip uses its own blend keys and a snapshot of the same painted regions. You can override quality and looping by row. A seamless loop needs matching poses and blend values at both ends. Use **Single clip** for test motions or a per-mesh estimate.
+Try **Mica → Bake GLB → Batch**. Select **Wave** and **Hop**, leave **30 fps** and **Auto** selected, then click **Bake selected**. Each clip uses shared paint with its own blend keys and effective region settings. You can override quality and looping by row. A seamless loop needs matching poses and blend values at both ends. Use **Single clip** for test motions or a per-mesh estimate.
 
 SoftLab checks each clip first and skips blocked rows with an explanation. Jobs run one at a time. **Stop** keeps completed results. Click **Retry** on a failed row or **Retry failed** to run just the failed jobs. The original motion, playhead and selected region return after the batch.
 

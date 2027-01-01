@@ -173,7 +173,7 @@ class SOFTLAB_OT_send_selected(bpy.types.Operator):
                 binding.regions = RegionSync(binding, folder.parent)
                 previous = playback.choices(rig)
                 binding.target = dict(
-                    rig=rig.name,
+                    rig=rig.name, fps=binding.rate,
                     clips=binding.clip_targets(rig, previous),
                     tests=[k[0][5:] for k in previous if k[0].startswith('TEST:')])
                 return path

@@ -72,6 +72,12 @@ export class PlaybackCache {
 
   refresh() {
     const r = this.rig, layers = r.regions;
+    // A quick round trip to another motion may restore the same recipe
+    // but reset the live solver. Keep checkpoints and restore the cursor.
+    if (this.motionRevision !== r.motionRevision) {
+      this.motionRevision = r.motionRevision;
+      this.detach();
+    }
     const different = this.motion !== r.motion || this.layers !== layers;
     if (!different && this.revision === layers.editRevision &&
         this.link === r.blenderLink && this.projectIds === r.projectIds) return false;

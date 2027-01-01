@@ -1,5 +1,6 @@
 import { bakeBlend, bakePlan, bakeGLB, loopIssue } from './bake.js';
 import { bindBatch } from './batch-dialog.js';
+import { motionSpec } from './blend-keys.js';
 
 const $ = (id) => document.getElementById(id);
 export function outputFile(r, name) {
@@ -151,7 +152,7 @@ export function bindBake(editor) {
       const plan = bakePlan(r, opts());
       $('bakeTarget').textContent = targetText(r, send, plan);
       showChecks(plan);
-      const regions = editor.regions.items.filter((a) => a.enabled && a.count).length;
+      const regions = plan.regionCount;
       const auto = compression.value === 'auto';
       hint.textContent = plan.compressed
         ? (auto ? 'Auto chose compression. ' : '') +
@@ -170,6 +171,8 @@ export function bindBake(editor) {
         plan.duration.toFixed(2) + ' s',
         plan.samples + ' samples',
         regions + ' region' + (regions === 1 ? '' : 's'),
+        ...(r.regions.profiles.entries.size ? [r.regions.profiles.forId(motionSpec(r, motion.value)?.id)
+          ? 'Animation override' : 'Character defaults'] : []),
         plan.blendTrack ? plan.blendTrack.keys.length + ' blend key' +
           (plan.blendTrack.keys.length === 1 ? '' : 's') + ' (' + plan.blendTrack.interpolation + ')' : 'Static settings',
       ].join(' · ');

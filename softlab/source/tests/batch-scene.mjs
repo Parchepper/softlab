@@ -20,16 +20,20 @@ const saved = await link.regions();
 assert(!saved.warning, saved.warning);
 if (restore) {
   layers.loadLinked(saved);
+  assert.equal(layers.frameRate,25);
   const analysis = list();
   for (const [name, val] of [['Hop',23],['Wave',71]]) {
     const clip = analysis.clips.find(c => c.label === 'New ' + name);
     assert(clip?.id.startsWith('action:'), name);
+    rig.changeMotion(clip.motion);
+    assert.equal(layers.current.parameters.rigDamping,name==='Hop' ? 69 : 22);
+    assert.equal(clip.overridden,name==='Hop');
     assert.equal(trackFor(rig, clip.motion).keys[0][1], val);
     const job = makeJob(rig, analysis, clip, 30, 'compressed', false);
     assert.equal(statusOf(clip, job, clip.previous, null, link), 'Current');
   }
   const duplicate = analysis.clips.find(c => c.label === 'Copy');
-  assert(duplicate && !trackFor(rig, duplicate.motion) && !duplicate.previous);
+  assert(duplicate && !trackFor(rig, duplicate.motion) && !duplicate.previous && !duplicate.overridden);
   console.log('PASS  Stable keys and batch history after Blender rename, copy, save and reopen');
 } else {
   const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,new DataView(bytes).getUint32(12,true))));
@@ -39,6 +43,10 @@ if (restore) {
   layers.setParameters(layers.current.parameters, 'abdomen');
   const source = list().clips.filter(c => ['Hop','Wave'].includes(c.label));
   assert.equal(source.length, 2);
+  rig.changeMotion(source.find(c=>c.label==='Hop').motion);
+  layers.override('on');
+  layers.setParameters({...layers.current.parameters,rigDamping:69});
+  layers.setFrameRate(25);
   layers.blendTracks = source.map(c => ({ id:c.id, enabled:true, interpolation:'linear',
     keys:[[0,c.label === 'Hop' ? 23 : 71], [90,85]] }));
   const analysis = list();
@@ -50,4 +58,5 @@ if (restore) {
   const info = await link.info();
   assert(jobs.every(j => info.receipts[j.index] === link.receipts[j.index]));
   console.log('PASS  Both clips and settings delivered to Blender');
+  console.log('PASS  Animation overrides and frame rate staged on the original rig');
 }

@@ -5,7 +5,8 @@ import { previewRefresh, confirmRefresh } from './project-refresh.js';
 import { bindReport } from './diagnostics.js';
 import { bindTimeline } from './blend-timeline.js';
 import { bindPlayback } from './playback.js';
-import { trackFor } from './blend-keys.js';
+import { bindOverrides } from './override-ui.js';
+import { motionSpec, trackFor } from './blend-keys.js';
 import { pairFor } from './preset-pairs.js';
 import { showLocalState } from './blender.js';
 import { bindBake } from './bake-dialog.js';
@@ -59,6 +60,7 @@ export class CharacterEditor {
     this.bonePaint = bindBonePaint(this);
     this.timeline = bindTimeline(this);
     this.playback = bindPlayback(this);
+    this.overrides = bindOverrides(this);
     this.presets = bindPresets(this);
     this.projects = bindProjects(this);
   }
@@ -195,6 +197,7 @@ export class CharacterEditor {
       }
       this.solo();
       this.showRegion();
+      this.overrides.render();
       this.regionTab(false);
       this.selectTool('paint');
       this.display(0);
@@ -501,11 +504,18 @@ export class CharacterEditor {
   }
   restart() {
     this.presets.finishBlend();
+    const scope = this.regions.profiles.active;
     this.time = 0;
     this.acc = 0;
     this.rig.changeMotion($('rigMotion').value);
     this.playback.restart();
+    if (scope !== this.regions.profiles.active) {
+      this.presets.scopeChanged();
+      this.showRegion();
+    }
     this.timeline.sync();
+    this.overrides.render();
+    this.updateHint();
     this.view.dirty = true;
   }
   canTest() {
@@ -632,9 +642,11 @@ export class CharacterEditor {
     $('enableRig').checked = data.enabled !== false;
     if ([...$('rigMotion').options].some((o) => o.value === data.motion))
       $('rigMotion').value = data.motion;
-    else if (this.regions.blendTracks.length) {
+    else if (this.regions.blendTracks.length || this.regions.profiles.entries.size) {
       const motions = [...$('rigMotion').options];
-      const keyed = motions.find(o => o.value.startsWith('clip-') && trackFor(this.rig, o.value)) ||
+      const keyed = motions.find(o => o.value.startsWith('clip-') &&
+        this.regions.profiles.forId(motionSpec(this.rig, o.value)?.id)) ||
+        motions.find(o => o.value.startsWith('clip-') && trackFor(this.rig, o.value)) ||
         motions.find(o => trackFor(this.rig, o.value));
       if (keyed) $('rigMotion').value = keyed.value;
     }
@@ -814,7 +826,8 @@ export class CharacterEditor {
     });
     window.addEventListener('keydown', (e) => {
       if (!this.rig || document.querySelector('dialog[open]') || e.altKey ||
-          e.target === $('keySeconds') || e.target === $('previewTime')) return;
+          e.target === $('keySeconds') || e.target === $('previewTime') ||
+          e.target === $('frameNumber') || e.target === $('previewFps')) return;
       const key = e.key.toLowerCase();
       if (key === 'escape' && this.playback.cancel()) { e.preventDefault(); return; }
       if (e.ctrlKey || e.metaKey) {
@@ -854,6 +867,8 @@ export class CharacterEditor {
         ' ': () => this.setPlaying(!this.playing),
         '.': () => $('rigStep').click(),
         ',': () => this.playback.step(-1),
+        '[': () => this.playback.stepFrame(-1),
+        ']': () => this.playback.stepFrame(1),
         1: () => this.display(0),
         2: () => this.display(1),
         3: () => this.display(2),

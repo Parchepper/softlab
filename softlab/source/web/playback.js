@@ -1,6 +1,7 @@
 import { PlaybackCache, clampTick, tickAt, tickTime } from './playback-cache.js';
 import { driveBlend } from './preset-pairs.js';
 import { valueAt } from './blend-keys.js';
+import { automaticRate, frameClock } from './frames.js';
 
 const $ = id => document.getElementById(id);
 const MiB = 1024 ** 2;
@@ -11,12 +12,33 @@ export function bindPlayback(editor) {
   const bar = $('motionTimeline'), slider = $('motionScrub'), field = $('previewTime');
   const menu = $('cacheMenu'), budget = $('cacheLimit'), state = $('cacheState');
   const reverse = $('reversePlay');
+  const frame = $('frameNumber'), fps = $('previewFps');
+  let clock;
   let cache, spec, target = null, direction = 1, live = '', start = 0, end = 0;
   let previousStatus, previousTick, enabled = true;
   const position = () => tickAt(editor.time, spec);
   const seconds = tick => tickTime(tick, spec).toFixed(3);
   const current = () => target ?? position();
   const active = () => $('enableRig').checked && !!cache.count;
+
+  function refreshFrames() {
+    if (!spec) return;
+    const auto = automaticRate(editor.rig);
+    const custom = editor.regions.frameRate;
+    const rate = custom || auto.fps;
+    clock = frameClock(spec, rate);
+    fps.value = +rate.toFixed(4);
+    frame.max = clock.end;
+    frame.title = 'Frame 1 to ' + clock.end + ' · Frame 1 starts at 0 s';
+    const source = custom ? 'Manual' : auto.source;
+    fps.title = source + ' · Type a preview rate from 1 to 120 fps. Use Auto in the cache menu to reset.';
+    $('fpsSource').textContent = source;
+    $('autoFps').disabled = !custom;
+    draw(true);
+  }
+  function stepFrame(direction) {
+    if (spec) seek(clock.step(current(), direction));
+  }
 
   function draw(force = false) {
     if (!spec) return;
@@ -26,6 +48,9 @@ export function bindPlayback(editor) {
       slider.value = tick;
       slider.setAttribute('aria-valuetext', seconds(tick) + ' seconds');
       if (document.activeElement !== field || force) field.value = seconds(tick);
+      if (document.activeElement !== frame || force) frame.value = clock.frameAt(tick);
+      $('prevFrame').disabled = tick <= 0;
+      $('nextFrame').disabled = tick >= spec.ticks;
     }
     const ready = cache.bytes && active() ? cache.through / spec.ticks : 0;
     const status = !enabled ? 'Physics off' : !cache.count ? 'No weights' :
@@ -83,6 +108,7 @@ export function bindPlayback(editor) {
     slider.max = spec.ticks;
     field.max = seconds(spec.ticks);
     $('previewEnd').textContent = '/ ' + spec.duration.toFixed(2) + ' s';
+    refreshFrames();
     configureRange();
   }
   function attach() {
@@ -229,6 +255,21 @@ export function bindPlayback(editor) {
   }
 
   slider.oninput = () => seek(+slider.value);
+  frame.onfocus = fps.onfocus = () => editor.setPlaying(false);
+  frame.onchange = () => {
+    if (Number.isFinite(frame.valueAsNumber)) seek(clock.tickOf(frame.valueAsNumber));
+    draw(true);
+  };
+  frame.onkeydown = fps.onkeydown = e => { if (e.key === 'Enter') e.currentTarget.blur(); };
+  $('nextFrame').onclick = () => stepFrame(1);
+  $('prevFrame').onclick = () => stepFrame(-1);
+  fps.onchange = () => {
+    const value = fps.valueAsNumber;
+    if (value >= 1 && value <= 120) editor.regions.setFrameRate(value);
+    else editor.notify('Enter a preview rate between 1 and 120 fps.');
+    refreshFrames();
+  };
+  $('autoFps').onclick = () => { editor.regions.setFrameRate(0); refreshFrames(); };
   field.onfocus = () => editor.setPlaying(false);
   field.onchange = () => { seek(field.valueAsNumber * 120); draw(true); };
   field.onkeydown = event => { if (event.key === 'Enter') field.blur(); };
@@ -259,7 +300,7 @@ export function bindPlayback(editor) {
   $('rangeIn').onclick = () => { start = current(); configureRange(); };
   $('rangeOut').onclick = () => { end = current(); configureRange(); };
   $('fullRange').onclick = () => { start = 0; end = spec.ticks; configureRange(); };
-  return { attach, restart, seek, step, advance, interact, pump, playing, resume, cancel,
+  return { attach, restart, seek, step, stepFrame, refreshFrames, advance, interact, pump, playing, resume, cancel,
     get target() { return target; },
     get time() { return target !== null ? tickTime(target, spec) : editor.time; },
   };

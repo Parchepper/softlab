@@ -433,9 +433,11 @@ export class Rig {
     else this.e.ch_skin();
   }
   changeMotion(id) {
+    this.motionRevision = (this.motionRevision || 0) + 1;
     this.mixer.stopAllAction();
     this.action = null;
     this.motion = id;
+    this.regions?.activateMotion?.(id);
     if (id.startsWith('clip-')) {
       this.action = this.mixer
         .clipAction(this.clips[Number(id.slice(5))])

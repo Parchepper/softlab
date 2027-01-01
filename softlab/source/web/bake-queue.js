@@ -1,4 +1,5 @@
-import { bakeBlend, bakeGeometry, bakeGLB, bakePlan, loopIssue } from './bake.js';
+import { bakeBlend, bakeGeometry, bakeGLB, bakePlan, exportLayers, loopIssue } from './bake.js';
+import { ClipProfiles } from './overrides.js';
 import { motionSpec, validateTracks } from './blend-keys.js';
 import { bindingDigest, clipDigest, fingerprint, remember } from './bake-history.js';
 import { pairFor } from './preset-pairs.js';
@@ -18,16 +19,15 @@ export function batchName(file, index, clip) {
 // Compute the large shared inputs once per dialog, independent of zoom,
 // preview frame, brush, active layer or the currently animated preset value.
 export function inspectClips(r, enabled) {
-  const layers = r.regions.items.filter(l => l.enabled && l.count);
+  const binding = bindingDigest(r), signatures = new Map(), masks = new Map();
   // This identifies the bake algorithm, not the editor release. The
   // preview cache leaves 1.21 bakes valid if the recipe hasn't changed.
-  const shared = fingerprint(['softlab-1.21.0', bindingDigest(r), ...layers.flatMap(l =>
-    [l.values, physicsSliders.map(k => l.parameters[k]), pairFor(l)?.id || ''])]);
   let geometry, error;
   try {
     if (!enabled) throw Error('Turn on All physics in Regions before baking.');
-    if (!r.regions.simulated) throw Error('Paint or enable at least one region before baking.');
-    geometry = bakeGeometry(r);
+    if (!r.regions.items.some(l => l.count && (l.enabled || r.regions.profiles.entries.size)))
+      throw Error('Paint or enable at least one region before baking.');
+    if (!r.regions.profiles.entries.size) geometry = bakeGeometry(r);
   } catch (e) { error = e.message; }
   const clips = r.clips.map((clip, i) => {
     const motion = 'clip-' + i, spec = motionSpec(r, motion);
@@ -40,8 +40,29 @@ export function inspectClips(r, enabled) {
       t.id.replace(/^clip:[0-9]+:/, '') === clip.name);
     const unknown = (!!dest && !dest.id) || unassigned;
     const previous = r.regions.bakeRecords.find(entry => entry.id === id);
+    const override = r.regions.profiles.forId(id);
+    const layers = r.regions.forMotion(motion).filter(l => l.enabled && l.count);
+    const params = layers.map(l => [physicsSliders.map(k => l.parameters[k]), pairFor(l)?.id || '']);
+    const scope = JSON.stringify([layers.map(l => l.color), params]);
+    if (!signatures.has(scope)) signatures.set(scope, fingerprint(['softlab-1.21.0', binding,
+      ...layers.flatMap((l, j) => [l.values, ...params[j]])]));
+    const shared = signatures.get(scope);
+    let layout = geometry;
+    if (!layout && !error) {
+      const painted = exportLayers(r, motion);
+      const key = painted.map(l => l.color).join('');
+      if (!masks.has(key)) {
+        const result = bakeGeometry(r, painted);
+        // Dialog estimates only need counts. Keep large buffers out of
+        // per-clip metadata, even on a character with many distinct masks.
+        delete result.coverage;
+        masks.set(key, result);
+      }
+      layout = masks.get(key);
+    }
     const signature = fingerprint([shared, id, clipDigest(clip), blendTrack || null]);
     return { index: i, motion, id, unknown, label, duration: clip.duration, mismatch, previous, signature,
+      overridden: !!override, activeRegions: layers.length, geometry: layout,
       keys: blendTrack?.keys.length || 0, filename: batchName(r.fileName, i, label), dest, unassigned };
   });
   return { geometry, error, clips };
@@ -50,7 +71,7 @@ export function inspectClips(r, enabled) {
 export function makeJob(r, info, clip, fps, compression, loop) {
   if (info.error) throw Error(info.error);
   const options = Object.freeze({ motion: clip.motion, fps, compression, loop: !!loop && !clip.mismatch });
-  const plan = bakePlan(r, options, info.geometry);
+  const plan = bakePlan(r, options, clip.geometry || info.geometry);
   if (!clip.id) throw Error('Check the duration of this source animation.');
   const recipe = fingerprint([clip.signature, fps, compression, plan.closed]);
   return Object.freeze({ index: clip.index, label: clip.label, id: clip.id, options, recipe, filename: clip.filename,
@@ -73,13 +94,17 @@ export function statusOf(clip, job, record, output, link) {
 // One detached copy for the whole queue, with no per-job copies of masks,
 // brush history or the source geometry. The modal locks edits while running.
 export function freezeSettings(live) {
-  const items = live.items.map(layer => Object.freeze({
-    ...layer, values: layer.enabled && layer.count ? layer.values.slice() : null,
+  const items = live.profiles.view(live.items, null).map(layer => ({
+    ...layer, values: layer.count ? layer.values.slice() : null,
     parameters: Object.freeze({ ...layer.parameters }), undo: [], redo: [],
   }));
-  return Object.assign(Object.create(Object.getPrototypeOf(live)), live, {
+  const profiles = new ClipProfiles(items, live.profiles.save(live.items));
+  const frozen = Object.assign(Object.create(Object.getPrototypeOf(live)), live, {
+    profiles,
     items, blendTracks: validateTracks(live.blendTracks), animated: null, onChange: null, projectChanged: null, lastBatch: null,
   });
+  profiles.activate(items, motionSpec(live.rig)?.id);
+  return frozen;
 }
 
 export async function runBatch(r, selection, {

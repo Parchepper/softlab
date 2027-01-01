@@ -3,6 +3,7 @@
 import { associateTracks, motionSpec, validateTracks } from './blend-keys.js';
 import { validateRecords } from './bake-history.js';
 import { setupFormat } from './rig.js';
+import { clipId, ClipProfiles } from './overrides.js';
 
 const palette = [
   '#3df9b5',
@@ -170,6 +171,8 @@ export class Regions {
     this.rig = rig;
     this.editRevision = 0;
     this.items = [makeLayer(rig.n, 0)];
+    this.profiles = new ClipProfiles(this.items);
+    this.frameRate = 0;
     this.blendTracks = [];
     this.bakeRecords = [];
     this.animated = null;
@@ -182,6 +185,7 @@ export class Regions {
     return this.items[this.index];
   }
   notifyChange() {
+    this.profiles.capture(this.items);
     ++this.editRevision;
     this.onChange?.();
     this.projectChanged?.();
@@ -192,14 +196,37 @@ export class Regions {
       Object.keys(defaultSettings).every(id => a.parameters[id] === defaultSettings[id]);
   }
   get hasWork() {
-    return !!this.blendTracks.length || !this.defaultLayer || this.current.count > 0;
+    return !!this.profiles.entries.size || !!this.blendTracks.length || !this.defaultLayer || this.current.count > 0;
+  }
+  forMotion(motion) {
+    return this.profiles.view(this.items, clipId(this.rig, motion));
+  }
+  activateMotion(motion) {
+    if (!this.profiles.activate(this.items, clipId(this.rig, motion))) return false;
+    this.animated = null;
+    this.compile();
+    ++this.editRevision;
+    return true;
+  }
+  override(action, sourceMotion) {
+    const source = sourceMotion ? clipId(this.rig, sourceMotion) : null;
+    this.profiles.edit(this.items, clipId(this.rig), action, source);
+    this.animated = null;
+    this.compile();
+    this.notifyChange();
+  }
+  setFrameRate(rate) {
+    if (!Number.isFinite(rate) || (rate !== 0 && (rate < 1 || rate > 120)))
+      throw Error('Choose a preview rate between 1 and 120 fps.');
+    this.frameRate = rate;
+    this.notifyChange();
   }
   // Keep the original objects, histories and selection. Only an untouched
   // starter can be displaced. Commit all new masks with one compile and sync.
   addPainted(entries, example = false) {
     if (!entries.length) return [];
     const a = this.current;
-    const starter = this.defaultLayer && !a.undo.length && !a.redo.length &&
+    const starter = !this.profiles.entries.size && this.defaultLayer && !a.undo.length && !a.redo.length &&
       (example || !a.values.some(Boolean));
     const items = starter ? [] : this.items.slice();
     const first = items.length;
@@ -383,9 +410,11 @@ export class Regions {
       vertices: r.n,
       active: this.index,
       ...(bindings && { clipBindings: bindings }),
+      ...(this.frameRate && { frameRate: this.frameRate }),
+      ...(this.profiles.entries.size && { overrides: this.profiles.save(this.items) }),
       ...(this.blendTracks.length && { blendTracks: validateTracks(this.blendTracks) }),
       ...(this.bakeRecords.length && { bakeRecords: validateRecords(this.bakeRecords) }),
-      regions: this.items.map((a) => encode(r, a)),
+      regions: this.profiles.view(this.items, null).map((a) => encode(r, a)),
     };
   }
   linkedDocument(revision, enabled) {
@@ -442,6 +471,12 @@ export class Regions {
     // Validate the complete document before touching the live masks or history.
     const tracks = validateTracks(data.blendTracks);
     const records = validateRecords(data.bakeRecords);
+    const frameRate = data.frameRate === undefined ? 0 : data.frameRate;
+    if (!Number.isFinite(frameRate) || (frameRate !== 0 && (frameRate < 1 || frameRate > 120)))
+      throw Error('Invalid preview frame rate.');
+    if (data.overrides !== undefined && (!Array.isArray(data.overrides) || data.overrides.length > 256))
+      throw Error('Invalid animation overrides.');
+    const overrides = (data.overrides || []).map(o => ({ ...o }));
     if (!segments && (data.clipBindings || r.blenderLink?.target)) {
       const links = data.clipBindings;
       if (links && (!Array.isArray(links) || links.length !== r.clips.length ||
@@ -454,7 +489,7 @@ export class Regions {
         if (ids.has(previous)) throw Error('Duplicate clip links in this setup.');
         ids.set(previous, motionSpec(r, 'clip-' + i)?.id || previous);
       });
-      for (const entry of [...tracks, ...records]) entry.id = ids.get(entry.id) || entry.id;
+      for (const entry of [...tracks, ...records, ...overrides]) entry.id = ids.get(entry.id) || entry.id;
       validateTracks(tracks);
       validateRecords(records);
     }
@@ -488,8 +523,13 @@ export class Regions {
         redo: [],
       });
     }
+    const profiles = new ClipProfiles(items, overrides);
+    const associated = associateTracks(r, tracks);
     this.lastBatch = null;
-    this.blendTracks = associateTracks(r, tracks);
+    this.blendTracks = associated;
+    this.profiles = profiles;
+    this.frameRate = frameRate;
+    this.profiles.activate(items, clipId(r));
     this.bakeRecords = records;
     this.animated = null;
     this.items = items;

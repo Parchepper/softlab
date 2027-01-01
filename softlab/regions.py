@@ -103,6 +103,41 @@ def _metadata(data):
             meta[key] = target
         result.append(meta)
     out = dict(format=FORMAT, active=data['active'], enabled=data['enabled'], regions=result)
+    if 'frameRate' in data:
+        rate = data['frameRate']
+        _require(type(rate) in (int, float) and (rate == 0 or 1 <= rate <= 120))
+        out['frameRate'] = rate
+    if 'overrides' in data:
+        rows = data['overrides']
+        _require(isinstance(rows, list) and len(rows) <= 256)
+        seen, overrides = set(), []
+        for row in rows:
+            _require(isinstance(row, dict) and type(row.get('enabled')) is bool)
+            key, parts = row.get('id'), row.get('regions')
+            _require(isinstance(key, str) and len(key) <= 128 and key not in seen and
+                     re.fullmatch(r'action:[a-f0-9]{24}:-?\d+|scene:timeline|source:\d+-[a-f0-9]{1,8}:\d+', key))
+            seen.add(key)
+            _require(isinstance(parts, list) and len(parts) == len(colors))
+            remaining, checked = colors.copy(), []
+            for part in parts:
+                _require(isinstance(part, dict) and type(part.get('enabled')) is bool
+                         and part.get('color') in remaining and isinstance(part.get('parameters'), dict))
+                remaining.remove(part['color'])
+                values = {}
+                for field, (low, high, step) in RANGES.items():
+                    if not field.startswith('rig'):
+                        continue
+                    v = part['parameters'].get(field)
+                    _require(type(v) in (int, float) and low <= v <= high and abs(v/step - round(v/step)) < 1e-5)
+                    values[field] = v
+                item = dict(color=part['color'], enabled=part['enabled'], parameters=values)
+                if 'switchAs' in part:
+                    link = part['switchAs']
+                    _require(isinstance(link, str) and re.fullmatch('[a-z]{1,24}', link))
+                    item['switchAs'] = link
+                checked.append(item)
+            overrides.append(dict(id=key, enabled=row['enabled'], regions=checked))
+        out['overrides'] = overrides
     if 'blendTracks' in data:
         out['blendTracks'] = _blend_tracks(data['blendTracks'])
     if 'bakeRecords' in data:

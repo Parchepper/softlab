@@ -1,6 +1,6 @@
 // Multiple actions from one immutable rig. The single-clip Blender return
 // protocol is deliberately separate from this downloadable game asset.
-import { bakeGeometry, bakePlan, channel, extendExisting, unique, writeTakes } from './bake.js';
+import { bakeGeometry, bakePlan, channel, exportLayers, extendExisting, unique, writeTakes } from './bake.js';
 import { GLBWriter } from './glb-writer.js';
 import { axesPerBlock } from './pca.js';
 import { freezeSettings } from './bake-queue.js';
@@ -25,11 +25,19 @@ function sourceDocument(r) {
 
 // Include padded expression channels and the neutral tracks on original
 // clips. Cap the *added* shapes. Never spend that cap on facial targets.
-export function combinedEstimate(r, jobs, options = {}, geometry = bakeGeometry(r)) {
+export function combinedEstimate(r, jobs, options = {}, geometry) {
   const { cap, error } = { ...combinedDefaults, ...options };
   check(Number.isInteger(cap) && cap >= 1 && cap <= 512, 'Choose 1–512 new shapes per mesh.');
   check([1,2,5].includes(error), 'Choose an available RMS error limit.');
   check(jobs.length > 0, 'Select at least one source animation.');
+  // Every animation needs a complete weight vector for the union of
+  // affected meshes, including zeros on meshes muted for that clip.
+  if (r.regions.profiles.entries.size) {
+    const union = new Map();
+    for (const job of jobs)
+      for (const layer of exportLayers(r, job.options.motion)) union.set(layer.color, layer);
+    geometry = bakeGeometry(r, union.values());
+  } else geometry ??= bakeGeometry(r);
   const doc = sourceDocument(r), indices = new Set(), fps = jobs[0].options.fps;
   const { expanded, nodes, affected, previous, old, active } = geometry;
   const plans = jobs.map(job => {
@@ -103,7 +111,27 @@ function sharedPlan(estimate) {
   modes = Math.min(modes, sketch);
   check(modes > 0, 'Not enough memory for shared compression. Select fewer clips or use separate GLBs.');
   return { frames, samples: frames, modes, sketch, ranges, cached: active * frames * 12 <= 48 * MiB,
-    compressed: true, closed: false, affected: geometry.affected, originalCounts: geometry.previous };
+    compressed: true, closed: false, affected: geometry.affected, originalCounts: geometry.previous,
+    coverage: geometry.coverage };
+}
+
+// Fitting a shared compression basis across different enable switches can
+// reintroduce a small displacement into a muted region. Partition by mask.
+function sharedPasses(estimate) {
+  const sets = new Map();
+  for (const p of estimate.flexible) {
+    if (!sets.has(p.maskKey)) sets.set(p.maskKey, []);
+    sets.get(p.maskKey).push(p);
+  }
+  const passes = estimate.plans.filter(p => p.exact).map(p => [[p], p]);
+  let remaining = estimate.limit - estimate.exact, count = sets.size;
+  for (const group of sets.values()) {
+    const budget = Math.floor(remaining / count--);
+    check(budget >= 2, 'Raise the shape cap to keep different animation masks independent.');
+    passes.push([group, sharedPlan({ ...estimate, flexible: group, limit: budget, exact: 0 })]);
+    remaining -= budget;
+  }
+  return passes;
 }
 
 function namedClips(doc, takes) {
@@ -123,7 +151,7 @@ async function assemble(r, estimate, shared, options) {
   const { plans, flexible, geometry, limit } = estimate;
   const writer = new GLBWriter(r.source), doc = writer.doc;
   const passes = shared
-    ? [...plans.filter(p => p.exact).map(p => [[p], p]), [flexible, sharedPlan(estimate)]]
+    ? sharedPasses(estimate)
     : plans.map(p => [[p], p]);
   const all = new Map();
   const widths = new Map(geometry.previous);

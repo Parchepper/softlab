@@ -70,7 +70,7 @@ export class MotionBasis {
   constructor(rig, parts, plan) {
     const vertices = [];
     for (const p of parts)
-      for (let i = p.begin; i < p.begin + p.v; ++i) if (rig.strength[i] > 0.001) vertices.push(i * 3);
+      for (let i = p.begin; i < p.begin + p.v; ++i) if ((plan.coverage || rig.strength)[i] > 0.001) vertices.push(i * 3);
     this.ids = new Uint32Array(vertices);
     this.count = plan.frames;
     this.limit = plan.modes;

@@ -1,26 +1,28 @@
 # SoftLab for Blender
 
-Paint soft-body motion onto a rigged character, scrub through the animation and compare it with the original side by side. Bake several actions back to Blender or export them together in one GLB for Godot.
+Paint soft-body motion onto a rigged character once, then tune the physics for each animation. Scrub through the result beside the original motion. Bake actions back to Blender or export them together in one GLB for Godot.
 
-**[Download SoftLab 1.22.0 beta for Blender (.zip)](./downloads/SoftLab-1.22.0.zip?raw=true)** · Tested with Blender 5.3 · Includes Mica, a rigged robot with two animations
+**[Download SoftLab 1.22.1 beta for Blender (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)** · Tested with Blender 5.3 · Includes Mica, a rigged robot with two animations
 
-## New in 1.22.0 beta
+## New in 1.22.1 beta
 
-**Scrub through an animation with physics.** Jump back to a landing, play it in reverse or step through the rebound. SoftLab keeps the momentum of painted regions at the selected time, even when the animation has no preset blend keys.
+**Give each animation its own physics.** Dampen a walk, let a landing bounce and mute a region during an idle. All three animations share the same painted weights.
 
-- Drag the timeline above **Play** or enter a time in seconds. The green line shows how far the simulation has run.
-- Set a short preview loop to check a movement while you tune the physics. Bakes still use the full selected clips.
-- Change paint, region settings or blend keys, then pause or scrub to see the updated motion. Camera and layout changes keep the cache.
+- Enable **Override for this animation** to change stiffness, damping, surface cohesion, gravity, max travel, preset links and region switches for just that clip.
+- Copy settings from another animation while keeping the destination’s blend keys. Turn an override off to compare it with the character defaults, or use **Reset** to discard it.
+- Type a frame number in **F** or step with `[` and `]`. Preview at 1–120 fps, including fractional rates such as 29.97. Playback speed and bake sample rate stay independent.
 
-The cache runs in the local SoftLab editor. [Learn how to use the cache and adjust its memory limit](./downloads/README.md#scrub-with-physics). Apply a bake to play the result on Blender’s timeline.
+Overrides travel with the Blender character, saved setups and SoftLab projects. Single bakes, batches and combined GLB exports use each animation’s settings.
+
+[Set up animation overrides](./downloads/README.md#tune-physics-for-one-animation) · [Navigate by frame](./downloads/README.md#navigate-by-frame) · [Scrub with cached physics](./downloads/README.md#scrub-with-physics)
 
 ## Try it with Mica
 
 1. In Blender, open **Edit → Preferences → Get Extensions**. Use the top-right menu to choose **Install from Disk**, select the downloaded ZIP intact and enable **SoftLab**.
 2. In the 3D Viewport, press **N**, open **SoftLab** and choose **Mica**. The editor opens in a local browser tab.
-3. Choose **Hop** and press **C**. Drag the timeline to **1.300 s**. Compare Mica’s belly on the right with the original landing on the left.
-4. Scrub back to **0.800 s** and press **Space**. Pause on the landing, then use **comma** and **period** to step through the motion in either direction.
-5. To repeat the landing, open the cache menu at **0.800 s** and choose **Set start**. At **1.550 s**, choose **Set end**. Press **Play**. Choose **Full clip** to reset the loop.
+3. Choose **Hop**, enable **Override for this animation** above the region list and set the belly’s **Damping** to **80%** in **Physics**.
+4. Set the preview to **30 fps**, enter **40** in **F** and press **C**. The view pauses at the landing, 1.300 seconds into the clip. Toggle the override off and on to compare the two settings on the simulated side.
+5. Switch to **Wave**. The **Character** badge means Wave still uses the defaults. Switch back to **Hop** to see your override again.
 
 ## Export Wave and Hop
 
@@ -41,17 +43,17 @@ The cache runs in the local SoftLab editor. [Learn how to use the cache and adju
 
 Select an armature or skinned mesh. In the SoftLab sidebar, set **Motion** to **Actions** and choose **Send Selected Character**. SoftLab includes assigned and stashed actions. Choose **Timeline** instead to capture a blended NLA performance as one clip.
 
-Paint your regions, adjust **Preset blend** during playback and use **Add key** to animate the blend for each clip. Bake your selection to Blender. In **Object Mode**, check the **New** and **Replace** labels under **Returned clips**, then choose **Apply Selected**. You can also use **Apply to Original** for a single result. Wait for **Regions synced** and save the .blend. Keep SoftLab enabled for automatic switching in the Action Editor.
+Paint your regions and enable an override on any action that needs its own response. To vary the response during the action, adjust **Preset blend** and use **Add key**. Enabled keys drive linked regions during playback and baking. Bake your selection to Blender. In **Object Mode**, check the **New** and **Replace** labels under **Returned clips**, then choose **Apply Selected**. You can also use **Apply to Original** for a single result. Wait for **Regions synced** and save the .blend. Keep SoftLab enabled for automatic switching in the Action Editor.
 
 **Needs bake** selects new, changed and unverified clips. Retry a failed job without repeating completed bakes. The **Batch** tab can also package separate GLBs in a ZIP for sets up to 128 MiB.
 
 ## Save and reopen a project
 
-**Save your character and physics in one `.softlab` project.** Move the file to another computer or reopen it later without finding the original GLB. Your rig, embedded textures, source clips, painted regions, blend keys, view and bake settings travel together.
+**Save your character and physics in one `.softlab` project.** Move the file to another computer or reopen it later without finding the original GLB. Your rig, embedded textures, source clips, painted regions, animation overrides, blend keys, preview rate, view and bake settings travel together.
 
 - **Save project** (**Ctrl+S** or **⌘S**) downloads a fresh copy. Use **Open SoftLab Project** in Blender’s sidebar to reopen it and send bakes back to Blender.
 - **Local recovery** keeps one optional backup in your Blender profile. Turn it on for the session and wait for the saved time. Use **Recover SoftLab Project** in the sidebar to resume after an interruption.
-- **Open → Update animations from GLB** checks a new export against the current mesh and rig. Review the added or revised clips before carrying your paint and blend keys over.
+- **Open → Update animations from GLB** checks a new export against the current mesh and rig. Review the added or revised clips before carrying your paint, overrides and blend keys over.
 
 A project includes the model. To share settings without the character, use **Save setup**. Keep finished baked GLBs separately.
 
@@ -64,6 +66,8 @@ Both views share one camera and playhead.
 | **C** | Open or close the side-by-side comparison. |
 | Hold **O** | See the original at full width. Release to return. |
 | **Space** | Pause or resume playback. |
+| **F** field | Jump to a clip-local frame. Frame 1 starts at 0 seconds. |
+| `[` / `]` | Step back or forward by one preview frame. |
 | **Comma (,)** / **Period (.)** | Step back or forward by one physics tick (1/120 second). |
 | Reverse triangle | Play backwards or pause reverse playback. |
 | **Esc** while seeking | Stop at the last computed pose. |
@@ -73,6 +77,6 @@ Both views share one camera and playhead.
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 1.22.0](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md), [full user guide](./softlab/README.md) or [instructions to rebuild and test SoftLab 1.22.1](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

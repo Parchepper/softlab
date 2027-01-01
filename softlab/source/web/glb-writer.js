@@ -179,13 +179,13 @@ function normalDerivative(base, faces, delta, out, rest, invLength) {
   }
 }
 
-export function shapeWriter(writer, r, part, primitive, linear = false) {
+export function shapeWriter(writer, r, part, primitive, linear = false, coverage) {
   const { begin, v, first, faces, attr } = part;
   const Index = v > 65535 ? Uint32Array : Uint16Array;
   const active = [],
     ring = new Uint8Array(v);
   for (let i = 0; i < v; i++)
-    if (r.strength[begin + i] > 0.001) {
+    if ((coverage || r.strength)[begin + i] > 0.001) {
       ring[i] = 1;
       active.push(i);
     }

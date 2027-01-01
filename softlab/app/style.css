@@ -3069,3 +3069,81 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   #scrubRail { margin-inline: 4px; }
 }
 
+
+/* Animation physics and the shared preview clock. */
+#clipSettings {
+  --surface: #101620; --link: var(--accent); --caption: #b8c5d6;
+  border-bottom: 1px solid #ffffff20; padding: 0 0 11px; margin: 0 0 8px;
+  font-size: 12px; line-height: 1.45; min-width: 0;
+}
+#clipSettings .clipHeading { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+#clipLabel { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#clipScope {
+  font-size: 11px; font-weight: 550; padding: 1px 7px; color: var(--caption);
+  background: #0003; border: 1px solid #ffffff0f; border-radius: 4px;
+}
+#clipSettings.overridden #clipScope { background: #336f643d; color: #87f1c6; border-color: #50b99150; }
+#clipSettings #overrideSwitch {
+  display: inline-flex; align-items: center; color: inherit; gap: 7px; margin: 8px 0 0;
+  font: inherit; cursor: pointer; width: auto;
+}
+#overrideHint { font-size: 11.5px; color: var(--caption); margin: 4px 0 0; }
+#copyOptions { display: flex; align-items: center; gap: 4px; margin-top: 8px; min-width: 0; }
+#copyOptions :is(button,select) {
+  padding: 3px 7px; border: 1px solid #ffffff14; min-height: 26px;
+  font: 500 12px/1.25 Inter,sans-serif; color: #eff5fb; border-radius: 4px; background: #ffffff12;
+}
+#copyOptions select { flex: 1; width: 0; min-width: 60px; appearance: auto; background: var(--surface); }
+#copyOptions button:enabled:hover { background: #ffffff28; }
+#copyOptions #copyOverride:enabled { color: var(--link); }
+[data-layout="blender"] #clipSettings {
+  --surface: #242424; --link: #b3d4ff; --caption: #c0c0c0; border-bottom-color: #242424;
+}
+[data-layout="blender"] #clipSettings.overridden #clipScope { background: #355a86; color: #fff; border-color: #4a74a6; }
+#motionTimeline { width: min(850px, calc(100% - 24px)); }
+#frameTools, #fpsControl {
+  font: inherit; display: flex; flex: none; gap: 3px; align-items: center; color: #c4cbd3;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#frameTools { border-radius: 4px; border: 1px solid #ffffff14; background: var(--well); gap: 0; }
+#frameTools label { color: var(--cursor-color); font-size: 11px; font-weight: 600; margin-left: 2px; }
+#fpsControl { margin: 0 4px 0 3px; }
+#frameTools > button {
+  border: 0; box-shadow: none; width: 20px; height: 22px; padding: 0; min-height: 0;
+  border-radius: 3px; background: transparent; color: inherit; font: 18px/1 Inter,sans-serif;
+}
+#frameTools > button:enabled:hover { background: #ffffff22; color: #fff; }
+#frameNumber, #previewFps {
+  border-radius: 3px; min-height: 0; height: 22px; border: 0; font: inherit; width: 49px;
+  color: #f5f7ff; text-align: center; padding: 0 2px; background: var(--well); appearance: textfield;
+}
+#previewFps { width: 55px; border: 1px solid #ffffff12; }
+#frameNumber::-webkit-inner-spin-button, #previewFps::-webkit-inner-spin-button { appearance: none; }
+#fpsSource { font-size: 11px; text-align: right; }
+#motionTimeline .cacheSheet { max-height: min(50vh, 360px); }
+@container (max-width: 715px) {
+  #previewEnd { display: none; }
+  #cacheMenu summary { width: 95px; }
+  #cacheMenu summary i:first-child { display: none; }
+}
+@container (max-width: 520px) {
+  #motionTimeline { flex-wrap: wrap; justify-content: center; row-gap: 2px; }
+  #scrubRail { order: -1; flex: 1 0 calc(100% - 14px); margin: 0 7px; }
+  #frameTools > button { width: 17px; }
+  #frameNumber, #previewFps { width: 42px; }
+  #fpsControl { margin: 0 2px; }
+  #motionTimeline #cacheMenu summary { width: 76px; }
+  #cacheMenu summary i { display: none; }
+  #previewTime { width: 54px; }
+  #rigStage.hasTimeline #splitHandle { bottom: 178px; }
+  [data-layout="blender"] #rigStage.hasTimeline #splitHandle { bottom: 125px; }
+}
+@container (max-width: 380px) {
+  #motionTimeline { padding-inline: 2px; gap: 1px; }
+  #frameTools label { display: none; }
+  #fpsControl { font-size: 10px; gap: 0; }
+  #frameNumber { width: 34px; }
+  #previewTime { width: 45px; padding: 0 2px; }
+  #motionTimeline #cacheMenu summary { width: 68px; padding: 0; font-size: 10px; }
+}
+

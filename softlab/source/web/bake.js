@@ -41,17 +41,26 @@ export function loopIssue(clip) {
 // Resolve the export dialog's motion, which may differ from the preview.
 export function bakeBlend(r, motion) {
   const track = trackFor(r, motion);
-  const blendTrack = track?.enabled && r.regions.items.some(l => l.enabled && l.count && pairFor(l)) ? track : null;
+  const blendTrack = track?.enabled && r.regions.forMotion(motion).some(l => l.enabled && l.count && pairFor(l)) ? track : null;
   const matchedEnds = !blendTrack || valueAt(track, 0) === valueAt(track, motionSpec(r, motion).ticks);
   return { blendTrack, matchedEnds };
 }
 
-export function bakeGeometry(r) {
+// Generate coverage from the requested animation, even when a different
+// clip is visible. The solver writes offsets for active vertices only.
+export function bakeGeometry(r, layers) {
+  let coverage;
+  if (layers) {
+    coverage = new Uint8Array(r.n);
+    for (const { values } of layers)
+      for (let i = 0; i < r.n; ++i) if (values[i] > .001) coverage[i] = 1;
+  }
+  const weights = coverage || r.strength;
   const affected = new Set();
   let active = 0;
   for (const p of r.parts) {
     for (let k = p.begin; k < p.begin + p.v; k++)
-      if (r.strength[k] > 0.001) {
+      if (weights[k] > 0.001) {
         affected.add(p.nodeIndex);
         active++;
       }
@@ -68,11 +77,22 @@ export function bakeGeometry(r) {
       nodes.get(id).vertices += part.v;
     }
   const old = [...previous.values()].reduce((a, b) => a + b, 0);
-  return { affected, active, expanded, previous, nodes, old };
+  return { affected, active, expanded, previous, nodes, old, coverage };
+}
+
+export function exportLayers(r, motion) {
+  const layers = r.regions.forMotion(motion);
+  const active = layers.filter(layer => layer.enabled && layer.count);
+  // An intentionally muted animation can still be exported. Its targets
+  // are neutral and clear the previous animation's shape weights.
+  if (!active.length && motion?.startsWith('clip-') && r.regions.profiles.entries.size)
+    return layers.filter(layer => layer.count);
+  return active;
 }
 
 export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometry) {
-  check(r.regions?.simulated, 'Paint a region or enable an existing region before baking.');
+  const layers = exportLayers(r, motion);
+  check(layers.length, 'Paint a region or enable an existing region before baking.');
   check([5, 10, 15, 24, 30, 60].includes(fps), 'Choose an available sample rate.');
   const idx = /^clip-\d+$/.test(motion) ? Number(motion.slice(5)) : -1;
   const clip = r.clips[idx];
@@ -80,7 +100,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
     kick = motion === 'nudge';
   check(clip || sway || kick || motion === 'rest', 'Choose a motion to bake.');
   if (kick)
-    check(r.totalSelected && r.regions.current.enabled, 'Select a painted, enabled region for Nudge.');
+    check(r.totalSelected && r.regions.forMotion(motion)[r.regions.index].enabled, 'Select a painted, enabled region for Nudge.');
   const duration = clip ? clip.duration : sway ? TAU / 4.2 : 2;
   check(Number.isFinite(duration) && duration >= frameSeconds, 'Choose a clip with a nonzero duration.');
   const { blendTrack, matchedEnds } = bakeBlend(r, motion);
@@ -88,7 +108,8 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   check(['auto', 'compressed', 'high', 'exact'].includes(compression), 'Choose a blend shape mode.');
   check(duration <= 3600, 'For clips over an hour, send a shorter Timeline range.');
   const ticks = Math.round(duration * 120);
-  const { affected, active, expanded, previous, nodes, old } = geometry || bakeGeometry(r);
+  const { affected, active, expanded, previous, nodes, old, coverage } = geometry ||
+    bakeGeometry(r, r.regions.profiles.entries.size ? layers : null);
   const fullIntervals = Math.min(ticks, Math.max(1, Math.round(duration * fps)));
   const full = fullIntervals + (closed ? 0 : 1);
   const allowed =
@@ -146,6 +167,9 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
     sourceName,
     outputName: unique(sourceName + '_Baked', new Set(r.clips.map(c => c.name))),
     meshStats: [...nodes.values()].map(node => ({ ...node, added: shapes })),
+    coverage,
+    maskKey: layers.filter(l => l.enabled).map(l => l.color).join(''),
+    regionCount: layers.filter(l => l.enabled).length,
     blendTrack,
     closed,
     kick,
@@ -263,7 +287,7 @@ function prepareGroup(writer, r, id, plan) {
       primitive.attributes.JOINTS_1 === undefined,
       'Export the selected mesh with at most four bone influences per vertex.',
     );
-    return shapeWriter(writer, r, p, primitive, plan.compressed);
+    return shapeWriter(writer, r, p, primitive, plan.compressed, plan.coverage);
   });
   const part = parts.find((p) => p.mesh.morphTargetInfluences?.length === old);
   const fit = plan.compressed ? new MotionBasis(r, parts, plan) : null;
@@ -419,6 +443,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
       await pulse(true);
     }
     r.changeMotion(clipPlan.kick ? 'rest' : motion);
+    if (plan.coverage) local.fill(0);
     r.poseAt(normalized(-warm));
     r.e.ch_reset();
     // Also clear a keyed preview when exporting an unkeyed motion.

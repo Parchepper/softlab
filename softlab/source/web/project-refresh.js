@@ -92,7 +92,7 @@ export function previewRefresh(original, next, project) {
   });
   const motion = m => m.startsWith('clip-') ? 'clip-' + remap[+m.slice(5)] : m;
   const setup = { ...project.setup, id: next.id, file: next.fileName, motion: motion(project.setup.motion) };
-  for (const field of ['blendTracks', 'bakeRecords'])
+  for (const field of ['blendTracks', 'bakeRecords', 'overrides'])
     if (setup[field]) setup[field] = setup[field].map(t => ({ ...t, id: ids.get(t.id) }));
   const { single, batch } = project.bake;
   const rows = batch.rows.length ? clips.map(() => ({ checked: true, mode: '', loop: true })) : [];

@@ -43,7 +43,7 @@ export function validateSettings(project) {
       /^source:\d+-[a-f0-9]{1,8}:\d+$/.test(clip.id) && !ids.has(clip.id));
     ids.add(clip.id);
   }
-  for (const entries of [setup.blendTracks, setup.bakeRecords]) {
+  for (const entries of [setup.blendTracks, setup.bakeRecords, setup.overrides]) {
     if (entries === undefined) continue;
     check(Array.isArray(entries) && entries.every(t => ids.has(t?.id)));
   }
@@ -80,6 +80,11 @@ export function snapshotProject(r, view, bake) {
   // Carry only curves for animations in the file. Live Action references
   // and the local helper's opaque receipt identifiers stay with Blender.
   delete saved.clipBindings;
+  const sceneFps = r.blenderLink?.target?.fps;
+  if (!saved.frameRate && Number.isFinite(sceneFps) && sceneFps >= 1 && sceneFps <= 120)
+    saved.frameRate = sceneFps;
+  if (saved.overrides) saved.overrides = saved.overrides.filter(t => portable.has(t.id))
+    .map(t => ({ ...t, id: portable.get(t.id) }));
   if (saved.blendTracks) saved.blendTracks = saved.blendTracks.filter(t => portable.has(t.id))
     .map(t => ({ ...t, id: portable.get(t.id) }));
   if (saved.bakeRecords) saved.bakeRecords = saved.bakeRecords.filter(t => portable.has(t.id))

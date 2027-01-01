@@ -14,7 +14,7 @@ export function bindPresets(editor) {
   const submit = $('confirmPreset'), form = $('presetForm'), list = $('presetList');
   // Preset history and display names stay local. Regions store the resulting
   // slider positions and any generated paint through the normal edit paths.
-  const previous = new WeakMap(), preferred = new WeakMap();
+  let previous = new WeakMap(), preferred = new WeakMap();
   const region = () => editor.regions.current;
   let library, busy = false, edit = null, readError = '';
   // A saved copy of a promo preset can share its label and even its values.
@@ -185,6 +185,7 @@ export function bindPresets(editor) {
 
   function reflect() {
     if (!editor.regions) return;
+    editor.overrides.hint();
     reflectSwitch();
     const layer = region(), value = layer.parameters;
     const keyed = !!editor.regions.animated && !!pairFor(layer);
@@ -491,6 +492,12 @@ export function bindPresets(editor) {
   void refresh();
   return {
     reflect,
+    scopeChanged() {
+      // A revert from the previous motion must not write into this one.
+      previous = new WeakMap();
+      preferred = new WeakMap();
+      gesture = lastSwitch = null;
+    },
     flushBlend, finishBlend, reflectTime,
     // Retain an older single-preset match when the first slider is edited.
     keepPair: () => region().promoTarget ? undefined : region().switchAs ?? pairFor(region())?.id,

@@ -181,6 +181,8 @@ export function bindBatch(editor, sending) {
       prefs.set(index, { checked: pick.checked, mode: mode.value, loop: loop.checked });
       const record = r.regions.bakeRecords.find(rec => rec.id === clip.id);
       const meta = [clip.duration.toFixed(2) + ' s'];
+      if (clip.overridden) meta.push('Override');
+      if (!clip.activeRegions) meta.push('No active regions');
       row.job = null;
       let problem = '';
       try {
