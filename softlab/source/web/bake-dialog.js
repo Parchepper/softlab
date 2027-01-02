@@ -182,7 +182,7 @@ export function bindBake(editor) {
     $('bakeChecks').hidden = true;
     try {
       if (!$('enableRig').checked) throw Error('Turn on All physics in the Regions panel before baking.');
-      const plan = bakePlan(r, opts());
+      const plan = bakePlan(r, { ...opts(), linearReturn: send && r.blenderLink?.canApply });
       $('bakeTarget').textContent = targetText(r, send, plan);
       showChecks(plan);
       const regions = plan.regionCount;
@@ -311,6 +311,7 @@ export function bindBake(editor) {
       await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
       const { blob, clipName, plan } = await bakeGLB(editor.rig, {
         ...opts(),
+        linearReturn: send && editor.rig.blenderLink?.canApply,
         verifyClothing:$('verifyClothing').checked,
         returnTime: editor.time,
         signal: controller.signal,
@@ -330,7 +331,7 @@ export function bindBake(editor) {
         // optional for unlinked actions and clips outside the batch limits.
         try {
           const info=inspectClips(editor.rig,true),clip=info.clips[plan.idx];
-          const job=makeJob(editor.rig,info,clip,plan.fps,compression.value,plan.closed);
+          const job=makeJob(editor.rig,info,clip,plan.fps,compression.value,plan.closed,send && editor.rig.blenderLink?.canApply);
           remember(editor.regions,{id:job.id,recipe:job.recipe,loop:job.closed,fps:plan.fps,
             quality:compression.value,result:reference || job.filename});
         } catch { /* The GLB still belongs to the user. */ }

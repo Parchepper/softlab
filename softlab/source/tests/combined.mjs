@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Rig } from '../web/rig.js';
 import { Regions } from '../web/regions.js';
-import { bakeGLB } from '../web/bake.js';
+import { mergeExpressions } from '../web/merge-expressions.js';
+import { bakeGLB, bakePlan } from '../web/bake.js';
 import { inspectClips, makeJob } from '../web/bake-queue.js';
 import { bakeCombined, combinedEstimate } from '../web/combined.js';
 import { GLBWriter } from '../web/glb-writer.js';
@@ -158,3 +159,49 @@ for (let i = 0; i < 4; ++i) {
   }
 }
 console.log('PASS  Expression curves, mixed compression, two meshes, name collisions and unselected source');
+
+// A blink between two physics samples must survive a single or batch download too.
+for (let i = 0; i < 3; i++) {
+  const job = list[i];
+  const single = await bakeGLB(multi, job.options);
+  const rig = await load(single.blob);
+  rig.changeMotion('clip-0');
+  multi.changeMotion(job.options.motion);
+  for (const t of [.173, .411, .415, .417, .521, .873, .89, .93]) {
+    multi.poseAt(t);
+    rig.poseAt(t);
+    assert(Math.abs(multi.parts[2].mesh.morphTargetInfluences[0] - rig.parts[2].mesh.morphTargetInfluences[0]) < 1e-5,
+      'Single-clip expression ' + i + ' at ' + t);
+  }
+  rig.dispose();
+}
+console.log('PASS  Single-clip downloads preserve linear, step and cubic expressions between physics keys');
+
+// The direct Blender transfer reads linear columns from the sampled times.
+const linked = await bakeGLB(multi, { ...list[2].options, linearReturn: true });
+const directDoc = new GLBWriter(await linked.blob.arrayBuffer()).doc;
+const direct = directDoc.animations[0];
+const sampler = direct.samplers[direct.channels.find(c => c.target.path === 'weights' && c.target.node === id).sampler];
+assert.equal(sampler.interpolation, 'LINEAR');
+assert.equal(directDoc.accessors[sampler.input].count, linked.plan.samples);
+
+// The previous key of a late STEP must be representably earlier than the jump.
+const accessor = a => ({ itemSize: 1, count: a.length, getX: i => a[i] });
+const step = await mergeExpressions({ sourceAccessor: i => accessor(i ? [0,1] : [0,3000]) },
+  { input:0, output:1, interpolation:'STEP' }, 1, Float32Array.of(0,2999,3000), Float32Array.of(0,0,0,.5,1,1), 2);
+assert(step.times.at(-2) > 2999.999 && step.times.at(-2) < 3000);
+assert.equal(step.values.at(-4), 0);
+assert.equal(step.values.at(-2), 1);
+
+// A long expression channel on an unselected clip is also padded. Alter the
+// header for planning only so the test never allocates a giant source track.
+const large = new GLBWriter(multi.source);
+const oldAnimation = large.doc.animations[0];
+const oldSampler = oldAnimation.samplers[oldAnimation.channels.find(c => c.target.path === 'weights').sampler];
+large.doc.accessors[oldSampler.input].count = 240000;
+const probe = Object.create(multi);
+probe.source = await large.finish().arrayBuffer();
+const bounded = bakePlan(probe,list[1].options);
+assert(bounded.shapes <= 24 && bounded.shapes > 0);
+assert.throws(() => bakePlan(probe, { ...list[1].options, compression:'exact' }), /Exact/);
+console.log('PASS  Blender linear return, late expression steps and long source weight budgets');

@@ -74,3 +74,18 @@ await get('discardRecovery').onclick();
 assert.equal(copy,null);
 assert.equal(controls.available,false);
 console.log('PASS  Recovery deduplication, previous revision, restore failure, conflict and download guidance');
+
+fail=false;
+editor.busy=true;
+toggle.checked=true;
+toggle.onchange();
+assert(controls.unsaved);
+assert(await controls.settle());
+assert(!controls.unsaved);
+assert.equal(saves,3);
+value=second;
+controls.edited();
+fail=true;
+assert(!await controls.settle());
+assert(!toggle.checked);
+console.log('PASS  Recovery flushes queued edits before character replacement and reports failed writes');

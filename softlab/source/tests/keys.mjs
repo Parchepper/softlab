@@ -116,3 +116,33 @@ layers.load(base);
 assert.equal(layers.animated, null);
 assert.equal(layers.save().blendTracks, undefined);
 console.log('PASS  Static setups still restore without tracks');
+
+// The slider tracks the solver while a worker seek is pending. Add key
+// must use the highlighted timeline tick even when the simulation is behind.
+const {bindTimeline}=await import('../web/blend-timeline.js');
+const controls=new Map(), priorDocument=globalThis.document;
+globalThis.document={getElementById(id) {
+  if(!controls.has(id))controls.set(id,{});
+  return controls.get(id);
+}};
+try {
+  rig.changeMotion('clip-1');
+  layers.load(setup);
+  driveBlend(layers,10);
+  const editor={rig,regions:layers,time:10/120,playback:{target:80},
+    view:{finish(){}},showPhysics(){}};
+  const timeline=bindTimeline(editor);
+  controls.get('addKey').onclick();
+  assert.deepEqual(trackFor(rig).keys[1],[80,80]);
+  editor.playback.target=100;
+  controls.get('addKey').onclick();
+  assert.equal(valueAt(trackFor(rig),100),100);
+  timeline.put(0);
+  assert.equal(valueAt(trackFor(rig),100),0);
+  console.log('PASS  Pending seeks use the selected blend key time and preserve explicit slider edits');
+} finally {
+  if(priorDocument===undefined)delete globalThis.document;
+  else globalThis.document=priorDocument;
+  rig.dispose();
+  reference.dispose();
+}

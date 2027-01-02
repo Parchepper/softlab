@@ -1,3 +1,4 @@
+import { packBytes, unpackBytes } from './mask-bytes.js';
 // Independent editable masks with one shared simulation. WASM receives one
 // staging array on edits or keyed response changes.
 import { associateTracks, motionSpec, validateTracks } from './blend-keys.js';
@@ -146,10 +147,7 @@ function encode(r, layer, reuse = false) {
       v.setFloat32(j + 4, values[i], true);
       j += 8;
     }
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192)
-    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return { ...meta, encoding: 'pairs', data: btoa(binary) };
+  return { ...meta, encoding: 'pairs', data: packBytes(bytes) };
 }
 function decode(r, item) {
   if (typeof item.data !== 'string' || item.data.length > 4 * Math.ceil((4 * r.n) / 3))
@@ -157,10 +155,10 @@ function decode(r, item) {
   if (item.encoding === 'full')
     return r.decodeMask({ format: setupFormat, id: r.id, vertices: r.n, data: item.data });
   if (item.encoding !== 'pairs') throw Error('Unsupported weight encoding.');
-  const binary = atob(item.data);
+  const binary = unpackBytes(item.data);
   if (binary.length % 8 !== 0 || binary.length > 4 * r.n) throw Error('Invalid sparse region.');
   const a = new Float32Array(r.n);
-  const view = new DataView(Uint8Array.from(binary, (x) => x.charCodeAt(0)).buffer);
+  const view = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
   for (let j = 0, last = -1; j < binary.length; j += 8) {
     const i = view.getUint32(j, true),
       w = view.getFloat32(j + 4, true);

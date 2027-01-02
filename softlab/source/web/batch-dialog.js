@@ -196,7 +196,7 @@ export function bindBatch(editor, sending) {
       row.job = null;
       let problem = '';
       try {
-        row.job = makeJob(r, info, clip, Number(rate.value), setting, loop.checked);
+        row.job = makeJob(r, info, clip, Number(rate.value), setting, loop.checked, !combined && sending() && link?.canApply);
         const job = row.job;
         meta.push(job.samples + ' samples', job.compressed ? 'Compressed' : 'Exact');
         if (!combined) meta.push(sampleText(job.recording));

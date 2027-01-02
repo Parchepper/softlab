@@ -32,14 +32,19 @@ expression.value = .34
 expression.keyframe_insert('value', frame=0)
 expression.keyframe_insert('value', frame=80)
 face = belly.data.shape_keys.animation_data.action
-assert ops.send_selected() == {'FINISHED'}
-session = addon._session
-for _ in range(150):
-    addon._tick()
-    if session.url:
-        break
-    time.sleep(.05)
-assert session.url
+
+
+def send():
+    assert ops.send_selected() == {'FINISHED'}
+    session = addon._session
+    for _ in range(150):
+        addon._tick()
+        if session.url:
+            break
+        time.sleep(.05)
+    assert session.url
+    return session
+
 
 def bake(replace):
     config = dict(origin=session.url.split('/#')[0], key=session.key,
@@ -85,6 +90,20 @@ def check(expected, with_suit=True):
     print('Active', expected.name if expected else 'None', 'frame', s.frame_current, flush=True)
 
 
+# An omitted outfit can still have a valid bake for the same action.
+session = send()
+apply(bake(False)['Hop_Baked'])
+saved = entries(suit)[hop][1]
+suit.hide_set(True)
+session = send()
+assert addon.uid(suit) not in {link.object_id for link in session.binding.nodes.values()}
+apply(bake(False)['Hop_Baked'])
+assert entries(suit)[hop][1] == saved
+suit.hide_set(False)
+
+# Once the suit is included again, intentionally clearing its paint below
+# should still retire its previous track without touching other clips.
+session = send()
 results = bake(False)
 apply(results['Hop_Baked'])
 assert ad.action == wave and entries(belly)[hop][0].mute

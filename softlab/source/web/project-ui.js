@@ -70,6 +70,12 @@ export function bindProjects(editor) {
     if (file) editor.load(file);
   };
   const recovery = bindRecovery(editor, { archive, consent, download, saveFile });
+  // Closing a busy tab cancels browser downloads, bakes and local writes.
+  window.addEventListener('beforeunload', event => {
+    if (!saving && !editor.baking && !recovery.unsaved) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
   return {
     snapshot,
     save: saveFile,

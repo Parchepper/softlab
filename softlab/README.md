@@ -1,8 +1,22 @@
-# SoftLab 2.0.0 Beta 10 for Blender
+# SoftLab 2.0.0 RC1 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
-## Getting started in Beta 10
+## Release Candidate 1
+
+Back up your .blend and .softlab files before upgrading. Install the intact ZIP in Blender using **Edit → Preferences → Get Extensions → Install from Disk**. Reopen the editor from Blender after updating.
+
+### Long clips and layered characters
+
+- **Scrubbing.** Worker requests stay within the selected clip. If you add a blend key before a seek completes, the editor uses the value at the requested time.
+- **Motion and expressions.** GLB exports retain expression keys between physics samples. Normal-only shape keys no longer enlarge a mesh with position targets. Large expression tracks count toward the export budget. Direct application to the original rig leaves existing expression animation in Blender.
+- **Action switching.** Rebaking an action preserves physics on garments excluded from that scene export. Importing a long timeline as a new copy avoids a spurious final preview frame from floating-point rounding.
+- **Opening files.** SoftLab checks all animation tracks for invalid times and non-finite samples before replacing your character. It releases temporary texture images after copying the viewport pixels and uses typed arrays for large paint masks.
+- **Saving edits.** When switching characters, SoftLab waits for pending recovery saves and linked Blender edits. If a write cannot be confirmed, cancel the switch and save a project backup. Save the .blend file after Blender confirms the sync.
+
+For a long take, set the preview range around a difficult section and use **Timeline → Cache → Build loop cache**. Bake with **Auto** or **Compressed** at your delivery frame rate. Baking includes the full clip. Review **Check baked clothing** and inspect folds and fast movement before replacing production bakes. Compression can smooth small movements and dense outfits may still simulate below real time.
+
+## Getting started
 
 1. Open **Mica · Layered cape** and choose **Guide → Quick start**. The guide adapts to the loaded character and jumps to presets, clothing, comparison, loop caching or the bake dialog. **Search guide** finds tools, topics and keyboard shortcuts. You can also tick **Show quick start after opening** in the file picker.
 2. Choose **Edit binding → Suggest setup**. For a new outfit, use **Bind clothing → Suggest setup**. SoftLab considers the mesh and material names, roles and overlap in the rest pose. Suggestions are estimates. Check which pieces are skin, loose fabric and trim. Review the proposed fabric settings and layers. Higher layers yield to lower ones.

@@ -1,16 +1,16 @@
-# SoftLab 2.0.0 Beta 10 for Blender
+# SoftLab 2.0.0 RC1 for Blender
 
-**[Download the Beta 10 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-10.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.10) · [Source and tests](../softlab/source/README.md#rebuild)
+**[Download the RC1 Blender add-on (.zip)](./SoftLab-2.0.0-RC1.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-rc.1) · [Source and tests](../softlab/source/README.md#rebuild)
 
-Install **SoftLab-2.0.0-Beta-10.zip** from the link above or under **Assets** on the release page. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
+Install **SoftLab-2.0.0-RC1.zip** from the link above or under **Assets** on the release page. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
 
-**ZIP SHA-256** `47313446a48205ed43d6d9cffe358f8c781863e66fb575c893b3b45a1ab33a1f`
+**ZIP SHA-256** `cb4b4a18afb945c800be7266761afeed3ec74b685c483ea6801665477218e8c6`
 
-Earlier builds · [Beta 9 (.zip)](./SoftLab-2.0.0-Beta-9.zip?raw=true) · [Beta 8 (.zip)](./SoftLab-2.0.0-Beta-8.zip?raw=true) · [Beta 6 (.zip)](./SoftLab-2.0.0-Beta-6.zip?raw=true) · [Beta 5 (.zip)](./SoftLab-2.0.0-Beta-5.zip?raw=true) · [Beta 4 (.zip)](./SoftLab-2.0.0-Beta-4.zip?raw=true) · [Beta 2.1 (.zip)](./SoftLab-2.0.0-Beta-2.1.zip?raw=true) · [Beta 1 (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true) · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
+Earlier builds · [Beta 10 (.zip)](./SoftLab-2.0.0-Beta-10.zip?raw=true) · [Beta 9 (.zip)](./SoftLab-2.0.0-Beta-9.zip?raw=true) · [Beta 8 (.zip)](./SoftLab-2.0.0-Beta-8.zip?raw=true) · [Beta 6 (.zip)](./SoftLab-2.0.0-Beta-6.zip?raw=true) · [Beta 5 (.zip)](./SoftLab-2.0.0-Beta-5.zip?raw=true) · [Beta 4 (.zip)](./SoftLab-2.0.0-Beta-4.zip?raw=true) · [Beta 2.1 (.zip)](./SoftLab-2.0.0-Beta-2.1.zip?raw=true) · [Beta 1 (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true) · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
 ## Install or update
 
-1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 10 uses the existing extension ID. Keep the ZIP intact.
+1. Back up your .blend and .softlab projects and end any active SoftLab session. RC1 uses the existing extension ID. Keep the ZIP intact.
 2. In Blender 5.3, open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica · Layered Cape** to test clothing or **Mica** for the original Wave and Hop exercises.
 
@@ -382,6 +382,12 @@ SoftLab checks all selected targets before writing shape keys. You can still cho
 Choose **Needs bake** to select new clips, changed clips and results SoftLab cannot verify. An override or blend curve edit affects one animation. Changing the shared paint, pins or binding can affect several clips. Changing clothing defaults affects clips that inherit them. If an older setup has duplicate clip names, choose the matching source number when prompted.
 
 Choose **GLB file** for numbered exports. Each GLB keeps the original rig and clips and adds one animation ending in `_Baked`. Use **Save GLB** or **Download ZIP** for sets up to 128 MiB. If a larger queue pauses, verify the downloads before choosing **Saved · Continue**. Save files before changing characters or closing the page. **Save setup** keeps editable settings and batch history separately.
+
+## RC1 verification
+
+A repeated Mica Hop baked at 30 fps for 330 seconds with 9,901 samples and seven new shape keys. Blender 5.3 and Godot 4.8 retained a 30 ms test expression near 321 seconds. A separate 3,609-sample Blender timeline applied to the original rig and imported as a copy with the correct end frame.
+
+Both playback tests and numerical checks have limits. Inspect fast turns and tight folds with **Check baked clothing** before replacing production bakes. [Reproduce the tests](../softlab/source/README.md#rc1-verification).
 
 ## Beta 10 verification
 

@@ -1,3 +1,4 @@
+import { mergeExpressions } from './merge-expressions.js';
 import { verifyShapeTracks } from './export-check.js';
 import { driveBlend, pairFor } from './preset-pairs.js';
 import { verifyBaked,captureClearance } from './bake-fit.js';
@@ -95,7 +96,48 @@ export function exportLayers(r, motion) {
   return active;
 }
 
-export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometry) {
+// The source buffer is immutable. Index its expression channels once, even
+// when the batch dialog replans dozens of takes after changing the sample rate.
+const expressionIndex = new WeakMap();
+function expressionBudget(r, previous, idx, samples, linearReturn) {
+  let index = expressionIndex.get(r.source);
+  if (!index) {
+    const { doc } = new GLBWriter(r.source);
+    const largest = new Map();
+    const clips = doc.animations.map(animation => {
+      const nodes = new Map();
+      for (const c of animation.channels) {
+        if (c.target.path !== 'weights') continue;
+        const id = c.target.node, sampler = animation.samplers[c.sampler];
+        const keys = doc.accessors[sampler.input].count;
+        const stride = sampler.interpolation === 'CUBICSPLINE' ? 3 : 1;
+        largest.set(id, Math.max(largest.get(id) || 0, keys * stride));
+        nodes.set(id, { sampler, keys, stride });
+      }
+      return nodes;
+    });
+    expressionIndex.set(r.source, index = { clips, largest });
+  }
+  // Every original animation also gains neutral weight columns. Limit each
+  // output accessor to the same six million values that the editor can open.
+  let cap = Infinity;
+  const expressions = new Map();
+  for (const [id, old] of previous) {
+    if (!old) continue;
+    let rows = index.largest.get(id) || 1;
+    const entry = index.clips[idx]?.get(id);
+    if (entry && !linearReturn) {
+      const { sampler, keys, stride } = entry;
+      expressions.set(id, sampler);
+      rows = Math.max(rows, (samples + keys * (sampler.interpolation === 'STEP' ? 2 : 1)) * stride);
+    }
+    cap = Math.min(cap, Math.floor(6000000 / rows) - old);
+  }
+  check(cap > 0, 'The source expression tracks are too large to add physics. Trim or simplify the source animation and resend.');
+  return { cap, expressions };
+}
+
+export function bakePlan(r, { motion, fps, loop, compression = 'auto', linearReturn = false }, geometry) {
   const layers = exportLayers(r, motion);
   const surface=r.regions.clothingFor(motion);
   const profile={surface,surfaceStats:r.regions.surfaceStats};
@@ -122,7 +164,9 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
   const fixedIntervals=Math.min(ticks,Math.max(1,Math.ceil(duration*fps-Math.max(.0001,duration*fps*1e-7))));
   const fullIntervals = cloth ? fixedIntervals : Math.min(ticks, Math.max(1, Math.round(duration * fps)));
   const full = fullIntervals + (closed ? 0 : 1);
+  const budgetForMotion = old ? expressionBudget(r, previous, idx, fixedIntervals + 1, linearReturn) : null;
   const allowed =
+    full <= (budgetForMotion?.cap ?? Infinity) &&
     full <= 360 &&
     expanded * full <= 18000000 &&
     affected.size * full * full <= 12000000 &&
@@ -147,6 +191,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
     const maxPerMesh = Math.floor(6000000 / samples);
     const budget = Math.min(
       high ? 96 : 48,
+      budgetForMotion?.cap ?? Infinity,
       Math.max(2, frames),
       Math.floor(18000000 / expanded),
       Math.floor((maxWidth - old) / affected.size),
@@ -175,6 +220,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
     idx,
     motion,
     sourceName,
+    expressions: budgetForMotion?.expressions,
     outputName: unique(sourceName + '_Baked', new Set(r.clips.map(c => c.name))),
     meshStats: [...nodes.values()].map(node => ({ ...node, added: shapes })),
     coverage,
@@ -247,7 +293,7 @@ export async function extendExisting(r, writer, groups) {
         check(old > 0 && src.itemSize === 1 && src.count % old === 0, 'Invalid source morph animation.');
         const count = (src.count / old) * width;
         check(
-          count <= 12000000 && writer.size + count * 4 <= 384 * 1024 * 1024,
+          count <= 6000000 && writer.size + count * 4 <= 384 * 1024 * 1024,
           'The source has a large morph animation. Lower the sample rate or use a shorter clip.',
         );
         const values = new Float32Array(count);
@@ -670,14 +716,24 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
 export async function bakeGLB(r, options = {}) {
   const { motion = r.motion, fps = 30, loop = false, signal } = options;
   if (signal?.aborted) throw new DOMException('Bake cancelled.', 'AbortError');
-  const plan = bakePlan(r, { motion, fps, loop, compression: options.compression });
+  const plan = bakePlan(r, { motion, fps, loop, compression: options.compression, linearReturn: options.linearReturn });
   const writer = new GLBWriter(r.source);
   const [take] = await writeTakes(r, writer, [plan], plan, options);
   const { animation, input, times, tracks } = take;
   await extendExisting(r, writer, tracks);
   if (signal?.aborted) throw new DOMException('Bake cancelled.', 'AbortError');
   if (plan.sway) swayTrack(r, writer.doc, animation, writer, times, input);
-  for (const [id, g] of tracks) channel(animation, id, 'weights', input, writer.floats(g.values));
+  // A single weights channel drives both expression and physics targets.
+  // Preserve the source's sub-frame keys and interpolation on downloads.
+  // Apply to Original consumes only the new linear physics columns.
+  for (const [id, g] of tracks) {
+    const expr = plan.expressions?.get(id);
+    if (expr) {
+      const merged = await mergeExpressions(r, expr, g.old, times, g.values, g.width);
+      channel(animation, id, 'weights', writer.floats(merged.times), writer.floats(merged.values));
+      animation.samplers.at(-1).interpolation = merged.interpolation;
+    } else channel(animation, id, 'weights', input, writer.floats(g.values));
+  }
   writer.doc.animations.unshift(animation);
   plan.trackCheck=verifyShapeTracks(writer.doc,tracks);
   const blob = writer.finish();

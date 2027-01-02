@@ -12,15 +12,39 @@ export async function mergeExpressions(r, sampler, old, physicsTimes, physics, w
       !keys.count || original.count !== keys.count * old * stride)
     throw Error('Invalid expression sampler on a selected mesh.');
   const time = i => keys.getX(i);
-  const union = new Set(physicsTimes);
+  // Both clocks are sorted. Merge into bounded Float32 storage to avoid a
+  // boxed Set and a second sort on long facial capture recordings.
+  const union = new Float32Array(physicsTimes.length + keys.count * (step ? 2 : 1));
+  let count = 0, next = 0;
+  function append(t) {
+    if (!count || union[count - 1] !== t) union[count++] = t;
+  }
+  function insert(t) {
+    while (next < physicsTimes.length && physicsTimes[next] <= t) append(physicsTimes[next++]);
+    append(t);
+  }
+  const bits = new Uint32Array(1), value = new Float32Array(bits.buffer);
   for (let i = 0; i < keys.count; ++i) {
     const t = time(i);
-    union.add(t);
+    if (!Number.isFinite(t) || t < 0 || (i && t <= time(i - 1)))
+      throw Error('Expression keys must have increasing, nonnegative times.');
     // A shared STEP sampler would hold the physics still between samples.
     // Put the old value immediately before each step, then key the change.
-    if (step && i) union.add(Math.fround(t - Math.min(.0001, (t - time(i - 1)) / 2)));
+    if (step && i) {
+      let before = Math.fround(t - Math.min(.0001, (t - time(i - 1)) / 2));
+      // After 2048 seconds 0.1 ms can round back to the same Float32 key.
+      // Select the previous representable time to avoid a whole-frame ramp.
+      if (before === t && t > 0) {
+        value[0] = t;
+        bits[0]--;
+        before = value[0];
+      }
+      insert(before);
+    }
+    insert(t);
   }
-  const times = Float32Array.from(union).sort();
+  while (next < physicsTimes.length) append(physicsTimes[next++]);
+  const times = union.subarray(0, count);
   const values = new Float32Array(times.length * stride * width);
   let a = 0, p = 0;
   for (let i = 0; i < times.length; ++i) {

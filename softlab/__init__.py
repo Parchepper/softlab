@@ -793,8 +793,10 @@ class SOFTLAB_OT_import(bpy.types.Operator):
             return {'CANCELLED'}
         if match:
             length = data['duration'] * data['fps']
-            # Exclude a duplicated final sample for a repeating clip.
-            end = math.ceil(length - 1e-5) - int(data['loop'])
+            # GLB times are float32 seconds. Their rounding error grows with
+            # duration, so a fixed epsilon adds a frame on some long clips.
+            # Match the bake sampler and omit the repeated key for loops.
+            end = math.ceil(length - max(1e-5, length * 1e-7)) - int(data['loop'])
             scene.use_preview_range = True
             scene.frame_preview_start = 0
             scene.frame_preview_end = max(1, end)

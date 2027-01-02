@@ -136,8 +136,11 @@ export function bindTimeline(editor) {
     const s = spec();
     if (!s) return;
     const t = track() || { id: s.id, interpolation: 'linear', keys: [] };
-    const value = percent ?? editor.regions.animated?.percent ?? pairedRegions(editor.regions.items).percent;
-    if (value !== null) commit(withKey(t, current(s), Math.round(value)));
+    // While seeking, the solver's animated value still belongs to a
+    // previous tick. Sample the selected tick unless the user set a value.
+    const tick = current(s);
+    const value = percent ?? (t.enabled ? valueAt(t, tick) : pairedRegions(editor.regions.items).percent);
+    if (value !== null) commit(withKey(t, tick, Math.round(value)));
   }
 
   add.onclick = () => put();

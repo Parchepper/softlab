@@ -1,6 +1,6 @@
 import { collisionPlan } from './collision-plan.js';
 import { snapshot } from './replica.js';
-import { tickTime } from './playback-cache.js';
+import { clampTick, tickTime } from './playback-cache.js';
 import { driveBlend } from './preset-pairs.js';
 import { valueAt } from './blend-keys.js';
 
@@ -202,7 +202,12 @@ export class WorkerPreview {
   // while waiting. A completed packet is adopted only at a UI frame boundary.
   move(goal,lookAhead,time) {
     const c=this.cache;
-    if(!this.eligible || goal===0)return;
+    if(!this.eligible || !c.spec || !Number.isFinite(goal))return;
+    // Bound both drag targets and speculative requests to this clip. The
+    // cache reserves a fixed number of landmarks based on its duration.
+    goal=clampTick(goal,c.spec);
+    if(goal===0)return;
+    lookAhead=Number.isFinite(lookAhead) ? clampTick(lookAhead,c.spec) : goal;
     const from=c.anchor(goal);
     if(from===goal)return;
     // A drag can change the anchor on every frame. Drain the bounded

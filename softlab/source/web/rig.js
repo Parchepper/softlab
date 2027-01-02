@@ -1,3 +1,4 @@
+import { packMask, unpackMask } from './mask-bytes.js';
 import { AttachedBindMode, AnimationMixer, LoadingManager, Matrix4, Color, SRGBColorSpace, Vector2 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshVisibility, syncMirrorVisibility } from './mesh-visibility.js';
@@ -52,6 +53,52 @@ function inspect(buffer) {
   for (let i=0; i<bytes.length; ++i) key = Math.imul(key ^ bytes[i], 16777619);
   return buffer.byteLength + '-' + (key >>> 0).toString(16);
 }
+// Check every stored track once before the editor swaps the current rig.
+// Late invalid samples may otherwise first appear minutes into a bake.
+function checkAnimations(clips) {
+  const clocks = new Set(), samples = new Set();
+  for (const [index, clip] of clips.entries()) {
+    for (const track of clip.tracks) {
+      const { times, values } = track;
+      const issue = reason => fail('Animation “' + (clip.name || index + 1) + '” has ' +
+        reason + ' in ' + track.name + '. Check the source keys and re-export the GLB.');
+      if (!clocks.has(times)) {
+        if (!times.length) issue('no samples');
+        let last = -1;
+        for (let i = 0; i < times.length; i++) {
+          const t = times[i];
+          if (!Number.isFinite(t) || t < 0 || t <= last) issue('invalid key times at sample ' + (i + 1));
+          last = t;
+        }
+        clocks.add(times);
+      }
+      const cubic = track.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline;
+      const width = values.length / (times.length * (cubic ? 3 : 1));
+      if (!Number.isInteger(width) || width < 1 ||
+          (track.name.endsWith('.quaternion') && width !== 4) ||
+          (/\.(position|scale)$/.test(track.name) && width !== 3)) issue('an incomplete track');
+      if (!samples.has(values)) {
+        for (let i = 0; i < values.length; i++)
+          if (!Number.isFinite(values[i])) issue('a non-finite value at sample ' +
+            (Math.floor(i * times.length / values.length) + 1));
+        samples.add(values);
+      }
+    }
+  }
+}
+
+// All parts sharing a texture must finish copying before closing its bitmap.
+// Both renderers and context restoration use the packed WASM texels.
+function releaseImages(scenes) {
+  const images = new Set();
+  for (const scene of scenes) scene.traverse(o => {
+    if (!o.material) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material])
+      for (const value of Object.values(m)) if (value?.isTexture) images.add(value.image);
+  });
+  for (const image of images) image?.close?.();
+}
+
 function bounds(p) {
   const lo = [Infinity, Infinity, Infinity],
     hi = [-Infinity, -Infinity, -Infinity];
@@ -113,6 +160,7 @@ function collect(scene, verification) {
         const ctx = element.getContext('2d', { willReadFrequently: true });
         ctx.drawImage(img, 0, 0, w, h);
         const data = new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer);
+        element.width = element.height = 0;
         textures.set(map, { data, w, h, begin: texels });
         texels += w * h;
         map.updateMatrix();
@@ -218,7 +266,7 @@ function allocate(e, model, verification) {
     previewRanges: !verification && e.ch_normals ? view(I, 31, 2 * parts.length) : null,
   };
 }
-function fill(model, s) {
+function fill(model, s, doc) {
   for (const { data, begin } of model.textures.values()) s.tex.set(data, begin);
   const color = new Color(),
     uv = new Vector2();
@@ -313,7 +361,19 @@ function fill(model, s) {
         s.uvs[k * 2 + 1] = uv.y;
       }
     }
-    if (g.morphAttributes.position?.length) p.morphs = g.morphAttributes.position;
+    if (g.morphAttributes.position?.length) {
+      // GLTFLoader fills a missing POSITION target with the base attribute.
+      // Applying that as a relative delta scales the mesh when a normal-only
+      // expression is active. Preserve its channel index and record an empty
+      // delta in the bake fingerprint without allocating a full vertex array.
+      const meshId = doc.nodes[p.nodeIndex]?.mesh;
+      const targets = doc.meshes[meshId]?.primitives[p.primitiveIndex]?.targets;
+      p.morphs = g.morphAttributes.position.map((src, q) => {
+        if (targets?.[q] && targets[q].POSITION == null) return { omitted: true, array: new Float32Array(0) };
+        if (src.count !== v || src.itemSize !== 3) fail('A shape key does not match the vertex count in ' + p.name);
+        return src;
+      });
+    }
   }
 }
 export class Rig {
@@ -337,7 +397,13 @@ export class Rig {
       return {name:'SoftLabGeometryOnly', loadTexture:parser.loadTexture};
     });
     const gltf = await loader.parseAsync(buffer, '');
-    const model = collect(gltf.scene, verification);
+    let model;
+    try {
+      checkAnimations(gltf.animations);
+      model = collect(gltf.scene, verification);
+    } finally {
+      releaseImages(gltf.scenes);
+    }
     // Recover the source node, even when the same mesh was instanced
     // several times and GLTFLoader cloned a group of primitives.
     const parser = gltf.parser,
@@ -359,7 +425,7 @@ export class Rig {
     e._initialize?.();
     sharePalettes(model, gltf);
     const arrays = allocate(e, model, verification);
-    fill(model, arrays);
+    fill(model, arrays, parser.json);
     const self = new Rig();
     Object.assign(self, model, arrays, {
       e,
@@ -476,6 +542,7 @@ export class Rig {
           const w = weights[q];
           if (!w) continue;
           const src = p.morphs[q];
+          if (src.omitted) continue;
           if (!src.isInterleavedBufferAttribute && !src.normalized && src.itemSize === 3 && relative) {
             const delta = src.array;
             for (let j = 0; j < dst.length; ++j) dst[j] += w * delta[j];
@@ -585,28 +652,13 @@ export class Rig {
   }
   pack(mask = this.mask) {
     // Preserve soft falloff values, including the sub-percent edge of a stroke.
-    const array = new Uint8Array(this.n * 4);
-    const view = new DataView(array.buffer);
-    for (let i = 0; i < this.n; i++) view.setFloat32(4 * i, mask[i], true);
-    let text = '';
-    for (let i = 0; i < array.length; i += 8192)
-      text += String.fromCharCode(...array.subarray(i, i + 8192));
-    return btoa(text);
+    return packMask(mask, this.n);
   }
   decodeMask(setup) {
     if (setup?.format !== setupFormat || setup.id !== this.id || typeof setup.data !== 'string')
       fail('This setup belongs to a different GLB. Open the same file used when saving it.');
-    const bytes = atob(setup.data);
-    if (bytes.length !== 4 * this.n || setup.vertices !== this.n)
-      fail('The saved vertex count does not match this model.');
-    const view = new DataView(Uint8Array.from(bytes, (c) => c.charCodeAt(0)).buffer);
-    const next = new Float32Array(this.n);
-    for (let i = 0; i < this.n; i++) {
-      const w = view.getFloat32(4 * i, true);
-      if (!Number.isFinite(w) || w < 0 || w > 1) fail('Invalid weight in setup.');
-      next[i] = w;
-    }
-    return next;
+    if (setup.vertices !== this.n) fail('The saved vertex count does not match this model.');
+    return unpackMask(setup.data, this.n);
   }
   unpack(setup) {
     this.mask.set(this.decodeMask(setup));
@@ -615,16 +667,13 @@ export class Rig {
   dispose() {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.scene);
-    const images = new Set();
     for (const p of this.parts) {
       p.mesh.geometry.dispose();
       for (const x of Object.values(p.material))
         if (x?.isTexture) {
-          images.add(x.image);
           x.dispose();
         }
       p.material.dispose();
     }
-    for (const img of images) img?.close?.();
   }
 }

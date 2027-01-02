@@ -1,10 +1,24 @@
-# SoftLab editor · Engine 2.0.0 Beta 10
+# SoftLab editor · Engine 2.0.0 RC1
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
 This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
 
-## Getting started in Beta 10
+## Release Candidate 1
+
+Back up your .blend and .softlab files before upgrading. Install the intact ZIP in Blender using **Edit → Preferences → Get Extensions → Install from Disk**. Reopen the editor from Blender after updating.
+
+### Long clips and layered characters
+
+- **Scrubbing.** Worker requests stay within the selected clip. If you add a blend key before a seek completes, the editor uses the value at the requested time.
+- **Motion and expressions.** GLB exports retain expression keys between physics samples. Normal-only shape keys no longer enlarge a mesh with position targets. Large expression tracks count toward the export budget. Direct application to the original rig leaves existing expression animation in Blender.
+- **Action switching.** Rebaking an action preserves physics on garments excluded from that scene export. Importing a long timeline as a new copy avoids a spurious final preview frame from floating-point rounding.
+- **Opening files.** SoftLab checks all animation tracks for invalid times and non-finite samples before replacing your character. It releases temporary texture images after copying the viewport pixels and uses typed arrays for large paint masks.
+- **Saving edits.** When switching characters, SoftLab waits for pending recovery saves and linked Blender edits. If a write cannot be confirmed, cancel the switch and save a project backup. Save the .blend file after Blender confirms the sync.
+
+For a long take, set the preview range around a difficult section and use **Timeline → Cache → Build loop cache**. Bake with **Auto** or **Compressed** at your delivery frame rate. Baking includes the full clip. Review **Check baked clothing** and inspect folds and fast movement before replacing production bakes. Compression can smooth small movements and dense outfits may still simulate below real time.
+
+## Getting started
 
 1. Open **Mica · Layered cape** and choose **Guide → Quick start**. The guide adapts to the loaded character and jumps to presets, clothing, comparison, loop caching or the bake dialog. **Search guide** finds tools, topics and keyboard shortcuts. You can also tick **Show quick start after opening** in the file picker.
 2. Choose **Edit binding → Suggest setup**. For a new outfit, use **Bind clothing → Suggest setup**. SoftLab considers the mesh and material names, roles and overlap in the rest pose. Suggestions are estimates. Check which pieces are skin, loose fabric and trim. Review the proposed fabric settings and layers. Higher layers yield to lower ones.
@@ -18,7 +32,9 @@ Every bake checks shape counts and weight tracks on the affected meshes, includi
 
 If subtle motion disappears in Godot 4.8, open Advanced Import Settings, select AnimationPlayer, disable **Optimizer → Enabled** and reimport. This can increase animation size. On the bundled robot with a simulated cape and trim, the largest sampled local vertex difference against the exported GLB was 0.194 mm with default Godot import and under 0.001 mm with optimization off. Blender 5.3 was also under 0.001 mm. These figures measure import playback before skinning on a test fixture. Compression and fitting errors are separate.
 
-## Beta 10 verification
+## RC1 verification
+
+Run `npm run test:long` to exercise a 330-second repeated Hop at 30 fps with two simulated meshes. It checks the replay path, cancellation and rebaking. Run `tests/long-scene.py` in an empty background Blender instance with the extension enabled and Node on PATH to check a 3,609-sample round trip, including the preview range and fractional current frame. The regular suite also checks malformed late keys, expression timing, mixed shape targets, queued edits and a million-weight mask.
 
 Run `npm test` after building. The tests include suggested layer order, contact diagnostics, archive revisions, import guidance and the morph-track checks. Run `python3 tests/recovery-bridge.py` for the local helper, including stale writes, file rotation and recovery after corruption.
 

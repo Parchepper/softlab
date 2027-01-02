@@ -181,3 +181,20 @@ e.ch_advance(4);
 assert.deepEqual(r.world, r.pose);
 console.log('PASS  Independent brush and smoothing, region limit, disabled masks and exact rig following');
 r.dispose();
+
+// A dense mask can be a subview of a much larger WASM heap. Serialize
+// only that range and check the exact v1 binary format at full size.
+{
+  const {packMask, unpackMask}=await import('../web/mask-bytes.js');
+  const count=1000000;
+  const input=new Float32Array(count+9).fill(-2).subarray(4,4+count);
+  for (let i=0;i<count;i++) input[i]=(i%10001)/10000;
+  const expected=Buffer.alloc(count*4);
+  for (let i=0;i<count;i++) expected.writeFloatLE(input[i],i*4);
+  const text=packMask(input,count);
+  assert.equal(text,expected.toString('base64'));
+  assert.deepEqual(unpackMask(text,count),input);
+  expected.writeFloatLE(NaN,expected.length-4);
+  assert.throws(()=>unpackMask(expected.toString('base64'),count),/Invalid weight/);
+  console.log('PASS  Million-weight mask, WASM subview boundaries, binary compatibility and invalid final weight');
+}

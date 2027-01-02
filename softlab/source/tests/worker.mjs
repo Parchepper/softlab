@@ -212,6 +212,24 @@ for (const name of ['Mica with animated blend', 'Mica Cape', 'Mica with morphs']
     assert.equal(c.bytes, 0);
     p.dispose();
 
+    // An old drag target or look-ahead can outlive the previous clip.
+    // Match synchronous clamping and never reserve ticks beyond the end.
+    c.setLimit(1.25*c.frameBytes/1024**2);
+    const end=c.spec.ticks;
+    c.move(end-1);
+    p=preview('worker');
+    const deadline=performance.now()+12000;
+    do {
+      const result=p.move(end+12,end+24,time());
+      assert(p.sent<=end && c.cursor<=end && c.bytes<=c.limit);
+      if(result===undefined)c.move(end+12);
+      if(result===null)await delay(1);
+      assert(!p.failure && performance.now()<deadline);
+    } while(c.cursor!==end);
+    p.dispose();
+    c.setLimit(0);
+    c.move(20);
+
     // Force an asynchronous protocol rejection and verify that the host
     // can immediately finish the same seek and continue synchronously.
     rejectLayout = true;

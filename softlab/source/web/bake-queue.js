@@ -75,12 +75,13 @@ export function inspectClips(r, enabled) {
   return { geometry, error, clips };
 }
 
-export function makeJob(r, info, clip, fps, compression, loop) {
+export function makeJob(r, info, clip, fps, compression, loop, linearReturn = false) {
   if (info.error) throw Error(info.error);
   const options = Object.freeze({ motion: clip.motion, fps, compression, loop: !!loop && !clip.mismatch });
-  const plan = bakePlan(r, options, clip.geometry || info.geometry);
+  const plan = bakePlan(r, { ...options, linearReturn }, clip.geometry || info.geometry);
   if (!clip.id) throw Error('Check the duration of this source animation.');
-  const recipe = fingerprint([clip.signature, fps, compression, plan.closed]);
+  const recipe = fingerprint([clip.signature, fps, compression, plan.closed,
+    ...(plan.expressions?.size ? ['preserve-expressions'] : [])]);
   return Object.freeze({ index: clip.index, label: clip.label, id: clip.id, options, recipe, filename: clip.filename,
     samples: plan.samples, shapes: plan.shapes, compressed: plan.compressed, recording: samplePlan(plan),
     expanded: plan.expanded * plan.shapes * 24, closed: plan.closed });
@@ -129,7 +130,7 @@ export async function runBatch(r, selection, {
   async function run(job, number) {
     const progress = (value, stage) => event({ job, number, type: 'progress', value, stage });
     progress(0, 'Preparing');
-    const { blob, plan, clipName } = await bake(r, { ...job.options, returnTime, signal, onProgress: progress, verifyClothing });
+    const { blob, plan, clipName } = await bake(r, { ...job.options, linearReturn: send && link?.canApply, returnTime, signal, onProgress: progress, verifyClothing });
     const result = { job, size: blob.size, name: clipName, shapes: plan.totalShapes ??
       plan.meshStats.reduce((n,m) => n + m.added, 0), rms: plan.error, blob, fit:plan.fit, ...(plan.contact && {contact:plan.contact}), ...(plan.sweep && {sweep:plan.sweep}), ...(plan.fabric && {fabric:plan.fabric}) };
     let reference = job.filename;

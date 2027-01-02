@@ -22,6 +22,7 @@ export function bindRegionSync(editor, link, saved, info) {
   let timer, poll, prior = null;
   let dirty = false, sending = false, disposed = false, stopped = false, failed = false;
   let confirmed = info.sync?.revision || 0;
+  let writing, ackError = !!info.sync?.error;
   function status(text, warning = false) {
     if (disposed) return;
     $('syncStatus').textContent = text;
@@ -60,6 +61,7 @@ export function bindRegionSync(editor, link, saved, info) {
     if (info.sync?.revision >= revision) {
       clearTimeout(poll);
       confirmed = info.sync.revision;
+      ackError = !!info.sync.error;
       if (confirmed > revision) protect('Another tab synced changes. Reopen before editing.');
       else if (info.sync.error) status(info.sync.error, true);
       else if (revision) synced();
@@ -77,7 +79,19 @@ export function bindRegionSync(editor, link, saved, info) {
       }
     }, 420);
   }
-  async function flush() {
+  // Share one drain across a blur, a bake and a character switch. An edit
+  // made during a POST needs a second revision even if the first was slow.
+  function flush() {
+    clearTimeout(timer);
+    if (!writing && dirty && !disposed && !stopped) {
+      writing = drain().finally(() => { writing = null; });
+    }
+    return writing;
+  }
+  async function drain() {
+    while (dirty && !disposed && !stopped) await send();
+  }
+  async function send() {
     clearTimeout(timer);
     if (!dirty || sending || disposed || stopped) return;
     sending = true;
@@ -105,8 +119,20 @@ export function bindRegionSync(editor, link, saved, info) {
       status(err.message + ' Use Save setup to keep a backup.', true);
     } finally {
       sending = false;
-      if (dirty) void flush();
     }
+  }
+  // Do not tear down a linked rig while another queued mask or Blender's
+  // acknowledgement is outstanding. A stopped helper must not trap a user.
+  const pending = () => dirty || sending || failed || ackError || confirmed < revision;
+  async function settle(timeout = 5000) {
+    if (!pending()) return true;
+    void flush();
+    const end = performance.now() + timeout;
+    while (pending() && !disposed && !stopped && !failed && performance.now() < end) {
+      if (!dirty && !sending && confirmed >= revision) break;
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
+    return !pending();
   }
   function changed() {
     dirty = true;
@@ -118,7 +144,7 @@ export function bindRegionSync(editor, link, saved, info) {
     if (document.hidden) void flush();
   }
   function leaving(event) {
-    if (dirty || sending || failed) {
+    if (pending()) {
       void flush();
       event.preventDefault();
       event.returnValue = '';
@@ -135,7 +161,7 @@ export function bindRegionSync(editor, link, saved, info) {
   window.addEventListener('beforeunload', leaving);
   document.addEventListener('visibilitychange', hide);
   link.sync = {
-    flush, check,
+    flush, check, settle, pending,
     dispose() {
       void flush();
       disposed = true;

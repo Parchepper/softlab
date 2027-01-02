@@ -59,7 +59,40 @@ assert(payloads[1].setup.regions[0].reuse && payloads[2].setup.regions[0].data);
 l.rename('Third');await link.sync.flush();
 assert.equal(payloads.length,4);
 assert.match(controls.get('syncStatus').textContent,/Another tab/);
+assert.equal(await link.sync.settle(10),false);
 link.sync.dispose();
+
+// Replacing a dense rig while a previous upload is in flight must wait for
+// both the new edit and Blender's acknowledgement of its revision.
+let release;
+const slow = new Promise(resolve => { release = resolve; });
+const sent = [];
+const helper = {
+  async saveRegions(doc) {
+    sent.push(doc.setup.regions[0].name);
+    if (sent.length === 1) await slow;
+    return {revision:doc.revision,maskPatches:1};
+  },
+};
+bindRegionSync({regions:l},helper,{revision:0},{});
+l.rename('Before');
+const initial = helper.sync.flush();
+l.rename('During upload');
+const switching = helper.sync.settle(1200);
+assert.equal(await helper.sync.settle(1), false);
+release();
+await initial;
+assert.deepEqual(sent,['Before','During upload']);
+assert(helper.sync.pending());
+helper.sync.check({sync:{revision:1}});
+assert(helper.sync.pending());
+helper.sync.check({sync:{revision:2}});
+assert(await switching);
+assert(!helper.sync.pending());
+helper.sync.check({sync:{revision:2,error:'Mesh changed'}});
+assert.equal(await helper.sync.settle(5),false);
+helper.sync.dispose();
+console.log('PASS  Character changes wait for queued edits and Blender acknowledgements');
 rig.dispose();
 console.log('PASS  Blender mask deltas, pins, UTF-8 size preflight, stale writers and full retry');
 

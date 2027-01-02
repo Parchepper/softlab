@@ -99,13 +99,40 @@ export class CharacterEditor {
   async load(file, sample = file ? null : 'mica', refresh = false) {
     const mica = sample === 'mica';
     let filename = file?.name || 'Mica.glb';
-    if (this.busy) return;
+    if (this.busy || this.baking) return;
     this.measurement?.reset();
     this.open(true);
     this.busy = true;
     $('pickGlb').disabled = $('sampleRig').disabled = true;
     const token = (this.token = Symbol());
     try {
+      // Finish the old rig while its masks and controls are still valid.
+      // Keep a failed transfer recoverable until the user chooses to leave.
+      const sync = this.rig?.blenderLink?.sync;
+      if (this.rig) {
+        this.view.finish();
+        this.presets.finishBlend();
+        if (sync?.pending()) {
+          this.status('Waiting for Blender to confirm your region edits…');
+          const ok = await sync.settle();
+          if (token !== this.token || !$('importBox').open) return;
+          if (!ok && !window.confirm('Blender has not confirmed the latest region edits. Continue and risk losing them? Cancel to save a project backup first.')) {
+            this.open();
+            this.status('Your character is still open. Save a backup before switching.');
+            return;
+          }
+        }
+        if (this.projects.recovery.unsaved) {
+          this.status('Finishing local recovery…');
+          const ok = await this.projects.recovery.settle();
+          if (token !== this.token || !$('importBox').open) return;
+          if (!ok && !window.confirm('The local recovery copy could not be saved. Continue without it? Cancel to save a project backup first.')) {
+            this.open();
+            this.status('Your character is still open. Save a backup before switching.');
+            return;
+          }
+        }
+      }
       let project, projectFile;
       if (refresh && (!this.rig || !/\.glb$/i.test(filename)))
         throw Error('Choose the same character re-exported with new animations as a GLB.');
@@ -125,6 +152,7 @@ export class CharacterEditor {
         file ? file.arrayBuffer() : getBytes(filename),
         this.module || getBytes(solver).then((b) => WebAssembly.compile(b)),
       ]);
+      if (token !== this.token || !$('importBox').open) return;
       this.module = mod;
       const r = await Rig.load(data, filename, mod);
       if (token !== this.token || !$('importBox').open) {
@@ -684,7 +712,7 @@ export class CharacterEditor {
   async restore(file) {
     const r = this.rig;
     try {
-      if (file.size > 2097152 + maxRegions * 4 * Math.ceil((4 * r.n) / 3))
+      if (file.size > 96 * 1024 ** 2)
         throw Error('Choose a SoftLab setup JSON.');
       const data = JSON.parse(await file.text());
       if (this.rig !== r || !r || $('bakeDialog').open) return;
@@ -785,7 +813,7 @@ export class CharacterEditor {
     $('importBox').addEventListener('cancel', (event) => {
       if (!this.rig) event.preventDefault();
     });
-    $('importBox').addEventListener('close', () => (this.token = null));
+    $('importBox').addEventListener('close', () => { if (!$('importBox').open) this.token = null; });
     $('glbFile').onchange = (e) => {
       const f = e.target.files[0];
       e.target.value = '';

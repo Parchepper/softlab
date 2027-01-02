@@ -180,10 +180,29 @@ export function bindRecovery(editor, { archive, consent, download, saveFile }) {
     label.textContent = 'Edits pending';
     timer = setTimeout(write, Math.max(0, Math.min(delay, since + 15000 - now)));
   }
-  async function write() {
+  // A pending auto-save normally waits while an import is busy. Before a
+  // replacement starts, the old rig is still intact and safe to archive.
+  const unsaved = () => toggle.checked && (since != null || !!pending);
+  async function settle() {
+    if (!unsaved()) return true;
+    const job = generation;
+    let timerId;
+    const finish = async () => {
+      if (pending) await pending;
+      if (job === generation && since != null) await write(true);
+      return job === generation && !unsaved();
+    };
+    try {
+      return await Promise.race([finish(), new Promise(resolve => {
+        timerId = setTimeout(() => resolve(false), 6000);
+      })]);
+    } catch { return false; }
+    finally { clearTimeout(timerId); }
+  }
+  async function write(switching = false) {
     clearTimeout(timer);
     if (!toggle.checked || !editor.rig) return;
-    if (pending || loading || editor.view.drag || editor.baking || editor.busy) {
+    if (pending || loading || editor.view.drag || editor.baking || (editor.busy && switching !== true)) {
       label.textContent = 'Waiting for editor';
       timer = setTimeout(write, 800);
       return;
@@ -279,5 +298,5 @@ export function bindRecovery(editor, { archive, consent, download, saveFile }) {
     if (document.hidden && toggle.checked && since != null) edited(0);
   });
   render();
-  return { connect, pause, edited, get available() { return !!info; } };
+  return { connect, pause, edited, settle, get unsaved() { return unsaved(); }, get available() { return !!info; } };
 }

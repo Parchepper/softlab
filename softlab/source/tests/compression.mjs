@@ -14,7 +14,12 @@ const load = (data) => Rig.load(data, 'Mica.glb', wasm);
 const input = bytes('web/Mica.glb');
 const base = await load(input);
 const writer = new GLBWriter(input);
-const repeats = 50;
+// Pass --long to exceed the desktop chunk budget and force a full replay.
+const long = process.argv.includes('--long');
+const repeats = long ? 200 : 50;
+const duration = long ? 330 : 82.5;
+const expected = duration * 30 + 1;
+const modeExpected = long ? 'replay' : 'chunks';
 const animation = writer.doc.animations[1];
 for (const sampler of animation.samplers) {
   const times = (await base.sourceAccessor(sampler.input)).array;
@@ -40,9 +45,9 @@ r.partWeights('mesh:7', 'replace');
 layers.setParameters({ ...layers.current.parameters, rigStiffness: 37, rigDamping: 48 });
 const opts = { motion: 'clip-1', fps: 30, loop: true };
 const preview = bakePlan(r, opts);
-assert.equal(preview.samples, 2476);
+assert.equal(preview.samples, expected);
 assert(preview.compressed && preview.closed && !preview.cached);
-assert.equal(samplePlan(preview).mode,'chunks');
+assert.equal(samplePlan(preview).mode,modeExpected);
 assert.equal(samplePlan({...preview,frames:1000000}).mode,'replay');
 assert.throws(() => bakePlan(r, { ...opts, compression: 'exact' }), /Compressed/);
 const before = r.strength.slice();
@@ -52,7 +57,7 @@ await assert.rejects(
     ...opts,
     signal: abort.signal,
     onProgress: (_, stage) => {
-      if (stage === 'Finding reusable shapes') abort.abort();
+      if (stage === (long ? 'Replaying simulation to fit motion' : 'Finding reusable shapes')) abort.abort();
     },
   }),
   { name: 'AbortError' },
@@ -60,7 +65,7 @@ await assert.rejects(
 assert.deepEqual(r.strength, before);
 const started = performance.now();
 const { blob, plan, clipName } = await bakeGLB(r, opts);
-assert.equal(plan.sampleMode,'chunks');
+assert.equal(plan.sampleMode,modeExpected);
 assert.equal(plan.meshStats.reduce((s, mesh) => s + mesh.added, 0), plan.totalShapes);
 for (const mesh of plan.meshStats) assert(mesh.added <= preview.shapes && Number.isFinite(mesh.error));
 console.log('LongHop ·', plan.samples, 'samples,', plan.totalShapes, 'added shapes,', blob.size,
@@ -73,7 +78,7 @@ assert.deepEqual(r.strength, before);
 const baked = await blob.arrayBuffer(),
   output = await load(baked);
 const doc = new GLBWriter(baked).doc;
-assert.equal(output.clips[0].duration, 82.5);
+assert.equal(output.clips[0].duration, duration);
 assert(isPeriodic(output.clips[0]));
 assert.deepEqual(doc.skins, writer.doc.skins);
 assert.deepEqual(doc.materials, writer.doc.materials);
@@ -84,11 +89,11 @@ for (const c of tracks) {
   const times = (await output.sourceAccessor(sampler.input)).array;
   const values = (await output.sourceAccessor(sampler.output)).array;
   const width = doc.meshes[doc.nodes[c.target.node].mesh].weights.length;
-  assert.equal(times.length, 2476);
+  assert.equal(times.length, expected);
   assert.equal(values.length, times.length * width);
   assert(values.every((v) => Number.isFinite(v) && v >= 0 && v <= 1));
   assert.deepEqual(values.slice(0, width), values.slice(-width));
-  for (let k = 0; k < times.length; k++) assert(Math.abs(times[k] - k / 30) < 0.00001);
+  for (let k = 0; k < times.length; k++) assert(times[k] === Math.fround(k / 30));
 }
 // Full skinned simulation, independent of the exporter's sparse recording path.
 r.changeMotion('clip-1');
@@ -115,7 +120,7 @@ for (let k = -warm + 1; k < plan.ticks; k++) {
 assert(signal > 0);
 assert(Math.sqrt(error / signal) < 0.04, Math.sqrt(error / signal));
 console.log(
-  'PASS  82.5 s at 30 fps, 2 meshes, temporary samples, loop, cancel and playback',
+  'PASS  ' + duration + ' s at 30 fps, 2 meshes, ' + plan.sampleMode + ', loop, cancel and playback',
   plan.totalShapes,
   plan.error,
 );
@@ -127,7 +132,7 @@ assert(short.plan.compressed && short.plan.cached);
 const reloaded = await load(await short.blob.arrayBuffer());
 output.changeMotion('clip-0');
 reloaded.changeMotion('clip-1');
-for (const t of [0, 1, 45.2, 80]) {
+for (const t of [0, 1, 45.2, duration - 2.5]) {
   output.poseAt(t);
   reloaded.poseAt(t);
   assert.deepEqual(output.pose, reloaded.pose);

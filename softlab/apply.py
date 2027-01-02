@@ -163,11 +163,16 @@ def _plan_bake(context, binding, source, path, receipt, batch=None, preflight=Fa
     old_keys = []
     retire = []
     # Repainting a clip may remove its influence on an entire mesh. Clear
-    # that clip's obsolete tracks, never tracks bound to other actions.
+    # that clip's obsolete tracks only on original meshes in this snapshot.
+    # Hidden outfits, excluded collections and newly added parts may have
+    # independent bakes for the same action and were never sent for editing.
+    sent = {link.object_id: link.mesh_id for link in binding.nodes.values()}
     for obj in playback.meshes(rig):
         for _, _, names in managed_tracks(obj.data):
             old_keys.extend(obj.data.shape_keys.key_blocks.get(name) for name in names)
-        if uid(obj) not in updated and any(playback.identity(a) == origin.key for _, a, _ in managed_tracks(obj.data)):
+        if uid(obj) in updated or sent.get(uid(obj)) != uid(obj.data):
+            continue
+        if any(playback.identity(a) == origin.key for _, a, _ in managed_tracks(obj.data)):
             if obj.data.users != 1 or obj.data.library or not getattr(obj.data, 'is_editable', True):
                 raise ValueError(f'Cannot replace the previous bake on {obj.name}. Make this mesh single-user.')
             retire.extend((obj, prior) for prior in _validate(obj, origin.key))
