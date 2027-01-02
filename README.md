@@ -2,11 +2,19 @@
 
 Paint soft-body regions, bind clothing and compare the simulation with the original animation. Bake shape keys onto your Blender rig or export several clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Beta 8 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-8.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Beta 9 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-9.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.8) · [Source](./softlab/source/) · [Beta 6](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.6) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.9) · [Source](./softlab/source/) · [Beta 8](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.8) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## What’s new in Beta 8
+## What’s new in Beta 9
+
+**Review heavy outfits at a steady pace.** Open **Timeline → Cache**, set the start and end of a difficult section, then choose **Build loop cache**. The worker prepares poses without moving the playhead. Cancel and resume as needed, then play forward or backward. If the proposed frame rate is low, shorten the range or raise the cache limit.
+
+Beta 9 also speeds up some body and garment collision checks. Dense outfits can still take longer than real time on the first pass. Baking keeps the full clip and its own frame rate.
+
+[Beta 9 verification](./downloads/README.md#beta-9-verification) · [Loop cache guide](./softlab/README.md#reviewing-heavy-outfits-in-beta-9)
+
+### Worker improvements in Beta 8
 
 SoftLab now skins meshes and simulates uncached animation in a background worker. The editor sends bone transforms and changed morph inputs so the camera and controls stay responsive while the worker calculates the next pose.
 

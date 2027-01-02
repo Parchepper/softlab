@@ -1,6 +1,19 @@
-# SoftLab 2.0.0 Beta 8 for Blender
+# SoftLab 2.0.0 Beta 9 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
+
+## Reviewing heavy outfits in Beta 9
+
+Use **Timeline → Cache → Build loop cache** when the first pass plays too slowly to judge a garment. SoftLab pauses playback and computes the selected range in a worker while the playhead stays in place.
+
+1. Choose **Set start** and **Set end** at the poses you want to review, or use **Full clip**. Enable physics and use **Auto** or **Worker** as the preview solver.
+2. Check the proposed frame rate and memory estimate. The cache keeps both ends of the range and can store every second or third frame, or fewer, to fit the memory limit. Shorten the range or increase the limit for smoother playback.
+3. Choose **Build loop cache**. SoftLab simulates any earlier motion needed to reach the start. **Cancel** or **Esc** stops the build. **Resume build** reuses saved poses.
+4. Once **Loop ready** appears, play forward or backward. Scrubbing between saved poses can still need a few simulation steps. **Release loop** gives the space back to the ordinary playback cache.
+
+The cache lasts for the current session. Motion and physics edits invalidate affected results. Changing the range or preview FPS releases the prepared loop. The solver still runs at 120 Hz, and baking uses the full clip and the chosen bake rate.
+
+On compatible browsers, the solver also checks groups of possible garment contacts together and skips clearly separated surfaces before doing detailed collision calculations. The first pass can still be slower than real time on dense, layered outfits.
 
 ## Worker skinning and collision threads in Beta 8
 

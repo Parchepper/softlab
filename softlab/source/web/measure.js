@@ -96,6 +96,7 @@ export function bindMeasurement(editor,publish) {
       'Physics · '+delta('steps')+' fresh ticks · '+delta('displayHits')+' exact display hits · '+
         delta('restores')+' checkpoint restores · '+delta('misses')+' misses',
       'Preview · '+editor.playback.solverStatus+' · shared memory '+(globalThis.crossOriginIsolated && typeof SharedArrayBuffer==='function' ? 'available' : 'unavailable'),
+      'Playback · '+editor.playback.loopStatus,
       'Contacts · '+editor.playback.collisionStatus+' · '+$('collisionMode').value+' requested',
       path+' · '+work+' · '+editor.rig.nMatrices.toLocaleString('en-US')+' bone and mesh matrices',
       (editor.view.gpu?'WebGL 2':'Software')+' · '+(editor.comparison.active?'Compare':'Single')+

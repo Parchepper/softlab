@@ -55,6 +55,7 @@ export class PlaybackCache {
   }
   clear() {
     this.generation=(this.generation || 0)+1;
+    this.loop=null;
     this.grid.clear();
     this.nearby.clear();
     this.intermediate.clear();
@@ -73,6 +74,7 @@ export class PlaybackCache {
     const ticks = this.spec?.ticks || 0;
     // Limit JS map overhead even for very sparse masks on long takes.
     const slots = this.frameBytes ? Math.min(8192, Math.floor(this.limit / this.frameBytes)) : 0;
+    this.slots=slots;
     const fixed = slots >= ticks ? ticks : Math.max(1, Math.ceil(slots * .7));
     // Tick zero is free. When just one state fits, place it halfway
     // through the clip so it shortens seeks throughout the second half.
@@ -141,15 +143,39 @@ export class PlaybackCache {
       if (!restore) state.set(this.page.subarray(0, length), start);
     }
   }
+  // Pinned loop poses and ordinary checkpoints share a single budget.
+  // Retain matching states, then use any spare room for nearby seeks.
+  setLoop(plan) {
+    if(this.loop===plan)return;
+    if(plan && plan.keys.size>this.slots)throw Error('Loop exceeds cache limit.');
+    const fixed=plan ? plan.keys.size : Math.floor((this.spec?.ticks||0)/this.stride);
+    this.localSlots=Math.min(256, this.slots-fixed);
+    const previous=[...this.grid,...this.nearby];
+    this.grid.clear();
+    this.nearby.clear();
+    this.intermediate.clear();
+    this.loop=plan;
+    for(const [tick,state] of previous) {
+      if(plan ? plan.keys.has(tick) : tick%this.stride===0)this.grid.set(tick,state);
+      else if(this.nearby.size<this.localSlots)this.nearby.set(tick,state);
+    }
+  }
   remember(tick, goal, packet) {
     this.through = Math.max(this.through, tick);
     if (!this.count || !Number.isFinite(this.stride)) return;
     // Keep fixed landmarks across the entire clip, plus recent ticks for
     // fine scrubbing close to the requested time. Recycle evicted arrays.
-    const regular = tick % this.stride === 0;
+    const regular = this.loop ? this.loop.keys.has(tick) : tick % this.stride === 0;
     if (!regular && (goal - tick >= this.localSlots || !this.localSlots)) return;
     const bank = regular ? this.grid : this.nearby;
-    if (bank.has(tick)) return;
+    if (bank.has(tick)) {
+      const state=bank.get(tick);
+      if(packet && this.viewWords && !state.complete) {
+        state.set(packet.subarray(0,state.length));
+        state.complete=true;
+      }
+      return;
+    }
     let state;
     if (!regular && bank.size >= this.localSlots) {
       // Most solver ticks fall between visible poses. When memory fills
@@ -167,6 +193,7 @@ export class PlaybackCache {
       this.grid.clear();
       this.nearby.clear();
       this.intermediate.clear();
+      this.loop=null;
       this.stride = Infinity;
       this.lowMemory = true;
       return;
@@ -184,8 +211,14 @@ export class PlaybackCache {
     let best = this.cursor <= goal ? this.cursor : -1;
     if (best === goal) return best;
     if (Number.isFinite(this.stride)) {
-      const tick = Math.floor(Math.min(this.through, goal) / this.stride) * this.stride;
-      if (tick > best && this.grid.has(tick)) best = tick;
+      if(this.grid.has(goal))return goal;
+      const tick = this.loop ? this.loop.sample(goal) :
+        Math.floor(Math.min(this.through, goal) / this.stride) * this.stride;
+      if (tick<=goal && tick>best && this.grid.has(tick)) best=tick;
+      else if(tick>best) {
+        // A loop build can leave sparse holes after cancellation.
+        for(const i of this.grid.keys())if(i>best && i<=goal)best=i;
+      }
       if (this.nearby.has(goal)) return goal;
       if (goal > best + 1)
         for (const i of this.nearby.keys()) if (i > best && i <= goal) best = i;

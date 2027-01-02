@@ -35,6 +35,36 @@ V *last;
 surface::Node *nodes;
 int *faces;
 int used,total,original,mode,passes;
+#if defined(__wasm_simd128__)
+// surface::build creates leaves of at most eight triangles. Transpose
+// their swept bounds once per refit for two four-wide intersection tests.
+// The candidate mask is consumed in the same order as the scalar loop.
+struct Leaf {
+    struct Four {
+        alignas(16) float lx[4],ly[4],lz[4],hx[4],hy[4],hz[4];
+        inline int hits(V lo,V hi) const {
+            const auto test=[](float q,float t,const float *l,const float *h) {
+                return wasm_v128_and(wasm_f32x4_ge(wasm_f32x4_splat(t),wasm_v128_load(l)),
+                                     wasm_f32x4_le(wasm_f32x4_splat(q),wasm_v128_load(h)));
+            };
+            const auto x=test(lo.x,hi.x,lx,hx),y=test(lo.y,hi.y,ly,hy),z=test(lo.z,hi.z,lz,hz);
+            return wasm_i32x4_bitmask(wasm_v128_and(x,wasm_v128_and(y,z)));
+        }
+    } a[2];
+    inline void set(int slot,Box b) {
+        auto &v=a[slot>>2];
+        const int j=slot&3;
+        v.lx[j]=b.lo.x;v.ly[j]=b.lo.y;v.lz[j]=b.lo.z;
+        v.hx[j]=b.hi.x;v.hy[j]=b.hi.y;v.hz[j]=b.hi.z;
+    }
+    inline int hits(Box b,float gap) const {
+        const V d={gap,gap,gap};
+        const V lo=b.lo-d,hi=b.hi+d;
+        return a[0].hits(lo,hi)|(a[1].hits(lo,hi)<<4);
+    }
+};
+Leaf *leaves;
+#endif
 int *triangles,*firstEdge,*neighbour;
 float gap,cap,minimum,friction,grip;
 bool sliding,adaptive,critical;
@@ -49,9 +79,10 @@ inline V delta(int i) { const auto &p=points[rep[i]];return p.shift+p.skin; }
 #include "proxy.h"
 #include "layers.h"
 #include "refine.h"
+inline int nodeCapacity() { return nf/2+np+2; }
 void layout() {
     mode=0;grip=0;points=nullptr;
-    const int n=nf/2+np+2;
+    const int n=nodeCapacity();
     const size_t cost=nv*(sizeof(Point)+sizeof(V))+sizeof(surface::Node)*n+
         nf*(sizeof(int)+sizeof(Face))+np*(sizeof(Panel)+sizeof(int))+112;
     if(!cloth::tags || !gaps || top+cost>510u*1024*1024) return;
@@ -127,6 +158,15 @@ void build() {
     std::fill_n(temp,nv,0);
     if(!total) return;
     buildTrees();
+#if defined(__wasm_simd128__)
+    // Use only the spare tail of the aligned fabric node arena. If the
+    // trees fill it, the original per-triangle broad phase stays active.
+    static_assert(sizeof(surface::Node)%alignof(Leaf)==0);
+    const int spare=nodeCapacity()-used;
+    leaves=spare>=0 && sizeof(Leaf)*used<=sizeof(surface::Node)*spare
+        ? reinterpret_cast<Leaf *>(nodes+used) : nullptr;
+    if(leaves) std::fill_n(leaves,used,Leaf{}); // Including unused lanes.
+#endif
 }
 inline Box box(int f,bool moving) {
     const int *t=triangles+3*f;
@@ -164,6 +204,9 @@ void refit(Panel &panel,bool moving) {
                 q.lo=low(q.lo,a.lo);q.hi=high(q.hi,a.hi);
             }
             n.lo=q.lo;n.hi=q.hi;
+#if defined(__wasm_simd128__)
+            if(leaves) for(int k=0;k<n.size;k++) leaves[j].set(k,geometry[faces[n.first+k]].bounds);
+#endif
         }
     }
 }

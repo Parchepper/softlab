@@ -43,8 +43,24 @@ async function processMessage(m) {
       return;
     }
     if(m.type!=='step' || tick!==cursor+1) throw Error('Unexpected solver tick.');
-    e.ch_advance(1);
     cursor=tick;
+    if(m.capture) {
+      // Preserve all 120 Hz integration steps. Between requested poses use
+      // the bake path, with no display copy, packing or diagnostic readback.
+      let state;
+      const transfers=[palette.buffer,...morphs.map(change=>change.values.buffer)];
+      if(m.capture==='save') {
+        e.ch_advance(1);
+        state=new Float32Array(m.recycle || new ArrayBuffer(4*(cache.stateWords+cache.viewWords)));
+        cache.transfer(state,false);
+        if(cache.viewWords)cache.display(state,false);
+        transfers.push(state.buffer);
+      } else e.ch_bake_step();
+      self.postMessage({type:'frame',epoch,tick,state,palette,morphs,
+        passes:e.pool_dispatches?.() || 0,ms:performance.now()-start,prep:m.prep},transfers);
+      return;
+    }
+    e.ch_advance(1);
     // A single recycled output buffer carries both solver data and the
     // skinned pose. Adopting a completed frame never skins it a second time.
     const words=cache.stateWords+cache.viewWords;

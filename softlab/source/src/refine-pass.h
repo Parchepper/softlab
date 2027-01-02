@@ -38,8 +38,6 @@ void refit(int id,int length,V axis,bool retry) {
         g.bounds.lo.x=min(geometry[a].bounds.lo.x,geometry[c].bounds.lo.x);
         g.bounds.hi.x=max(geometry[a].bounds.hi.x,geometry[c].bounds.hi.x);
     } else {
-        V lo={1.e30f,1.e30f,1.e30f},hi=lo*(-1);
-        float bottom=1.e30f,top=-1.e30f;
         g.revisit=false;
         if(retry) {
             for(int j=b.first;j<b.first+b.size;++j) {
@@ -51,6 +49,38 @@ void refit(int id,int length,V axis,bool retry) {
             }
             if(!g.revisit) return;
         }
+#if defined(__wasm_simd128__)
+        // Fit the three world axes and the shared face projection together.
+        // Keep dot() in its original order and store only the three actual
+        // coordinates in each packed V. The fourth lane belongs to the slab.
+        auto lo=wasm_f32x4_splat(1.e30f),hi=wasm_f32x4_splat(-1.e30f);
+        const auto projected=[&](int i){
+            const V v=world[i];
+            return wasm_f32x4_make(v.x,v.y,v.z,dot(v,axis));
+        };
+        const auto save=[](V &v,v128_t x){
+            wasm_v128_store64_lane(&v,x,0);
+            wasm_v128_store32_lane(&v.z,x,2);
+        };
+        for(int j=b.first;j<b.first+b.size;++j) {
+            const int *t=indexBuffer+3*surface::order[j];
+            const auto a=projected(t[0]),b=projected(t[1]),c=projected(t[2]);
+            const auto l=wasm_f32x4_pmin(a,wasm_f32x4_pmin(b,c));
+            const auto h=wasm_f32x4_pmax(a,wasm_f32x4_pmax(b,c));
+            lo=wasm_f32x4_pmin(lo,l);
+            hi=wasm_f32x4_pmax(hi,h);
+            if(boundaries) {
+                const auto pad=wasm_f32x4_mul(wasm_f32x4_pmax(h,wasm_f32x4_neg(l)),wasm_f32x4_splat(2.e-6f));
+                save(boundaries[j].bounds.lo,wasm_f32x4_sub(l,pad));
+                save(boundaries[j].bounds.hi,wasm_f32x4_add(h,pad));
+            }
+        }
+        save(b.lo,lo);save(b.hi,hi);
+        g.bounds.lo.x=wasm_f32x4_extract_lane(lo,3);
+        g.bounds.hi.x=wasm_f32x4_extract_lane(hi,3);
+#else
+        V lo={1.e30f,1.e30f,1.e30f},hi=lo*(-1);
+        float bottom=1.e30f,top=-1.e30f;
         const auto include=[&](V v){
             lo=low(lo,v);hi=high(hi,v);
             const float h=dot(v,axis);
@@ -70,6 +100,7 @@ void refit(int id,int length,V axis,bool retry) {
         }
         b.lo=lo;b.hi=hi;
         g.bounds.lo.x=bottom;g.bounds.hi.x=top;
+#endif
     }
 }
 

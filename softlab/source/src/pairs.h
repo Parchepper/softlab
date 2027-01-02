@@ -59,6 +59,20 @@ void collideNodes(int a,int b,bool same,bool moving,bool canPierce) {
         const auto &q=geometry[f];
         const Padded range(q,gap);
         if(!diagonal && !range.touches(v))continue;
+#if defined(__wasm_simd128__)
+        if(leaves) {
+            // Mask padded lanes and the diagonal before visiting low bits first.
+            int mask=leaves[b].hits(q.bounds,gap)&((1<<v.size)-1);
+            if(diagonal)mask&=~((1<<(j+1-v.first))-1);
+            while(mask) {
+                const int g=faces[v.first+__builtin_ctz(mask)];
+                mask&=mask-1;
+                const bool overlap=canPierce && Padded(q,0).touches(geometry[g]);
+                pair(min(f,g),max(f,g),moving && overlap,same,overlap);
+            }
+            continue;
+        }
+#endif
         for(int k=diagonal?j+1:v.first;k<v.first+v.size;++k) {
             const int g=faces[k];
             const auto &w=geometry[g];

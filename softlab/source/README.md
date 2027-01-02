@@ -1,8 +1,16 @@
-# SoftLab editor · Engine 2.0.0 Beta 8
+# SoftLab editor · Engine 2.0.0 Beta 9
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
 This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
+
+## Loop cache and collision changes in Beta 9
+
+`web/loop-cache.js` plans a bounded set of preview poses on the absolute frame grid. It includes both range endpoints, treats the reset pose as free and stores checkpoints within the existing cache limit. During a build, the preview worker advances at 120 Hz from the nearest usable earlier state. It sends checkpoint data for requested poses and small acknowledgements for intermediate steps. The editor keeps its visible pose and solver state. A cancelled build can resume from saved checkpoints. A changed physics recipe invalidates the build.
+
+The SIMD collision path filters batches of candidate garment faces before exact contact checks. It also refits bounds in groups and uses an optional projection cache for eligible body surfaces. The cache requires up to 1.25 MiB of solver memory and stays inactive for large or unsuitable surfaces. Scalar fallback remains available.
+
+Run `node tests/loop-cache.mjs` for fractional frame rates, range endpoints and memory limits, then `node tests/worker.mjs` for worker replay, cancellation and state checks. Use `node tests/first-pass.mjs /path/to/previous.wasm --dense` for the four-layer stress test.
 
 ## Worker skinning and parallel contacts
 

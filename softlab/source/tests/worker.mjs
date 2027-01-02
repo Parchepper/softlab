@@ -11,6 +11,7 @@ import { Regions } from '../web/regions.js';
 import { motionSpec } from '../web/blend-keys.js';
 import { PlaybackCache, tickTime } from '../web/playback-cache.js';
 import { unpackProject, restoreProject } from '../web/project.js';
+import { loopPlan, LoopBuild } from '../web/loop-cache.js';
 import { WorkerPreview } from '../web/worker-preview.js';
 
 // Exercise the release worker bundle, including Blob startup, structured
@@ -41,7 +42,7 @@ globalThis.Worker = class {
     if (rejectLayout && message.type === 'init') message.data.count++;
     if (message.type === 'step' || message.type === 'anchor') {
       assert.equal(message.pose, undefined);
-      packets.push({tick: message.tick, palette: message.palette.length,
+      packets.push({tick: message.tick, capture: message.capture, palette: message.palette.length,
         morphs: message.morphs.map(m => [m.offset,m.values.length]), recycled: !!message.recycle});
     }
     this.thread.postMessage(message, transfers);
@@ -157,6 +158,46 @@ for (const name of ['Mica with animated blend', 'Mica Cape', 'Mica with morphs']
     assert.equal(c.metrics.steps - start, 23);
     if (cape) assert.equal(c.metrics.displayHits - hits, 2);
     p.dispose();
+
+    // Build off-screen. A pause after the first captured sample must not
+    // disturb the displayed cursor, even when resuming from a sparse cache.
+    for(const slots of [5,32]) {
+      packets.length=0;
+      c.setLimit((slots+.25)*c.frameBytes/1024**2);
+      c.move(2);
+      const plan=loopPlan(c.spec,5,30,30,c.slots);
+      c.setLoop(plan);
+      const deadline=performance.now()+12000;
+      for(let attempt=0;attempt<2;++attempt) {
+        p=preview('auto');
+        const job=new LoopBuild(c,p,plan);
+        while(!job.pump(time())) {
+          assert.equal(c.cursor,2);
+          check();
+          if(!attempt && c.grid.size)break;
+          assert(performance.now()<deadline,'Build timeout');
+          await delay(1);
+        }
+        p.dispose();
+      }
+      assert(plan.ready);
+      const skipped=packets.filter(m=>m.capture==='skip');
+      assert(skipped.length && skipped.every(m=>!m.recycled));
+      if(slots===32)assert(packets.some(m=>m.capture==='save' && m.recycled));
+      assert.equal(c.grid.size,plan.keys.size);
+      check();
+      const before=c.metrics.steps;
+      for(const tick of [...plan.ticks,...plan.ticks.slice().reverse()]) {
+        c.move(tick);
+        check();
+      }
+      assert.equal(c.metrics.steps,before);
+      c.move(11);check();
+      c.setLoop(null);
+      assert(c.bytes<=c.limit);
+      c.move(28);check();
+    }
+    console.log('PASS  Paused build, resume, pinned poses, reverse, manual seek and release, '+name);
 
     // Resume from a live, uncached pose. Reverse the seek with jobs in
     // flight, then go forward again without applying any discarded frames.

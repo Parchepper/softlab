@@ -1,4 +1,5 @@
 import { PlaybackCache, clampTick, tickAt, tickTime } from './playback-cache.js';
+import { loopPlan, LoopBuild } from './loop-cache.js';
 import { WorkerPreview } from './worker-preview.js';
 import { driveBlend } from './preset-pairs.js';
 import { valueAt } from './blend-keys.js';
@@ -18,7 +19,11 @@ export function bindPlayback(editor) {
   let cache, spec, target = null, direction = 1, live = '', start = 0, end = 0;
   let previousStatus, previousTick, enabled = true;
   let background, pendingUI=false, wasPlaying=false;
+  let building=null, runTick=null, rate, suggestion;
+  const buildButton=$('buildLoop'), progress=$('loopProgress');
   function resetWorker() {
+    building=null;
+    runTick=null;
     background?.dispose();
     background = new WorkerPreview(cache,$('solverMode').value,()=>draw(true),$('collisionMode').value);
   }
@@ -31,7 +36,8 @@ export function bindPlayback(editor) {
     if (!spec) return;
     const auto = automaticRate(editor.rig);
     const custom = editor.regions.frameRate;
-    const rate = custom || auto.fps;
+    rate = custom || auto.fps;
+    releaseIfChanged();
     clock = frameClock(spec, rate);
     fps.value = +rate.toFixed(4);
     frame.max = clock.end;
@@ -46,6 +52,82 @@ export function bindPlayback(editor) {
     if (spec) seek(clock.step(current(), direction));
   }
 
+  function releaseIfChanged() {
+    suggestion=null;
+    const loop=cache.loop;
+    if(loop && (loop.start!==start || loop.end!==end || loop.rate!==rate)) {
+      cache.setLoop(null);
+      resetWorker();
+    }
+  }
+  function proposed() {
+    if(!suggestion || suggestion.generation!==cache.generation) {
+      suggestion={generation:cache.generation,plan:loopPlan(spec,start,end,rate,cache.slots)};
+    }
+    return suggestion.plan;
+  }
+  function blocked() {
+    if(!active())return 'Enable physics and select a region or bind clothing.';
+    if(!cache.limit)return 'Choose a cache memory limit first.';
+    if(!proposed() || cache.lowMemory)return 'Increase the memory limit or shorten the loop.';
+    if($('solverMode').value==='main')return 'Choose Auto or Worker to prepare a loop.';
+    if(!background.window || typeof Worker==='undefined' || background.failure)
+      return 'Background cache building is unavailable. Play to fill the cache normally.';
+    if(live)return 'Scrub to a clean pose after a live edit or test.';
+    return '';
+  }
+  function drawBuild() {
+    const plan=cache.loop || proposed();
+    const reason=blocked(), ready=cache.loop?.ready;
+    const title=building ? 'Cancel' : ready ? 'Release loop' : cache.loop ? 'Resume build' : 'Build loop cache';
+    if(buildButton.textContent!==title)buildButton.textContent=title;
+    buildButton.disabled=!building && !ready && !!reason;
+    buildButton.dataset.running=String(!!building);
+    progress.hidden=!building;
+    $('loopRate').textContent=plan ? Number((plan.rate/plan.every).toFixed(2))+' fps' : '';
+    let note=reason;
+    if(building) {
+      const left=building.secondsLeft, percent=Math.floor(100*building.progress);
+      progress.value=percent;
+      note=percent+'% · '+(building.at<start ? 'Warming up' : 'Saving poses')+
+        (left ? ' · about '+left+' s left' : '')+' · Esc to stop';
+    } else if(ready)note=plan.ticks.length+' poses ready. Play or reverse to review.';
+    else if(!reason) {
+      note=(cache.loop ? cache.grid.size+' of ' : '')+plan.keys.size+' poses · '+
+        (plan.keys.size*cache.frameBytes/MiB).toFixed(1)+' MiB';
+      if(plan.every>1) note+=' · Every '+plan.every+' frames. Shorten the loop or raise the limit for smoother playback.';
+      else note+=' · Keeps the playhead in place.';
+    }
+    if($('loopNote').textContent!==note)$('loopNote').textContent=note;
+  }
+  function stopBuild() {
+    if(!building)return false;
+    resetWorker();
+    draw(true);
+    return true;
+  }
+  buildButton.onclick=()=>{
+    if(!spec || editor.busy || editor.baking || stopBuild())return;
+    if(cache.loop?.ready) {
+      suggestion=null;
+      cache.setLoop(null);
+      resetWorker();
+      draw(true);
+      return;
+    }
+    editor.presets.finishBlend();
+    editor.view.finish();
+    editor.setPlaying(false);
+    cancel();
+    cache.refresh();
+    if(background.generation!==cache.generation)resetWorker();
+    if(blocked())return draw(true);
+    const plan=cache.loop || proposed();
+    resetWorker();
+    cache.setLoop(plan);
+    building=new LoopBuild(cache,background,plan);
+    draw(true);
+  };
   function draw(force = false) {
     if (!spec) return;
     const tick = current();
@@ -60,14 +142,16 @@ export function bindPlayback(editor) {
     }
     const ready = cache.bytes && active() ? cache.through / spec.ticks : 0;
     const status = !enabled ? 'Physics off' : !cache.count ? 'No weights' :
+      building ? 'Building '+Math.floor(100*building.progress)+'%' :
       live === 'test' ? 'Live test' : live === 'edit' ? 'Live edit' :
       target !== null ? 'Seeking ' + Math.floor(100 * Math.min(1,Math.max(0,cache.cursor)/Math.max(1,target))) + '%' :
+      cache.loop?.ready ? 'Loop ready' : cache.loop ? 'Loop paused' :
       !cache.limit ? 'Cache off' : !Number.isFinite(cache.stride) ? 'Replay' :
       ready === 1 ? 'Cached' : 'Cache ' + Math.floor(100 * ready) + '%';
     if (status !== previousStatus || force) {
       previousStatus = status;
       state.textContent = status;
-      bar.dataset.mode = target !== null ? 'seeking' : ready === 1 ? 'ready' : 'normal';
+      bar.dataset.mode = building ? 'building' : target !== null ? 'seeking' : ready === 1 ? 'ready' : 'normal';
     }
     slider.style.setProperty('--cached', ready * 100 + '%');
     bar.setAttribute('aria-busy', String(target !== null));
@@ -78,9 +162,12 @@ export function bindPlayback(editor) {
     if ($('collisionStatus').textContent!==collision) $('collisionStatus').textContent=collision;
     $('collisionMode').disabled=$('solverMode').value==='main';
     if (menu.open || force) {
+      drawBuild();
       $('cacheMemory').textContent = (cache.bytes / MiB).toFixed(1) + ' / ' + budget.value + ' MiB';
       $('cacheDetail').textContent = live ? 'Scrub to see the animation with your current settings.' :
         !active() ? 'Enable a painted region or bind loose fabric to cache motion.' :
+        building ? 'Building the selected range in the background.' :
+        cache.loop ? 'Loop frames have priority. Seeking between them can require simulation.' :
         cache.lowMemory ? 'Memory was low. Try a smaller limit or clear the cache.' :
         !Number.isFinite(cache.stride) ? 'No stored frames. Scrubbing replays from the start.' :
         cache.stride > 1 ? 'SoftLab replays gaps between saved poses to fit the memory limit.' :
@@ -91,16 +178,18 @@ export function bindPlayback(editor) {
       $('rangeIn').disabled = tick >= end;
       $('rangeOut').disabled = tick <= start;
       $('fullRange').disabled = !start && end === spec.ticks;
-      $('clearCache').disabled = !cache.bytes && target === null && !cache.lowMemory;
+      $('clearCache').disabled = !cache.loop && !cache.bytes && target === null && !cache.lowMemory;
     }
   }
   function configureRange() {
+    releaseIfChanged();
     slider.style.setProperty('--in', 100 * start / spec.ticks + '%');
     slider.style.setProperty('--out', 100 * end / spec.ticks + '%');
     bar.classList.toggle('subrange', start > 0 || end < spec.ticks);
     draw(true);
   }
   function restart(resetRange = false) {
+    suggestion=null;
     const old = spec, oldMotion = cache.motion;
     cache.refresh();
     spec = cache.spec;
@@ -177,6 +266,8 @@ export function bindPlayback(editor) {
   }
   function seek(tick) {
     if (!spec || editor.baking || !Number.isFinite(tick)) return;
+    stopBuild();
+    runTick=null;
     editor.presets.finishBlend();
     editor.view.finish();
     editor.setPlaying(false);
@@ -204,6 +295,7 @@ export function bindPlayback(editor) {
   // a checkpoint or follow the user into an exported animation.
   function interact() {
     if (!spec) return;
+    stopBuild();
     cache.detach();
     direction = 1;
     target = null;
@@ -217,6 +309,19 @@ export function bindPlayback(editor) {
     if (live === 'test') return false;
     const span = end - start;
     const here = position();
+    // Keep elapsed transport time separate from the most recently shown
+    // sample. Otherwise rounding each request would stall a low-rate loop.
+    if(cache.loop?.ready && active() && !live) {
+      let next=(runTick ?? here)+direction*steps;
+      if(here<start || here>end) next=direction>0 ? start : end;
+      else if(next>end) next=start+(next-end)%span;
+      else if(next<start) next=end-(start-next)%span;
+      runTick=next;
+      const sample=cache.loop.sample(next,direction);
+      if(sample!==here)move(sample);
+      return true;
+    }
+    runTick=null;
     let next = here + direction * steps;
     if (here < start || here > end) {
       live = '';
@@ -241,6 +346,7 @@ export function bindPlayback(editor) {
   function pump() {
     lastDelta=0;
     if (!spec || editor.busy || $('bakeDialog').open) {
+      stopBuild();
       if (background?.worker) background.dispose();
       return false;
     }
@@ -264,6 +370,19 @@ export function bindPlayback(editor) {
       }
       draw();
     }
+    if(building) {
+      try {
+        if(building.pump(editor.time)) {
+          resetWorker();
+          editor.notify('Loop ready. Press Play to review the cached frames.');
+          draw(true);
+        } else draw();
+      } catch(error) {
+        stopBuild();
+        editor.notify('Cache build stopped. '+error.message);
+      }
+      return true;
+    }
     if (live === 'edit' && !editor.playing) {
       live = '';
       target = position();
@@ -276,6 +395,7 @@ export function bindPlayback(editor) {
     return true;
   }
   function resume() {
+    stopBuild();
     // A bake borrows the same WASM instance and leaves it at the base
     // pose. On close restore only the active motion's preview state.
     if (!spec) return;
@@ -287,6 +407,8 @@ export function bindPlayback(editor) {
     move(target, true);
   }
   function playing(on) {
+    if(on)stopBuild();
+    runTick=null;
     if (!on) {
       direction = 1;
       if(wasPlaying && background?.worker && !pendingUI) target=null;
@@ -295,6 +417,7 @@ export function bindPlayback(editor) {
     draw();
   }
   function cancel() {
+    if(stopBuild())return true;
     if (target === null) return false;
     target = null;
     pendingUI=false;
@@ -370,6 +493,7 @@ export function bindPlayback(editor) {
       seek(start);
       return [seconds(start),seconds(end)];
     },
+    get loopStatus() {return cache?.loop?.ready ? Number((rate/cache.loop.every).toFixed(2))+' fps prepared loop' : 'Continuous';},
     get collisionStatus() {return background?.collisionStatus;},
     get solverStatus() {return background?.status;},
     get metrics() {return cache?.metrics;},

@@ -42,6 +42,7 @@ export class WorkerPreview {
     this.epoch=0;
     this.results=[];
     this.pool=[];
+    this.checkpointPool=[];
     this.views=cache.rig.e.ch_view_size();
     this.words=cache.stateWords+this.views;
     // Budget for a worst-case tick in which every morph changes together.
@@ -52,7 +53,7 @@ export class WorkerPreview {
   get eligible() {
     const c=this.cache;
     if(!c.count || !this.window || this.mode==='main' || this.failure) return false;
-    if(this.mode==='worker')return true;
+    if(this.capture || this.mode==='worker')return true;
     return !!(c.layers.surfaceStats?.panels && !c.layers.surface?.muted || c.count>=12000);
   }
   get status() {
@@ -79,7 +80,7 @@ export class WorkerPreview {
     this.ready=false;
     this.passes=0;
     this.worker=null;
-    this.results.length=this.pool.length=0;
+    this.results.length=this.pool.length=this.checkpointPool.length=0;
     this.inflight=0;
     this.head=this.sent=-1;
     ++this.epoch;
@@ -117,7 +118,8 @@ export class WorkerPreview {
         this.notify();
       }else if(m.epoch===this.epoch){
         if(m.type!=='frame' || m.tick!==this.head+this.results.length+1 ||
-           m.state?.length!==this.words || m.pose?.length!==c.rig.pose.length ||
+           (this.capture ? (this.capture.has(m.tick) ? m.state?.length!==this.words : m.state!=null)
+                         : m.state?.length!==this.words || m.pose?.length!==c.rig.pose.length) ||
            m.palette?.length!==c.rig.matrices.length || !Array.isArray(m.morphs))
           return this.fail('Invalid simulation packet');
         --this.inflight;
@@ -149,10 +151,13 @@ export class WorkerPreview {
     if(message.state)buffers.push(message.state.buffer);
     // The previous output is scratch space only. No host vertex positions
     // need to be computed or written into it before the next solver tick.
-    const recycle=packet?.state.buffer;
+    const capture=this.capture && message.type==='step' ? (this.capture.has(message.tick) ? 'save' : 'skip') : undefined;
+    // Loop captures only write a checkpoint on sampled ticks. Reuse the
+    // large buffers independently of the small input palette on every tick.
+    const recycle=capture==='save' ? this.checkpointPool.pop() : capture ? undefined : packet?.state?.buffer;
     if(recycle)buffers.push(recycle);
     if(message.type==='step')message.prep=performance.now()-message.prep;
-    this.worker.postMessage({...message,palette,morphs,recycle},buffers);
+    this.worker.postMessage({...message,palette,morphs,recycle,capture},buffers);
   }
   // Restore the visible bone transforms and morphs before input, picking
   // or a render can observe the speculative mixer time. No host skin pass.

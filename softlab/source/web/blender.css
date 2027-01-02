@@ -911,7 +911,17 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
 #previewFps { width: 55px; border: 1px solid #ffffff12; }
 #frameNumber::-webkit-inner-spin-button, #previewFps::-webkit-inner-spin-button { appearance: none; }
 #fpsSource { font-size: 11px; text-align: right; }
-#motionTimeline .cacheSheet { max-height: min(62vh, 494px); }
+#motionTimeline .cacheSheet { max-height: min(68vh, 574px); }
+.prepareLoop { border-block: 1px solid #ffffff20; padding: 10px 0 8px; margin:10px 0; }
+.prepareLoop > div { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+.prepareLoop #loopRate {font-variant-numeric:tabular-nums; color:#b8d8ff;}
+.prepareLoop #loopNote {margin:6px 0 0;line-height:1.35;white-space:normal;}
+.prepareLoop progress {display:block;width:100%;height:5px;margin-top:8px;accent-color:var(--cache-color,#74ccad);}
+.prepareLoop progress[hidden] {display:none;}
+#cacheMenu .prepareLoop #buildLoop:enabled {background:#365d83;border-color:#658fb8;color:white;}
+#cacheMenu .prepareLoop #buildLoop:enabled:hover {background:#4779aa;}
+#cacheMenu .prepareLoop #buildLoop[data-running="true"] {background:#594935;border-color:#a78e65;}
+#motionTimeline[data-mode="building"] summary {color:#b8d8ff;}
 @container (max-width: 715px) {
   #previewEnd { display: none; }
   #cacheMenu summary { width: 95px; }

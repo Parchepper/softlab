@@ -24,15 +24,66 @@ struct Boxes {
 struct Group { Boxes a,b; int ids[4],child[4]; bool leaves; };
 Group *groups;
 int room,used;
+// A small body under several layers can be tested hundreds of times per
+// triangle in one pose. Cache its support intervals in four directions:
+// the face normal and one outward in-plane normal per edge. Include all
+// three corners even for thin slivers with imperfectly rounded normals.
+struct FaceBounds {
+    v128_t x,y,z,lo,hi;
+    inline v128_t project(V p) const {
+        const auto mul=[](v128_t axis,float f){return wasm_f32x4_mul(axis,wasm_f32x4_splat(f));};
+        return wasm_f32x4_add(wasm_f32x4_add(mul(x,p.x),mul(y,p.y)),mul(z,p.z));
+    }
+    void set(V a,V b,V c) {
+        const V n=normalized(cross(b-a,c-a));
+        const V u=normalized(cross(b-a,n));
+        const V v=normalized(cross(c-b,n));
+        const V w=normalized(cross(a-c,n));
+        // For any pair (face,edge), the largest squared stretch of
+        // projection is bounded by the largest absolute Gram row sum.
+        // A degenerate or ill-conditioned pair simply disables rejection.
+        const float nn=dot(n,n);
+        const auto safe=[&](V d){return max(nn,dot(d,d))+std::abs(dot(n,d))<=1.000004f;};
+        if(!safe(u) || !safe(v) || !safe(w)) { *this={}; return; }
+        x=wasm_f32x4_make(n.x,u.x,v.x,w.x);
+        y=wasm_f32x4_make(n.y,u.y,v.y,w.y);
+        z=wasm_f32x4_make(n.z,u.z,v.z,w.z);
+        const auto p=project(a),q=project(b),r=project(c);
+        // Cover projection and barycentric rounding even for a large
+        // triangle crossing the origin. Query slack is added separately.
+        const auto extent=[](V t){return std::abs(t.x)+std::abs(t.y)+std::abs(t.z);};
+        const auto eps=wasm_f32x4_splat(4.e-6f*(1+max(extent(a),max(extent(b),extent(c)))));
+        lo=wasm_f32x4_sub(wasm_f32x4_pmin(p,wasm_f32x4_pmin(q,r)),eps);
+        hi=wasm_f32x4_add(wasm_f32x4_pmax(p,wasm_f32x4_pmax(q,r)),eps);
+    }
+    inline bool outside(V p,float d2) const {
+        const auto v=project(p);
+        const auto gap=wasm_f32x4_sub(v,wasm_f32x4_pmin(hi,wasm_f32x4_pmax(lo,v)));
+        const auto square=wasm_f32x4_mul(gap,gap);
+        const auto plane=wasm_i32x4_shuffle(square,square,0,0,0,0);
+        // Every point on the triangle lies within each projected
+        // rectangle. Only the three face-edge pairs are valid tests.
+        const auto over=wasm_f32x4_gt(wasm_f32x4_add(plane,square),wasm_f32x4_splat(d2));
+        return (wasm_i32x4_bitmask(over)&14)!=0;
+    }
+};
+FaceBounds *faceBounds;
+int bodyFaces,faceLimit;
+bool buffered;
 bool enabled,ready;
 void layout() {
     ready=enabled=false;groups=nullptr;room=min(32768,nf/6+8);
     if(previewSearch && patches && capacity>=2048 && top+16+sizeof(Group)*room<510u*1024*1024)
         groups=reserve<Group>(77,room);
+    // Optional, allocated last. Never displace solver state or the BVH.
+    faceBounds=nullptr;buffered=false;
+    faceLimit=min(nf,16384);
+    if(groups && top+16+sizeof(FaceBounds)*faceLimit<510u*1024*1024)
+        faceBounds=reserve<FaceBounds>(78,faceLimit);
 }
 int pack(int id){
     const auto &n=surface::nodes[id];
-    if(n.size)return ~id;
+    if(n.size) { bodyFaces=max(bodyFaces,n.first+n.size); return ~id; }
     if(used==room)return 0; // build disables this path on overflow
     const int handle=used++;
     auto &g=groups[handle];
@@ -50,12 +101,18 @@ int pack(int id){
     return handle;
 }
 void build(){
-    used=0;ready=enabled=false;
+    used=bodyFaces=0;buffered=ready=enabled=false;
     if(size<2048 || !groups || !surface::used || surface::nodes[0].size)return;
     pack(0);enabled=used<room;
+    // On very dense bodies the extra refit costs more than the saved tests.
+    buffered=enabled && faceBounds && bodyFaces<=faceLimit && bodyFaces<=size*2;
 }
 void update(){
     ready=true;
+    if(buffered) for(int k=0;k<bodyFaces;++k) {
+        const int *t=indexBuffer+3*surface::order[k];
+        faceBounds[k].set(world[t[0]],world[t[1]],world[t[2]]);
+    }
     for(int j=0;j<used;j++){
         auto &g=groups[j];
         for(int k=0;k<4;k++){
@@ -147,7 +204,9 @@ void find(V pos,surface::Link &best,float &d2,float pad,float extra) {
                 const float slack=pad*(8*std::sqrt(d2)+4*pad);
                 const auto radius=wasm_f32x4_splat(std::sqrt(max(0.f,d2-h*h)+slack));
                 const auto lo=wasm_f32x4_sub(center,radius),hi=wasm_f32x4_add(center,radius);
+                const float bound=d2*1.00001f+slack;
                 for(int k=n.first;k<n.first+n.size;++k) {
+                    if(buffered && faceBounds[k].outside(pos,bound)) continue;
                     const int f=surface::order[k],*t=indexBuffer+3*f;
                     const auto a=xyz(world[t[0]]),b=xyz(world[t[1]]),c=xyz(world[t[2]]);
                     const auto l=wasm_f32x4_pmin(a,wasm_f32x4_pmin(b,c));
