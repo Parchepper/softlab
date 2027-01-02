@@ -20,7 +20,7 @@ export function bindMeasurement(editor,publish) {
       editor.comparison.active, v.quality, !!v.gpu, v.el.width, v.el.height, v.splitX,
       v.yaw, v.pitch, v.zoom, ...v.camera, v.mode, v.bones, v.grid, $('fabricOnly').checked,
       $('contactDisplay').value, $('fabricPart').value, $('contactMap').checked,
-      $('rigRate').value, $('enableRig').checked, $('cacheLimit').value].join('|');
+      $('rigRate').value, $('enableRig').checked, $('cacheLimit').value,$('solverMode').value,$('collisionMode').value].join('|');
   }
   function renderPass() {
     const v=editor.view, canvas=v.gpu ? v.glCanvas : v.layer;
@@ -90,11 +90,13 @@ export function bindMeasurement(editor,publish) {
     const work=measured>0 ? fmt(delta('tickTimeMs')/measured)+' ms per fresh tick' : 'No timed fresh ticks';
     last={rig:editor.rig,text:[
       '5 s playback · '+q.fps+' FPS · '+q.frames+' intervals over '+q.seconds+' s',
-      q.median+' ms median · '+q.p95+' ms p95 · '+fmt(run.sim/q.frames)+' ms simulation · '+fmt(run.draw/q.frames)+' ms draw CPU',
+      q.median+' ms median · '+q.p95+' ms p95 · '+fmt(run.sim/q.frames)+' ms main-thread simulation · '+fmt(run.draw/q.frames)+' ms draw CPU',
       'Animation · '+fmt(run.ticks/120)+' s in '+q.seconds+' s · '+pace(run.ticks,now-run.first)+
         ' · '+$('rigRate').value+'× requested',
       'Physics · '+delta('steps')+' fresh ticks · '+delta('displayHits')+' exact display hits · '+
         delta('restores')+' checkpoint restores · '+delta('misses')+' misses',
+      'Preview · '+editor.playback.solverStatus+' · shared memory '+(globalThis.crossOriginIsolated && typeof SharedArrayBuffer==='function' ? 'available' : 'unavailable'),
+      'Contacts · '+editor.playback.collisionStatus+' · '+$('collisionMode').value+' requested',
       path+' · '+work+' · '+editor.rig.nMatrices.toLocaleString('en-US')+' bone and mesh matrices',
       (editor.view.gpu?'WebGL 2':'Software')+' · '+(editor.comparison.active?'Compare':'Single')+
         ' · '+editor.view.quality+' preview · physics '+($('enableRig').checked?'on':'off'),

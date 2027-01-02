@@ -135,20 +135,10 @@ float room(int k,int i) {
     const float used=max(0.f,goalGap(i)-gaps[i].before);
     return max(0.f,contactCap-used)*free;
 }
-void advance() {
-    bool inspect=false;
-    const float half2=threshold*threshold*.25f;
-    for(int i=0;i<nv;i++) if(cloth::tags[i]&1) {
-        const V d=world[i]-previous[i];
-        if(dot(d,d)>=half2) {inspect=true;break;}
-    }
-    if(!inspect) for(int k=0;k<rows();k++) {
-        const int i=surfaceLinks[k].target;
-        const V d=world[i]-previous[i];
-        if(dot(d,d)>=half2) {inspect=true;break;}
-    }
-    if(inspect) refit();
-    for(int k=0;k<rows();++k) {
+// Read the refitted tree and both poses. Only the row's own motion
+// state changes, with impact counts accumulated separately per lane.
+void advanceRows(int begin,int end,bool inspect,int &events,int &limited) {
+    for(int k=begin;k<end;++k) {
         const int i=surfaceLinks[k].target;
         auto &s=state[k];
         if(s.life>0) --s.life;
@@ -167,15 +157,41 @@ void advance() {
         Query q={a,b,d,low(a,b),high(a,b),norm(d),2,-1,{},0};
         visit(0,q);
         if(q.face<0) continue;
-        ++report.events;
+        ++events;
         s.life=6; s.code=1;
         if(contactMode!=2) continue;
         if(mobility(i)<=0) {s.code=4;continue;}
         const V want=s.shift+q.normal*((q.depth+goalGap(i))*mobility(i));
         s.shift=limit(want,budget);
         s.code=2;
-        if(norm(want)>budget+.0002f*mm) { s.code=3; ++report.limited; }
+        if(norm(want)>budget+.0002f*mm) { s.code=3; ++limited; }
     }
+}
+void advance() {
+    bool inspect=false;
+    const float half2=threshold*threshold*.25f;
+    for(int i=0;i<nv;i++) if(cloth::tags[i]&1) {
+        const V d=world[i]-previous[i];
+        if(dot(d,d)>=half2) {inspect=true;break;}
+    }
+    if(!inspect) for(int k=0;k<rows();k++) {
+        const int i=surfaceLinks[k].target;
+        const V d=world[i]-previous[i];
+        if(dot(d,d)>=half2) {inspect=true;break;}
+    }
+    if(inspect) refit();
+#if defined(SOFTLAB_PARALLEL)
+    if(inspect) {
+        if(const int helpers=pool::dispatch(pool::Sweep,rows())) {
+            for(int lane=0;lane<=helpers;++lane) {
+                report.events+=pool::slots[lane].events;
+                report.limited+=pool::slots[lane].limited;
+            }
+            return;
+        }
+    }
+#endif
+    advanceRows(0,rows(),inspect,report.events,report.limited);
 }
 inline V attachment(int k,int i) {
     const V delta=followDelta(k)*followMix+weighted[rep[i]]*(1-followMix);

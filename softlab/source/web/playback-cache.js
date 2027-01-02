@@ -54,6 +54,7 @@ export class PlaybackCache {
     return (this.grid.size + this.nearby.size) * this.frameBytes;
   }
   clear() {
+    this.generation=(this.generation || 0)+1;
     this.grid.clear();
     this.nearby.clear();
     this.intermediate.clear();
@@ -140,7 +141,7 @@ export class PlaybackCache {
       if (!restore) state.set(this.page.subarray(0, length), start);
     }
   }
-  remember(tick, goal) {
+  remember(tick, goal, packet) {
     this.through = Math.max(this.through, tick);
     if (!this.count || !Number.isFinite(this.stride)) return;
     // Keep fixed landmarks across the entire clip, plus recent ticks for
@@ -171,7 +172,11 @@ export class PlaybackCache {
       return;
     }
     state.complete=false;
-    this.transfer(state, false);
+    if (packet) {
+      // Retain a private copy. Transfer buffers go back to the worker.
+      state.set(packet.subarray(0,state.length));
+      state.complete=!!this.viewWords;
+    } else this.transfer(state, false);
     bank.set(tick, state);
     if (!regular && tick !== goal) this.intermediate.add(tick);
   }

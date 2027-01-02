@@ -1,8 +1,18 @@
-# SoftLab editor · Engine 2.0.0 Beta 6
+# SoftLab editor · Engine 2.0.0 Beta 8
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
 This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
+
+## Worker skinning and parallel contacts
+
+The worker takes an initial copy of rest positions, joint indices, skin weights, local inputs and the active binding. The animation mixer sends the current bone palette and only morph primitives whose influences changed since the previous queued pose. A transferable output buffer holds the skinned pose, state and any exact cloth view. The editor adopts completed packets in tick order, recycles the transfer buffers and retains its own cache. A seek, edit or rig change cannot apply an old recipe to the current model.
+
+The SIMD build with imported shared memory lives at `dist/character-parallel.wasm`. The web build embeds it and the helper code in `app.js`. It compiles that module only when the physics worker selects a pool. Each helper gets a private 256 KiB stack in the worker's linear memory. The driver updates the hierarchy and dispatches disjoint ranges of contact queries. Welded seam groups stay together. Independent loose-cloth queries, active swept checks and sufficiently large clearance updates can run in parallel. The driver sums per-lane counters and takes maxima after the barrier. Order-sensitive constraints, garment-pair corrections and adaptive refinement stay serial.
+
+`web/collision-plan.js` selects the pool. A minimum of 1,024 rows per eligible stage also applies in C++. Auto requires at least four reported CPU cores and chooses from one, two or four solver threads. It considers loose vertex count, the number of active garment parts, body faces, fitted work and sweeping. Auto considers a layered outfit with at least 3,072 loose points and 12,288 body triangles, a garment with at least 4,096 loose points and 20,480 body triangles, or at least 16,384 loose points. For these cases, fitted points cannot outnumber half the loose points. A fitted-only swept pass can qualify with at least 8,192 points and 20,480 body triangles. Trim and unrelated mesh detail do not count. These thresholds reflect short tests and can be overridden in the cache menu. User-requested Parallel still requires an eligible pass and at least two cores. On a custom server, set `Cross-Origin-Opener-Policy` to `same-origin` and `Cross-Origin-Embedder-Policy` to `require-corp` and serve the application on loopback or HTTPS. The local Blender bridge already does this.
+
+Run `npm run build` before testing. `node tests/worker.mjs` checks animated skinning, morph holds, cache restoration, re-seeking and recovery. `node tests/parallel.mjs` uses real helper threads, checks selection rules, compares every world position and report over a four-layer fixture on one, two and four solver threads, and forces a helper launch failure. Both run in `npm test`.
 
 ## First-pass simulation in Beta 6
 
@@ -22,7 +32,7 @@ The 120 Hz simulation, selected collision detail, passes and friction are unchan
 
 The report identifies the selected WebAssembly solver. **SIMD** processes several values together. **Four-way body search** checks four groups of moving body faces at once on eligible loose outfits. Its temporary tables use up to about 8 MiB of additional WASM memory per rig. Small outfits, very large hierarchies and memory-limited rigs can use the original search. Browsers without SIMD load the included scalar solver automatically.
 
-First-pass timing includes posing, solving and storing checkpoints during playback. It excludes drawing and cache-only restores. Dense interacting layers can still take longer than real time to compute. Previewing the range once before scrubbing helps. Saved projects and earlier bake records remain compatible.
+Worker tick timing includes palette preparation, skinning, solving and packing. Main-thread timing includes posing, solving and storing checkpoints. Compare actual playback speed to include scheduling and transfers. Dense interacting layers can still take longer than real time to compute. Previewing the range once before scrubbing helps. Saved projects and earlier bake records remain compatible.
 
 
 ## Performance in Beta 4

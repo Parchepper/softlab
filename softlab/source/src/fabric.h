@@ -613,6 +613,16 @@ void solve(bool moving) {
     if(proxy::reduced) expand(moved);
     if(refine::count>1) refine::run(moving,moved);
 }
+#if defined(SOFTLAB_PARALLEL)
+inline void measureRow(int k) {
+    const int i=cloth::row(k).target;
+    const auto &p=points[rep[i]];
+    if(dot(p.shift,p.shift)>0 || dot(p.skin,p.skin)>0) {
+        V n={};
+        gaps[i].after=cloth::sample(k,world[i],n);
+    }
+}
+#endif
 void apply(bool tick,bool measure) {
     if(!active()) return;
     const bool run=tick || !ready;
@@ -621,6 +631,10 @@ void apply(bool tick,bool measure) {
         if(sweep::active && contactMode==2 && correcting())guardBody();
     }
     report={};
+#if defined(SOFTLAB_PARALLEL)
+    const bool defer=measure && cloth::independent && pool::helpers(cloth::size);
+    int pending=0;
+#endif
     if(rows()) report.extra=(points[target(0)].flags>>9)&127;
     for(int k=0;k<rows();++k) {
         const int i=target(k);
@@ -631,6 +645,9 @@ void apply(bool tick,bool measure) {
         if(run || seed) last[i]=world[i];
         if(measure && contactMode && (dot(p.shift,p.shift)>0 || dot(p.skin,p.skin)>0)) {
             if(k<panelLinks) sweep::remeasure=true;
+#if defined(SOFTLAB_PARALLEL)
+            else if(defer) ++pending;
+#endif
             else {
                 V n={};
                 gaps[i].after=cloth::sample(k-panelLinks,world[i],n);
@@ -654,6 +671,12 @@ void apply(bool tick,bool measure) {
             report.peak=max(report.peak,norm(p.shift));
         }
     }
+#if defined(SOFTLAB_PARALLEL)
+    // Friction, feedback, and all world positions are final here. Only
+    // remeasure the moved rows, keeping sparse reports on the driver.
+    if(pending && (pending<pool::minimumRows || !pool::dispatch(pool::Measure,cloth::size)))
+        for(int k=0;k<cloth::size;++k) measureRow(k);
+#endif
     if(grip>0 && (run || seed))
         for(int i=0;i<nv;i++) if(cloth::tags[i]&1) last[i]=world[i];
     seed=false;ready=true;

@@ -1,6 +1,26 @@
-# SoftLab 2.0.0 Beta 6 for Blender
+# SoftLab 2.0.0 Beta 8 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
+
+## Worker skinning and collision threads in Beta 8
+
+SoftLab now sends bone transforms to the physics worker for each fresh animation step. The worker skins the mesh, simulates the motion and returns the pose with the solver state. The editor still evaluates animation tracks and prepares changed morph inputs. Cached frames, hands-on tests, live brush edits and final bakes keep their existing paths. Project files, region settings, loop ranges and baked shape keys remain compatible.
+
+Open **Timeline → Cache → Preview solver** and leave it on **Auto**. Heavy painted rigs and bound clothing use the worker. For small body regions, choose **Worker** to try it explicitly. **Main thread** reduces memory use and disables extra collision threads.
+
+The new **Collision threads** menu controls the physics worker.
+
+| Setting | What happens on a fresh step |
+| --- | --- |
+| **Auto** | SoftLab checks active garment points, layers, collision mode and available CPU cores. Large independent contact passes can use two or four threads. |
+| **Single** | One worker handles skinning and simulation. Select this to compare performance or leave more CPU capacity for other applications. |
+| **Parallel** | Requests up to four threads for eligible checks, including smaller outfits that Auto would leave on one thread. Tiny passes and order-dependent operations still run serially. |
+
+The thread count includes the physics worker. The status below the menu reports the number of parallel passes actually dispatched for the current solver. Check this number after playing into an uncached range. If the motion is fully cached, switching thread modes will keep that cache. For a fair comparison, use **Guide → Support report → Clear cache first → Measure playback** with the same animation, range, camera and quality. Compare the amount of animation played as well as FPS. Worker startup and transferring a large rig can add time on the first seek.
+
+Auto counts the triangles tagged as body collision surfaces. A character with thousands of garment points but few body triangles may run faster with one worker. On a 118,415-vertex test rig with four loose pieces and 4,382 body triangles, extra threads slowed the median solver step. Auto keeps this case on one thread. The status shows **Light body contact mesh**. Larger collision surfaces are more likely to benefit from sharing the work.
+
+Blender's local server supplies the isolation headers required for shared memory. The bundled editor needs no external server. If shared memory, SIMD or enough CPU cores are unavailable, the ordinary worker can still skin and simulate. A failed parallel pass is retried from the last complete checkpoint with one worker. If workers are blocked, the editor can fall back to the main thread.
 
 ## First-pass simulation in Beta 6
 
@@ -20,7 +40,7 @@ The 120 Hz simulation, selected collision detail, passes and friction are unchan
 
 The report identifies the selected WebAssembly solver. **SIMD** processes several values together. **Four-way body search** checks four groups of moving body faces at once on eligible loose outfits. Its temporary tables use up to about 8 MiB of additional WASM memory per rig. Small outfits, very large hierarchies and memory-limited rigs can use the original search. Browsers without SIMD load the included scalar solver automatically.
 
-First-pass timing includes posing, solving and storing checkpoints during playback. It excludes drawing and cache-only restores. Dense interacting layers can still take longer than real time to compute. Previewing the range once before scrubbing helps. Saved projects and earlier bake records remain compatible.
+Main-thread timing per fresh tick includes posing, solving and storing checkpoints. Worker timing per fresh tick includes preparing the pose and running the worker through packing its response. For both paths, this metric excludes drawing and cache-only restores. Use actual playback speed to include scheduling and transfer overhead. Dense interacting layers can still take longer than real time to compute. Previewing the range once before scrubbing helps. Saved projects and earlier bake records remain compatible.
 
 
 ## Performance in Beta 4
@@ -508,6 +528,6 @@ Use one binary buffer with embedded textures, triangle meshes and at most four b
 
 `__init__.py` defines the Blender panel and operators. `character.py` resolves the armature, filters the visible meshes and restores Blender state after export. `binding.py` records the per-vertex correspondence during the temporary export. `regions.py` matches mesh instances and stores compressed Float32 masks on the rig. `transfer.py` reads only the new morph data and maps it into Blender coordinates. `apply.py` writes the shape keys and tracks. `playback.py` follows armature actions and clears the previous clip’s weights on a switch. `session.py` manages the child process, snapshot and temporary bake. `bridge.py` serves the bundled `app/` files, the chosen GLB and the authenticated return route. Only Blender’s main thread uses the Blender API. The helper uses Python’s standard library.
 
-The editor source and C++ solver are in `source/`. The Blender helper loads `source/web/character.html` for the active session. Keep this folder in the extension. To rebuild from source, use a separate development copy. Follow `source/README.md` to install build dependencies and run `npm run build` followed by `npm test` inside that folder. Copy the contents of `source/dist/` into `app/`. From `source/`, run `python tests/local.py` to verify selection, transfer, baking and cleanup with the included Mica sample. From the folder containing the manifest, run `blender --command extension build`. With the extension enabled in the default user repository, test both workflows in a clean background Blender process using `blender -b --python-exit-code 1 --python source/tests/scene.py`. With development dependencies installed in the source folder, run `blender -b --python-exit-code 1 --python source/tests/apply.py` to test region sync, stale tabs, multiple materials, hidden meshes, shape key preservation, repeat baking and muting. Run `blender -b --python-exit-code 1 --python source/tests/actions.py` to test multiple clips, same-frame switching, replacement, persistence, and export. Run `blender -b --python-exit-code 1 --python source/tests/batch-scene.py` to test bulk application, rollback, facial drivers and clip identities after saving and reopening. The development dependencies are unnecessary for installation.
+The editor source and C++ solver are in `source/`. The Blender helper loads `source/web/character.html` for the active session. Keep this folder in the extension. To rebuild from source, use a separate development copy. Follow `source/README.md` to install build dependencies and run `npm run build` followed by `npm test` inside that folder. Copy the contents of `source/dist/` into `app/`. You can omit `character-parallel.wasm` because the editor embeds it in `app.js`. From `source/`, run `python tests/local.py` to verify selection, transfer, baking and cleanup with the included Mica sample. From the folder containing the manifest, run `blender --command extension build`. With the extension enabled in the default user repository, test both workflows in a clean background Blender process using `blender -b --python-exit-code 1 --python source/tests/scene.py`. With development dependencies installed in the source folder, run `blender -b --python-exit-code 1 --python source/tests/apply.py` to test region sync, stale tabs, multiple materials, hidden meshes, shape key preservation, repeat baking and muting. Run `blender -b --python-exit-code 1 --python source/tests/actions.py` to test multiple clips, same-frame switching, replacement, persistence, and export. Run `blender -b --python-exit-code 1 --python source/tests/batch-scene.py` to test bulk application, rollback, facial drivers and clip identities after saving and reopening. The development dependencies are unnecessary for installation.
 
 The Blender extension code is distributed under GPL-3.0-or-later. See [LICENSE.txt](LICENSE.txt). Bundled dependencies, fonts and their notices are listed in `app/THIRD_PARTY.txt`.

@@ -137,10 +137,43 @@ namespace wide { void build(); }
 // old barycentric point onto the new skin. Every face inside the new
 // bound remains eligible, including a limb that has just moved closer.
 surface::Link *seeds;
+#if defined(SOFTLAB_PARALLEL)
+// The body tree reads world for tags 1/65. Require distinct loose
+// destinations and complete welded groups before writing in parallel.
+// This is checked once for each new binding, never in the hot loop.
+bool independent;
+bool validRows() {
+    if(size<pool::minimumRows) return false;
+    int prev=-1;
+    for(int k=0;k<size;++k) {
+        const int i=row(k).target;
+        if(i<=prev || i>=nv || tags[i]!=4) return false;
+        const int next=k+seam[i]-i, owner=root(k);
+        if(next<0 || next>=size || row(next).target!=seam[i] ||
+           owner<0 || owner>k || row(owner).target!=rep[i]) return false;
+        prev=i;
+    }
+    return true;
+}
+// Process the representative first, then its UV splits on the same lane.
+// sample() may read the owner's memoized probe. No other lane touches
+// this seam group, even if its indices span several work blocks.
+template<class Func> inline void eachOwnedRow(int begin,int end,Func run) {
+    for(int k=begin;k<end;++k) {
+        const int i=row(k).target;
+        if(rep[i]!=i) continue;
+        run(k);
+        for(int v=seam[i];v!=i;v=seam[v]) run(k+v-i);
+    }
+}
+#endif
 void install(int n) {
     if(seeds) for(int i=0;i<n;i++)seeds[i].face=-1;
     bodyReady=false;
     size=n;
+#if defined(SOFTLAB_PARALLEL)
+    independent=validRows();
+#endif
     cached=false;
     if(!size) return;
     tree();
@@ -291,7 +324,7 @@ void layoutProbes() {
     if(capacity>=2048 && slabs && top+16+sizeof(Patch)*(nf/2+2)<=510u*1024*1024)
         patches=reserve<Patch>(75,nf/2+2);
     seeds=nullptr;
-    if(capacity>=2048 && patches && !geometryOnly && wide::available && top+16+sizeof(surface::Link)*capacity<=510u*1024*1024)
+    if(capacity>=2048 && patches && previewSearch && wide::available && top+16+sizeof(surface::Link)*capacity<=510u*1024*1024)
         seeds=reserve<surface::Link>(76,capacity);
     wide::layout();
 }
@@ -316,54 +349,70 @@ inline float sample(int k,V pos,V &axis) {
     if(probes)probes[k]={pos,axis,gap};
     return gap;
 }
-void collide(bool display,bool integrate=false,bool measure=true) {
-    if (!size) return;
-    if (contactMode) refit();
-    for (int k=0;k<size;++k) {
-        const int i=row(k).target;
-        auto &p=points[root(k)];
-        const float free=mobility(i);
-        const V pos=pose[i]+weighted[rep[i]]*free+p.d;
-        V lift={};
-        if (contactMode) {
-            V n={};
-            if(probes)probes[k].gap=-1.e20f;
-            const float gap=sample(k,pos,n);
-            const float amount=max(0.f,goalGap(i)-gap);
-            if (contactMode==2) {
-                lift=n*(min(contactCap,amount)*free);
-                if(gap<0 && free==1.f && amount<contactCap) {
-                    // A second skin face may become closest at an elbow.
-                    // Accept a retry only when the signed gap improves.
-                    V out={};
-                    float d=sample(k,pos+lift,out);
-                    for(int pass=0;d<-.001f*mm && pass<2;pass++) {
-                        const V candidate=limit(lift+out*((goalGap(i)-d)*free),contactCap*free);
-                        V axis={};
-                        const float next=sample(k,pos+candidate,axis);
-                        if(next<=d || dot(candidate,n)+mm*.0002f<amount*free) break;
-                        lift=candidate;d=next;out=axis;
-                    }
-                }
-            }
-            if(display) {
-                gaps[i].before=gap;
-                gaps[i].after=measure && amount>0 && contactMode==2 ? sample(k,pos+lift,n) : gap;
-                contactFlags[i]=0;
-                if (deficit(gap,goalGap(i))>0) {
-                    markContact(i,gap);
-                    if(contactMode==2 && free>0) {
-                        ++hits.moved;
-                        hits.peak=max(hits.peak,norm(lift));
-                        if(amount>contactCap+mm*.0002f) {++hits.capped;contactFlags[i]=3;}
-                    }
+inline void collideRow(int k,bool display,bool integrate,bool measure,ContactReport &tally) {
+    const int i=row(k).target;
+    auto &p=points[root(k)];
+    const float free=mobility(i);
+    const V pos=pose[i]+weighted[rep[i]]*free+p.d;
+    V lift={};
+    if (contactMode) {
+        V n={};
+        if(probes)probes[k].gap=-1.e20f;
+        const float gap=sample(k,pos,n);
+        const float amount=max(0.f,goalGap(i)-gap);
+        if (contactMode==2) {
+            lift=n*(min(contactCap,amount)*free);
+            if(gap<0 && free==1.f && amount<contactCap) {
+                // A second skin face may become closest at an elbow.
+                // Accept a retry only when the signed gap improves.
+                V out={};
+                float d=sample(k,pos+lift,out);
+                for(int pass=0;d<-.001f*mm && pass<2;pass++) {
+                    const V candidate=limit(lift+out*((goalGap(i)-d)*free),contactCap*free);
+                    V axis={};
+                    const float next=sample(k,pos+candidate,axis);
+                    if(next<=d || dot(candidate,n)+mm*.0002f<amount*free) break;
+                    lift=candidate;d=next;out=axis;
                 }
             }
         }
-        // Display never mutates the state captured in playback checkpoints.
-        if(display) world[i]=pos+lift;
-        if ((!display || integrate) && root(k)==k) p.lift=lift;
+        if(display) {
+            gaps[i].before=gap;
+            gaps[i].after=measure && amount>0 && contactMode==2 ? sample(k,pos+lift,n) : gap;
+            contactFlags[i]=0;
+            if (deficit(gap,goalGap(i),tally)>0) {
+                markContact(i,gap);
+                if(contactMode==2 && free>0) {
+                    ++tally.moved;
+                    tally.peak=max(tally.peak,norm(lift));
+                    if(amount>contactCap+mm*.0002f) {++tally.capped;contactFlags[i]=3;}
+                }
+            }
+        }
     }
+    // Display never mutates the state captured in playback checkpoints.
+    if(display) world[i]=pos+lift;
+    if ((!display || integrate) && root(k)==k) p.lift=lift;
+}
+void collide(bool display,bool integrate=false,bool measure=true) {
+    if (!size) return;
+    if (contactMode) refit();
+#if defined(SOFTLAB_PARALLEL)
+    if(independent) {
+        const int flags=(display ? pool::Display : 0) | (integrate ? pool::Integrate : 0) |
+                        (measure ? pool::MeasureGap : 0);
+        if(const int helpers=pool::dispatch(pool::Collide,size,flags)) {
+            for(int lane=0;lane<=helpers;++lane) {
+                const auto &v=pool::slots[lane].tally;
+                hits.inside+=v.inside; hits.close+=v.close;
+                hits.moved+=v.moved; hits.capped+=v.capped;
+                hits.depth=max(hits.depth,v.depth); hits.peak=max(hits.peak,v.peak);
+            }
+            return;
+        }
+    }
+#endif
+    for(int k=0;k<size;++k) collideRow(k,display,integrate,measure,hits);
 }
 void step(int steps,bool combine) {
     if(!size) return;

@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "softlab"
-version = "2.0.0-beta.6"
+version = "2.0.0-beta.8"
 name = "SoftLab"
 tagline = "Paint and bake soft body motion on scene rigs and GLB files"
 maintainer = "SoftLab"

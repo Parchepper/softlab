@@ -823,13 +823,15 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
 .cacheSheet > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .cacheSheet strong { color: #fff; font-size: 13px; }
 .cacheSheet p { font: inherit; line-height: 1.4; margin: 6px 0 10px; color: #c5cbd1; }
+.cacheSheet .solverChoice { margin-top: 10px; }
+.cacheSheet :is(#solverStatus, #collisionStatus) { margin: 4px 0 8px; line-height: 1.35; font-size: 11px; }
 .cacheSheet .cacheFast { margin-top: 10px; }
 .cacheSheet .loopTitle { margin-top: 13px; border-top: 1px solid #ffffff21; padding-top: 13px; }
-#cacheMenu .cacheSheet button, #cacheLimit {
+#cacheMenu .cacheSheet button, #cacheLimit, #solverMode, #collisionMode {
   height: 25px; min-height: 0; padding: 0 8px; color: #eee; line-height: normal;
   background: #ffffff1a; border: 1px solid #ffffff18; border-radius: 4px; font: inherit;
 }
-#cacheLimit { appearance: auto; background: var(--well); margin-left: auto; }
+#cacheLimit, #solverMode, #collisionMode { appearance: auto; background: var(--well); margin-left: auto; }
 #cacheMenu .cacheSheet button:enabled:hover { background: #ffffff30; }
 .loopActions button { flex: 1; white-space: nowrap; }
 [data-layout="blender"] #motionTimeline {
@@ -909,7 +911,7 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
 #previewFps { width: 55px; border: 1px solid #ffffff12; }
 #frameNumber::-webkit-inner-spin-button, #previewFps::-webkit-inner-spin-button { appearance: none; }
 #fpsSource { font-size: 11px; text-align: right; }
-#motionTimeline .cacheSheet { max-height: min(50vh, 360px); }
+#motionTimeline .cacheSheet { max-height: min(62vh, 494px); }
 @container (max-width: 715px) {
   #previewEnd { display: none; }
   #cacheMenu summary { width: 95px; }

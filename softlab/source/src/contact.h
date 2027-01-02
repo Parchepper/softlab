@@ -30,13 +30,13 @@ inline void markContact(int i,float gap) {
 inline V finalDelta(int i) {
     return followMix==1 ? normal[i] : normal[i]+weighted[rep[i]]*(1-followMix);
 }
-inline float deficit(float gap,float target) {
+inline float deficit(float gap,float target,ContactReport &tally=hits) {
     if (gap < -mm*.0002f) {
-        ++hits.inside;
-        hits.depth=max(hits.depth,-gap);
+        ++tally.inside;
+        tally.depth=max(tally.depth,-gap);
     }
     if (gap >= target-mm*.0002f) return 0;
-    ++hits.close;
+    ++tally.close;
     return target-gap;
 }
 

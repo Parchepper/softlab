@@ -642,7 +642,7 @@ export class CharacterEditor {
         $('fps').textContent = Math.round(fps) + ' FPS';
         if (this.frames)
           $('fps').title =
-            'CPU time per frame · Animation and physics ' +
+            'Main thread per frame · Animation and physics ' +
             (this.simMs / this.frames).toFixed(1) +
             ' ms · Drawing and submission ' +
             (this.viewMs / this.frames).toFixed(1) +

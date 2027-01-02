@@ -1,12 +1,12 @@
 {
   "name": "softlab",
-  "version": "2.0.0-beta.6",
+  "version": "2.0.0-beta.8",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "web": "node scripts/build.mjs --web-only",
-    "test": "node tests/entry.mjs && node tests/visibility.mjs && node tests/project.mjs && node tests/compare.mjs && node tests/character.mjs && node tests/playback.mjs && node tests/playback-cache.mjs && node tests/overrides.mjs && node tests/surface.mjs && node tests/contact.mjs && node tests/cloth.mjs && node tests/clothing-actions.mjs && node tests/fast-limbs.mjs && node tests/fabric.mjs && node tests/layers.mjs && node tests/dense.mjs && node tests/adaptive.mjs && node tests/stability.mjs && node tests/frames.mjs && node tests/regions.mjs && node tests/smooth.mjs && node tests/symmetry.mjs && node tests/presets.mjs && node tests/bone-paint.mjs && node tests/promo-regions.mjs && node tests/preset-pairs.mjs && node tests/blend.mjs && node tests/keys.mjs && node tests/bake.mjs && node tests/batch.mjs && node tests/combined.mjs && node tests/compression.mjs && node tests/solver.mjs && node tests/tilted.mjs && node tests/palette.mjs && node tests/display-cache.mjs && node tests/render.mjs && node tests/blender-sync.mjs",
+    "test": "node tests/entry.mjs && node tests/visibility.mjs && node tests/project.mjs && node tests/compare.mjs && node tests/character.mjs && node tests/playback.mjs && node tests/playback-cache.mjs && node tests/worker.mjs && node tests/parallel.mjs && node tests/overrides.mjs && node tests/surface.mjs && node tests/contact.mjs && node tests/cloth.mjs && node tests/clothing-actions.mjs && node tests/fast-limbs.mjs && node tests/fabric.mjs && node tests/layers.mjs && node tests/dense.mjs && node tests/adaptive.mjs && node tests/stability.mjs && node tests/frames.mjs && node tests/regions.mjs && node tests/smooth.mjs && node tests/symmetry.mjs && node tests/presets.mjs && node tests/bone-paint.mjs && node tests/promo-regions.mjs && node tests/preset-pairs.mjs && node tests/blend.mjs && node tests/keys.mjs && node tests/bake.mjs && node tests/batch.mjs && node tests/combined.mjs && node tests/compression.mjs && node tests/solver.mjs && node tests/tilted.mjs && node tests/palette.mjs && node tests/display-cache.mjs && node tests/render.mjs && node tests/blender-sync.mjs",
     "bench:turn": "node tests/turn-bench.mjs",
     "bench:first": "node tests/first-pass.mjs",
     "bench:layers": "node tests/layer-bench.mjs",

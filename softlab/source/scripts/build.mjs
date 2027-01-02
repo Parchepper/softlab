@@ -1,13 +1,13 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { readFileSync as read, writeFileSync as write, mkdirSync, copyFileSync as copy } from 'node:fs';
+import { readFileSync as read, writeFileSync as write, mkdirSync, copyFileSync as copy, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 mkdirSync('dist', { recursive: true });
 if (!process.argv.includes('--web-only')) {
   const cmd = process.env.EMXX || (process.platform === 'win32' ? 'em++.bat' : 'em++');
   // Use the same source and precision settings on both paths.
-  for (const simd of [true, false]) execFileSync(
+  for (const [simd,parallel] of [[true,false],[false,false],[true,true]]) execFileSync(
     cmd,
     [
       'src/character.cpp',
@@ -25,12 +25,22 @@ if (!process.argv.includes('--web-only')) {
       '-sMAXIMUM_MEMORY=536870912',
       '-sINITIAL_MEMORY=2097152',
       '-sSTACK_SIZE=262144',
+      ...(parallel ? [
+        '-DSOFTLAB_PARALLEL=1', '-sSHARED_MEMORY=1', '-sIMPORTED_MEMORY=1',
+        '-Wl,--export=__stack_pointer', '-sDECLARE_ASM_MODULE_EXPORTS=0',
+      ] : []),
       '-o',
-      simd ? 'dist/character.wasm' : 'dist/character-scalar.wasm',
+      parallel ? 'dist/character-parallel.js' : simd ? 'dist/character.wasm' : 'dist/character-scalar.wasm',
     ],
     { stdio: 'inherit', shell: process.platform === 'win32' },
   );
+  // Only the module is needed. SoftLab owns helper startup and shutdown.
+  rmSync('dist/character-parallel.js',{force:true});
 }
+const parallel=read('dist/character-parallel.wasm');
+const poolModule=new WebAssembly.Module(parallel);
+for(const symbol of ['pool_chunk','pool_control','pool_dispatches','__stack_pointer'])
+  if (!WebAssembly.Module.exports(poolModule).some(x=>x.name===symbol)) throw Error('Missing '+symbol);
 const scalar = read('dist/character-scalar.wasm');
 const binary = read('dist/character.wasm');
 if (WebAssembly.Module.imports(new WebAssembly.Module(scalar)).length) throw Error('Unexpected scalar imports.');
@@ -49,7 +59,18 @@ const licenses = [
   .map(([name, path]) => name + '\n\n' + read(path, 'utf8'))
   .join('\n\n');
 write('dist/THIRD_PARTY.txt', licenses);
+const { outputFiles:[helper] }=await build({
+  entryPoints:['web/collision-thread.js'], bundle:true, write:false, minify:true,
+  legalComments:'none', format:'iife', target:'es2020'
+});
+const { outputFiles:[worker] }=await build({
+  define:{ SOFTLAB_CONTACT_HELPER:JSON.stringify(helper.text),
+    SOFTLAB_PARALLEL_WASM:JSON.stringify(parallel.toString('base64')) },
+  entryPoints:['web/physics-worker.js'], bundle:true, write:false, minify:true,
+  legalComments:'none', format:'iife', target:'es2020'
+});
 await build({
+  define:{SOFTLAB_WORKER:JSON.stringify(worker.text)},
   entryPoints: ['web/main.js'],
   bundle: true,
   loader: { '.softlab': 'binary' },

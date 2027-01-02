@@ -427,7 +427,9 @@ export class Rig {
     for (const t of self.textures.values()) delete t.data;
     return self;
   }
-  poseAt(t, recording = false) {
+  // Speculative worker inputs update animated nodes and local morphs only.
+  // Keep the visible skinned pose intact until a completed frame is adopted.
+  paletteAt(t) {
     if (this.action) this.mixer.setTime(t);
     this.scene.updateMatrixWorld(true);
     for (const sk of this.rigged) sk.update();
@@ -489,6 +491,9 @@ export class Rig {
       }
     }
     if (!this.e.ch_pose_ok()) fail('The skeleton contains an invalid transform.');
+  }
+  poseAt(t, recording = false) {
+    this.paletteAt(t);
     if (recording) this.e.ch_bake_skin();
     else this.e.ch_skin();
   }

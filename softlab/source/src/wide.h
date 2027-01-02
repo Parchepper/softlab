@@ -27,7 +27,7 @@ int room,used;
 bool enabled,ready;
 void layout() {
     ready=enabled=false;groups=nullptr;room=min(32768,nf/6+8);
-    if(!geometryOnly && patches && capacity>=2048 && top+16+sizeof(Group)*room<510u*1024*1024)
+    if(previewSearch && patches && capacity>=2048 && top+16+sizeof(Group)*room<510u*1024*1024)
         groups=reserve<Group>(77,room);
 }
 int pack(int id){

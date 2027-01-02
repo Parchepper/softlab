@@ -1,4 +1,5 @@
 import { PlaybackCache, clampTick, tickAt, tickTime } from './playback-cache.js';
+import { WorkerPreview } from './worker-preview.js';
 import { driveBlend } from './preset-pairs.js';
 import { valueAt } from './blend-keys.js';
 import { automaticRate, frameClock } from './frames.js';
@@ -16,6 +17,11 @@ export function bindPlayback(editor) {
   let clock, lastDelta=0;
   let cache, spec, target = null, direction = 1, live = '', start = 0, end = 0;
   let previousStatus, previousTick, enabled = true;
+  let background, pendingUI=false, wasPlaying=false;
+  function resetWorker() {
+    background?.dispose();
+    background = new WorkerPreview(cache,$('solverMode').value,()=>draw(true),$('collisionMode').value);
+  }
   const position = () => tickAt(editor.time, spec);
   const seconds = tick => tickTime(tick, spec).toFixed(3);
   const current = () => target ?? position();
@@ -55,7 +61,7 @@ export function bindPlayback(editor) {
     const ready = cache.bytes && active() ? cache.through / spec.ticks : 0;
     const status = !enabled ? 'Physics off' : !cache.count ? 'No weights' :
       live === 'test' ? 'Live test' : live === 'edit' ? 'Live edit' :
-      target !== null ? 'Seeking ' + Math.floor(100 * cache.cursor / Math.max(1, target)) + '%' :
+      target !== null ? 'Seeking ' + Math.floor(100 * Math.min(1,Math.max(0,cache.cursor)/Math.max(1,target))) + '%' :
       !cache.limit ? 'Cache off' : !Number.isFinite(cache.stride) ? 'Replay' :
       ready === 1 ? 'Cached' : 'Cache ' + Math.floor(100 * ready) + '%';
     if (status !== previousStatus || force) {
@@ -67,6 +73,10 @@ export function bindPlayback(editor) {
     bar.setAttribute('aria-busy', String(target !== null));
     reverse.setAttribute('aria-pressed', String(direction < 0 && editor.playing));
     reverse.title = direction < 0 && editor.playing ? 'Pause reverse playback' : 'Play in reverse';
+    if ($('solverStatus').textContent!==background.status) $('solverStatus').textContent=background.status;
+    const collision=background.collisionStatus;
+    if ($('collisionStatus').textContent!==collision) $('collisionStatus').textContent=collision;
+    $('collisionMode').disabled=$('solverMode').value==='main';
     if (menu.open || force) {
       $('cacheMemory').textContent = (cache.bytes / MiB).toFixed(1) + ' / ' + budget.value + ' MiB';
       $('cacheDetail').textContent = live ? 'Scrub to see the animation with your current settings.' :
@@ -99,6 +109,8 @@ export function bindPlayback(editor) {
     live = '';
     target = null;
     direction = 1;
+    pendingUI=false;
+    resetWorker();
     menu.open = false;
     bar.hidden = !spec;
     $('rigStage').classList.toggle('hasTimeline', !!spec);
@@ -124,8 +136,19 @@ export function bindPlayback(editor) {
     tick = clampTick(tick, spec);
     const here=position();
     let reached = tick;
-    if (enabled) reached = cache.move(tick, editor.regions.surfaceStats?.panels>3000 ? 7 : 10);
-    else {
+    fullUI ||= pendingUI;
+    if (background.generation!==cache.generation) resetWorker();
+    if (enabled) {
+      const ahead=editor.playing && direction>0 ? Math.min(end,tick+5) : tick;
+      reached=background.move(tick,ahead,editor.time);
+      if(reached===null) {
+        target=tick;
+        pendingUI=fullUI;
+        draw();
+        return;
+      }
+      if(reached===undefined) reached=cache.move(tick, editor.regions.surfaceStats?.panels>3000 ? 7 : 10);
+    } else {
       cache.detach();
       driveBlend(editor.regions, cache.curve?.enabled ? valueAt(cache.curve, tick) : null);
       r.poseAt(tickTime(tick, spec));
@@ -142,6 +165,7 @@ export function bindPlayback(editor) {
       else if(lastDelta*direction<0) lastDelta=0;
     }
     target = reached === tick ? null : tick;
+    pendingUI=fullUI && target!==null;
     editor.time = tickTime(reached, spec);
     editor.view.dirty = true;
     if (fullUI) editor.showPhysics();
@@ -163,6 +187,7 @@ export function bindPlayback(editor) {
     // While a seek is running, coalesce drag events into one new goal
     // per display frame. Only the most recent pointer position matters.
     if (target !== null) {
+      pendingUI=true;
       target = clampTick(tick, spec);
       editor.timeline.position();
       draw();
@@ -182,6 +207,8 @@ export function bindPlayback(editor) {
     cache.detach();
     direction = 1;
     target = null;
+    background.dispose();
+    pendingUI=false;
     live = 'test';
     draw();
   }
@@ -213,7 +240,10 @@ export function bindPlayback(editor) {
   }
   function pump() {
     lastDelta=0;
-    if (!spec || editor.busy || $('bakeDialog').open) return false;
+    if (!spec || editor.busy || $('bakeDialog').open) {
+      if (background?.worker) background.dispose();
+      return false;
+    }
     // Rebuild after releasing the brush. Reposing a moving mesh between
     // dabs would slide the target out from under the pointer.
     const drag = editor.view.drag?.kind;
@@ -223,6 +253,7 @@ export function bindPlayback(editor) {
     const switched = enabled !== $('enableRig').checked;
     if (switched) enabled = $('enableRig').checked;
     if (edited || switched) {
+      resetWorker();
       cache.detach();
       // Maintain live feedback while adjusting a moving clip. Starting
       // another pass, pausing or seeking rebuilds with the final settings.
@@ -256,12 +287,18 @@ export function bindPlayback(editor) {
     move(target, true);
   }
   function playing(on) {
-    if (!on) direction = 1;
+    if (!on) {
+      direction = 1;
+      if(wasPlaying && background?.worker && !pendingUI) target=null;
+    }
+    wasPlaying=on;
     draw();
   }
   function cancel() {
     if (target === null) return false;
     target = null;
+    pendingUI=false;
+    background.dispose();
     editor.setPlaying(false);
     editor.timeline.position();
     draw(true);
@@ -301,18 +338,25 @@ export function bindPlayback(editor) {
   document.addEventListener('pointerdown', e => {
     if (menu.open && !menu.contains(e.target)) menu.open = false;
   });
+  $('solverMode').onchange = $('collisionMode').onchange = () => {
+    resetWorker();
+    draw(true);
+  };
   $('viewCache').onchange = () => {
     cache.setViews($('viewCache').checked);
+    resetWorker();
     draw(true);
   };
   budget.onchange = () => {
     cache.setLimit(+budget.value);
+    resetWorker();
     draw(true);
   };
   $('clearCache').onclick = () => {
     editor.setPlaying(false);
     cancel();
     cache.clear();
+    resetWorker();
     draw(true);
   };
   $('rangeIn').onclick = () => { start = current(); configureRange(); };
@@ -326,6 +370,8 @@ export function bindPlayback(editor) {
       seek(start);
       return [seconds(start),seconds(end)];
     },
+    get collisionStatus() {return background?.collisionStatus;},
+    get solverStatus() {return background?.status;},
     get metrics() {return cache?.metrics;},
     get lastDelta() {return lastDelta;},
     liveAdvance(steps) {lastDelta=steps;},

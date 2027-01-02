@@ -21,7 +21,7 @@ assert.ok(style.includes('[data-layout="blender"] #rigTools'));
 for (const id of [
   'characterApp',
   'rigScene',
-  'motionTimeline', 'motionScrub', 'previewTime', 'cacheMenu', 'cacheLimit', 'cacheState', 'clearCache',
+  'motionTimeline', 'motionScrub', 'previewTime', 'cacheMenu', 'solverMode', 'solverStatus', 'collisionMode', 'collisionStatus', 'cacheLimit', 'cacheState', 'clearCache',
   'stepBack', 'reversePlay', 'rangeIn', 'rangeOut', 'fullRange',
   'frameNumber', 'prevFrame', 'nextFrame', 'previewFps', 'autoFps', 'fpsSource',
   'clothingToggle', 'foldClothing', 'clothingClip', 'followPanel', 'bodyFold', 'fabricFold', 'fitPanel', 'mapPanel', 'bindOptions',
@@ -86,7 +86,7 @@ for (const obsolete of [
 }
 assert.deepEqual(
   readdirSync(new URL('../dist', import.meta.url)).filter((f) => f.endsWith('.wasm')).sort(),
-  ['character-scalar.wasm', 'character.wasm'],
+  ['character-parallel.wasm', 'character-scalar.wasm', 'character.wasm'],
 );
 const assets = readdirSync(new URL('../dist', import.meta.url));
 assert.deepEqual(assets.filter(f => f.endsWith('.glb')), ['Mica.glb']);

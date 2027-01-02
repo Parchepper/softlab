@@ -2,17 +2,17 @@
 
 Paint soft-body regions, bind clothing and compare the simulation with the original animation. Bake shape keys onto your Blender rig or export several clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Beta 6 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-6.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Beta 8 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-8.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.6) · [Source](./softlab/source/) · [Beta 5](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.5) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.8) · [Source](./softlab/source/) · [Beta 6](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.6) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## What’s new in Beta 6
+## What’s new in Beta 8
 
-Beta 6 speeds up the first playthrough of layered clothing. The solver uses the tilt of skin patches to skip distant triangles and checks whether moving garment edges can meet before computing detailed collisions. It still checks final spacing and keeps your 120 Hz simulation, pins, passes and friction settings.
+SoftLab now skins meshes and simulates uncached animation in a background worker. The editor sends bone transforms and changed morph inputs so the camera and controls stay responsive while the worker calculates the next pose.
 
-**Try it on a demanding clip.** Open **Guide → Support report**, enable **Clear cache first** and click **Measure playback**. Compare **ms per fresh tick** at the same preview quality. Dense outfits can still run below real time.
+**Try it on a layered outfit.** Open **Timeline → Cache** and leave **Preview solver** and **Collision threads** on **Auto**. Large contact checks can use two or four threads. Small collision surfaces often run faster on one. Switch to **Single** or **Parallel** and use **Guide → Support report → Measure playback** with **Clear cache first** to compare your clip.
 
-[Beta 6 verification](./downloads/README.md#beta-6-verification) · [First-pass simulation](./softlab/README.md#first-pass-simulation-in-beta-6)
+[Beta 8 verification](./downloads/README.md#beta-8-verification) · [Worker skinning and collision threads](./softlab/README.md#worker-skinning-and-collision-threads-in-beta-8)
 
 ### Other changes since Beta 2.1
 

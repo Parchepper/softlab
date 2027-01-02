@@ -26,7 +26,7 @@ struct Part {
 };
 static_assert(sizeof(Part) == 40);
 int matrixFloats;
-bool geometryOnly;
+bool geometryOnly, preSkinned, previewSearch;
 int nv, nf, np, count, width, height, affected;
 int *drawIndex, *previewIndex, *previewRange, *painted;
 V *weighted;
@@ -101,9 +101,78 @@ inline V mixDelta(int i) {
     return followMix==1 ? raw : raw*followMix+weighted[rep[i]]*(1-followMix);
 }
 #include "contact.h"
+#if defined(SOFTLAB_PARALLEL)
+// Only the dedicated simulation worker starts jobs. The JS helpers are
+// separate instances of the same module, with independent stacks. They
+// wait on generation, call pool_chunk(lane), then add to done and notify.
+// All refits and order-dependent constraints stay on the driver.
+namespace pool {
+enum Op { Collide=1, Sweep, Measure };
+enum Flag { Display=1, Integrate=2, MeasureGap=4 };
+constexpr int maxLanes=8, minimumRows=1024;
+struct alignas(64) Job {
+    int generation,done,next,op,n,flags,workers,dispatches;
+    int reserved[8];
+};
+static_assert(sizeof(Job)==16*sizeof(int));
+Job job;
+struct alignas(64) Stats { ContactReport tally; int events,limited; } slots[maxLanes];
+extern "C" EMSCRIPTEN_KEEPALIVE uintptr_t pool_control() { return reinterpret_cast<uintptr_t>(&job); }
+extern "C" EMSCRIPTEN_KEEPALIVE int pool_dispatches() { return __atomic_load_n(&job.dispatches,__ATOMIC_RELAXED); }
+extern "C" EMSCRIPTEN_KEEPALIVE void pool_chunk(int lane);
+inline int helpers(int n) {
+    if(n<minimumRows || !contactMode || !surface::used) return 0;
+    const int workers=__atomic_load_n(&job.workers,__ATOMIC_ACQUIRE);
+    return workers>0 && workers<maxLanes ? workers : 0;
+}
+// Zero means the caller must take the ordinary serial path.
+int dispatch(Op op,int n,int flags=0) {
+    const int workers=helpers(n);
+    if(!workers) return 0;
+    job.op=op; job.n=n; job.flags=flags;
+    __atomic_store_n(&job.next,0,__ATOMIC_RELAXED);
+    __atomic_store_n(&job.done,0,__ATOMIC_RELAXED);
+    __atomic_add_fetch(&job.dispatches,1,__ATOMIC_RELAXED);
+    __atomic_add_fetch(&job.generation,1,__ATOMIC_RELEASE);
+    __builtin_wasm_memory_atomic_notify(&job.generation,workers);
+    pool_chunk(0);
+    for(int done; (done=__atomic_load_n(&job.done,__ATOMIC_ACQUIRE))<workers;) {
+        // A lost helper invalidates this solver. Let the host discard it
+        // rather than using a partially updated state or waiting forever.
+        if(__builtin_wasm_memory_atomic_wait32(&job.done,done,5000000000LL)==2 &&
+           __atomic_load_n(&job.done,__ATOMIC_ACQUIRE)<workers) __builtin_trap();
+    }
+    return workers;
+}
+}
+#endif
 #include "cloth.h"
 #include "sweep.h"
 #include "fabric.h"
+#if defined(SOFTLAB_PARALLEL)
+namespace pool {
+extern "C" EMSCRIPTEN_KEEPALIVE void pool_chunk(int lane) {
+    if(lane<0 || lane>=maxLanes) __builtin_trap();
+    auto &s=slots[lane];
+    s={};
+    constexpr int block=64;
+    for(;;) {
+        const int a=__atomic_fetch_add(&job.next,block,__ATOMIC_RELAXED);
+        if(a>=job.n) break;
+        const int b=min(job.n,a+block);
+        switch(job.op) {
+            case Collide:
+                cloth::eachOwnedRow(a,b,[&](int k) {
+                    cloth::collideRow(k,job.flags&Display,job.flags&Integrate,job.flags&MeasureGap,s.tally);
+                });
+                break;
+            case Sweep: sweep::advanceRows(a,b,true,s.events,s.limited); break;
+            case Measure: cloth::eachOwnedRow(a,b,fabric::measureRow); break;
+        }
+    }
+}
+}
+#endif
 #include "panel.h"
 #include "body-guard.h"
 void poseWithOffsets() {
@@ -299,7 +368,12 @@ extern "C" {
 // This call only calculates addresses. Grow memory to the returned size
 // before reading any pointers. Indices are validated by the GLB adapter.
 EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels, int verify) {
+    // 0 editor, 1 export verification, 2 pre-skinned preview, 3 preview
+    // with its own skinning. Both preview modes retain accelerated search
+    // without allocating any renderer buffers.
     geometryOnly = verify!=0;
+    preSkinned = verify==2;
+    previewSearch = !geometryOnly || preSkinned || verify==3;
     if (n < 1 || n > 1000000 || f < 1 || f > 2000000 || p < 1 || p > 4096 || matrices < 1 ||
         matrices > 300000 || texels < 0 || texels > 16777216)
         return 0;
@@ -308,10 +382,11 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     nf = f;
     np = p;
     count = affected = width = height = 0;
-    input = reserve<V>(0, n);
+    if (preSkinned) buffers[0]=buffers[2]=buffers[3]=0;
+    input = preSkinned ? nullptr : reserve<V>(0, n);
     indexBuffer = reserve<int>(1, 3 * f);
-    joints = reserve<int>(2, 4 * n);
-    influence = reserve<float>(3, 4 * n);
+    joints = preSkinned ? nullptr : reserve<int>(2, 4 * n);
+    influence = preSkinned ? nullptr : reserve<float>(3, 4 * n);
     matrixFloats=16*matrices;
     pal = reserve<float>(4, matrixFloats);
     color = geometryOnly ? nullptr : reserve<U>(5, n);
@@ -529,12 +604,14 @@ EMSCRIPTEN_KEEPALIVE int ch_pose_ok() {
     return 1;
 }
 EMSCRIPTEN_KEEPALIVE void ch_skin() {
+    if(preSkinned) return;
     for (int i = 0; i < nv; ++i)
         skinPoint(i);
 }
 // While recording, only the moving attachments feed the integrator.
 // Seam duplicates use the same representative as the full solver.
 EMSCRIPTEN_KEEPALIVE void ch_bake_skin() {
+    if(preSkinned) return;
     if(sweep::active || (fabric::active() && contactMode)) {
         for(int i=0;i<nv;++i) if(cloth::tags[i]) skinPoint(i);
     } else if(fabric::active()) {
@@ -954,6 +1031,7 @@ EMSCRIPTEN_KEEPALIVE void ch_advance(int steps) {
 // bone transforms, non-uniform scales and the optional preview motion.
 // Uses the picking buffer while drawing is suspended for export.
 static int localOffsets(bool measured) {
+    if(preSkinned) return -1;
     // Intermediate integration ticks skin only painted representatives.
     // At recorded samples the full contact geometry must match the preview.
     const bool corrected=contactMode==2 || fabric::mode==2;

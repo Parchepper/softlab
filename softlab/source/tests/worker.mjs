@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
+import { readFileSync as read } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { Worker as NodeWorker } from 'node:worker_threads';
+import { build } from 'esbuild';
+import { Rig } from '../web/rig.js';
+import { GLBWriter } from '../web/glb-writer.js';
+import { Regions } from '../web/regions.js';
+import { motionSpec } from '../web/blend-keys.js';
+import { PlaybackCache, tickTime } from '../web/playback-cache.js';
+import { unpackProject, restoreProject } from '../web/project.js';
+import { WorkerPreview } from '../web/worker-preview.js';
+
+// Exercise the release worker bundle, including Blob startup, structured
+// cloning of the compiled module and real ArrayBuffer ownership transfers.
+// Adapt only the Web Worker shell. The solver runs on a separate Node thread.
+const { outputFiles } = await build({
+  entryPoints: [fileURLToPath(new URL('../web/physics-worker.js', import.meta.url))],
+  bundle: true, write: false, minify: true, legalComments: 'none', format: 'iife', target: 'es2020'
+});
+globalThis.SOFTLAB_WORKER = outputFiles[0].text;
+const bridge = new URL('data:text/javascript,' + encodeURIComponent(`
+  import { parentPort, workerData } from 'node:worker_threads';
+  globalThis.self = globalThis;
+  self.postMessage = (data, transfers) => parentPort.postMessage(data, transfers);
+  const js = Buffer.from(await workerData.arrayBuffer()).toString('base64');
+  await import('data:text/javascript;base64,' + js);
+  parentPort.on('message', data => self.onmessage({data}));
+`));
+let rejectLayout = false;
+const packets = [];
+globalThis.Worker = class {
+  constructor(url) {
+    this.thread = new NodeWorker(bridge, {workerData: resolveObjectURL(url)});
+    this.thread.on('message', data => this.onmessage?.({data}));
+    this.thread.on('error', error => this.onerror?.({message: error.message, preventDefault() {}}));
+  }
+  postMessage(message, transfers) {
+    if (rejectLayout && message.type === 'init') message.data.count++;
+    if (message.type === 'step' || message.type === 'anchor') {
+      assert.equal(message.pose, undefined);
+      packets.push({tick: message.tick, palette: message.palette.length,
+        morphs: message.morphs.map(m => [m.offset,m.values.length]), recycled: !!message.recycle});
+    }
+    this.thread.postMessage(message, transfers);
+    for (const buffer of transfers) assert.equal(buffer.byteLength, 0);
+  }
+  terminate() { this.thread.terminate(); }
+};
+
+const bytes = name => Uint8Array.from(read(new URL('../' + name, import.meta.url))).buffer;
+const wasm = new WebAssembly.Module(bytes('dist/character.wasm'));
+// Give one painted primitive a local-space morph. The hold also checks that
+// an unchanged expression consumes no per-tick vertex traffic.
+async function expressiveMica(src) {
+  const out = new GLBWriter(src), {doc} = out;
+  const node = doc.nodes.findIndex(n => n.mesh === 2);
+  const prim = doc.meshes[2].primitives[0];
+  const delta = new Float32Array(doc.accessors[prim.attributes.POSITION].count * 3);
+  for (let i = 2; i < delta.length; i += 3) delta[i] = .014;
+  prim.targets = [{POSITION: out.floats(delta,3)}];
+  const clip = doc.animations[1];
+  const sampler = clip.samplers.push({
+    input: out.floats(Float32Array.of(0, .05, .10, .15, .20, .25)),
+    output: out.floats(Float32Array.of(0, .65, .65, .25, 0, 1))
+  }) - 1;
+  clip.channels.push({sampler, target: {node,path:'weights'}});
+  return out.finish().arrayBuffer();
+}
+async function fixture(cape, morph) {
+  if (cape) {
+    const {source, project} = await unpackProject(new Blob([bytes('web/Mica-Cape.softlab')]));
+    const rig = await Rig.load(source, project.setup.file, wasm);
+    restoreProject(rig, project);
+    rig.changeMotion('clip-2');
+    return rig;
+  }
+  const src = bytes('web/Mica.glb');
+  const rig = await Rig.load(morph ? await expressiveMica(src) : src, 'Mica.glb', wasm);
+  const layers = new Regions(rig);
+  rig.partWeights('mesh:2', 'replace');
+  rig.changeMotion('clip-1');
+  layers.setParameters(layers.current.parameters, 'abdomen');
+  layers.blendTracks = [{id: motionSpec(rig).id, enabled: true, interpolation: 'smooth',
+    keys: [[0, 5], [12, 95], [24, 0]]}];
+  return rig;
+}
+
+function capture(cache) {
+  const r = cache.rig;
+  const state = new Float32Array(cache.stateWords + r.e.ch_view_size());
+  cache.transfer(state, false);
+  if (state.length > cache.stateWords) cache.display(state, false);
+  return {world: r.world.slice(), pose: r.pose.slice(), state,
+    input: r.input.slice(), matrices: r.matrices.slice()};
+}
+
+for (const name of ['Mica with animated blend', 'Mica Cape', 'Mica with morphs']) {
+  const cape = name === 'Mica Cape', morph = name === 'Mica with morphs';
+  const r = await fixture(cape, morph), c = new PlaybackCache(r);
+  const expected = [];
+  for (let i = 0; i <= 30; ++i) {
+    c.move(i);
+    expected.push(capture(c));
+  }
+  const check = () => {
+    const actual = capture(c);
+    for (const [field, wanted] of Object.entries(expected[c.cursor])) {
+      const a = actual[field];
+      assert.equal(a.length, wanted.length);
+      const index = a.findIndex((v,i) => !Object.is(v,wanted[i]));
+      assert.equal(index, -1, field + ' at tick ' + c.cursor + ', index ' + index);
+    }
+    assert(c.bytes <= c.limit);
+  };
+  const preview = mode => new WorkerPreview(c, mode, () => {});
+  const time = () => tickTime(c.cursor, c.spec);
+  let p;
+  async function seek(goal, fallback = false) {
+    const deadline = performance.now() + 15000;
+    do {
+      const shown = p.move(goal, goal, time());
+      if (shown === undefined) c.move(goal);
+      else if (shown === null) await delay(1);
+      else assert.equal(shown, c.cursor);
+      assert(fallback || !p.failure, p.status);
+      assert(performance.now() < deadline, 'Seek stalled at ' + c.cursor + ' of ' + goal);
+      check(); // Includes pending frames. Future input poses must stay invisible.
+    } while (c.cursor !== goal);
+  }
+  try {
+    c.clear();
+    c.move(0);
+    assert.equal(preview('auto').eligible, cape);
+    assert.equal(preview('main').move(1, 1, time()), undefined);
+    p = preview(cape ? 'auto' : 'worker');
+    const start = c.metrics.steps, hits = c.metrics.displayHits;
+    packets.length = 0;
+    const host = r.e;
+    let hostSkins = 0;
+    r.e = {...host, ch_skin() { ++hostSkins; host.ch_skin(); }};
+    try { await seek(23); } finally { r.e = host; }
+    assert.equal(hostSkins, 0);
+    assert(p.ready && p.bytes > 0);
+    assert(packets.length >= 23 && packets.every(m => m.palette === r.matrices.length));
+    assert(packets.some(m => m.recycled));
+    if (morph) {
+      const part = r.parts[2];
+      assert.deepEqual(packets.find(m => m.tick === 3).morphs, [[3*part.begin, 3*part.v]]);
+      assert.deepEqual(packets.find(m => m.tick === 9).morphs, []);
+    } else assert(packets.every(m => !m.morphs.length));
+    assert.equal(c.metrics.steps - start, 23);
+    await seek(4);
+    await seek(19);
+    assert.equal(c.metrics.steps - start, 23);
+    if (cape) assert.equal(c.metrics.displayHits - hits, 2);
+    p.dispose();
+
+    // Resume from a live, uncached pose. Reverse the seek with jobs in
+    // flight, then go forward again without applying any discarded frames.
+    c.setLimit(0);
+    c.move(6);
+    p = preview('worker');
+    await seek(17);
+    assert.equal(p.move(30, 30, time()), null);
+    assert(p.inflight > 0);
+    await seek(3);
+    await seek(20);
+    assert.equal(c.bytes, 0);
+    p.dispose();
+
+    // Force an asynchronous protocol rejection and verify that the host
+    // can immediately finish the same seek and continue synchronously.
+    rejectLayout = true;
+    p = preview('worker');
+    const warn = console.warn;
+    let reason;
+    try {
+      console.warn = (...args) => { reason = args.join(' '); };
+      await seek(26, true);
+    } finally {
+      console.warn = warn;
+      rejectLayout = false;
+    }
+    assert.match(reason, /layout differs/i);
+    assert(p.failure && !p.worker && !p.eligible);
+    await seek(28, true);
+    console.log('PASS  Worker skinning, cache reuse, reversed seek and fallback, ' + name);
+  } finally {
+    p?.dispose();
+    r.dispose();
+  }
+}
