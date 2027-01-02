@@ -353,24 +353,60 @@ class Request(BaseHTTPRequestHandler):
             return auth.isascii() and secrets.compare_digest(auth, s.key)
         return True
 
-    def recovery_info(self):
+    @staticmethod
+    def recovery_stat(path):
         try:
-            st = self.server.recovery.lstat()
+            st = path.lstat()
         except FileNotFoundError:
             return None
-        if self.server.recovery.is_symlink() or not self.server.recovery.is_file():
+        if path.is_symlink() or not path.is_file():
             raise ValueError('Invalid recovery location.')
-        return dict(stamp=f'{st.st_mtime_ns}-{st.st_size}', at=st.st_mtime_ns // 1000000)
+        return dict(stamp=f'{st.st_mtime_ns}-{st.st_size}-{st.st_ino}', at=st.st_mtime_ns // 1000000,
+                    size=st.st_size)
+
+    def recovery_info(self):
+        path = self.server.recovery
+        current = self.recovery_stat(path)
+        older = self.recovery_stat(path.with_name('recovery.previous.softlab'))
+        if current and older:
+            # A stale read must never silently switch to the older slot.
+            older['stamp'] = current['stamp'] + ':' + older['stamp']
+            current['previous'] = older
+        return current
+
+    @staticmethod
+    def rotate_recovery(pending, current, older):
+        # Preserve the last valid revision if an external edit or a disk
+        # error damaged the current file. Never move the live slot away.
+        try:
+            check_project(current)
+        except ValueError:
+            os.replace(pending, current)
+            return
+        with tempfile.TemporaryDirectory(dir=current.parent) as tmp:
+            backup = Path(tmp) / 'previous'
+            try:
+                os.link(current, backup)
+            except OSError:
+                # Filesystems without hard links need a temporary copy.
+                shutil.copy2(current, backup)
+            os.replace(pending, current)
+            try:
+                os.replace(backup, older)
+            except OSError:
+                os.replace(backup, current)
+                raise
 
     def handle_recovery(self, writing=False):
-        """Only the fixed backup slot can be accessed, never arbitrary paths."""
+        """Only the fixed backup slots can be accessed, never arbitrary paths."""
         s = self.server
         if not s.recovery:
             return self.reply(503, {'error': 'Local recovery unavailable. Download a project backup.'})
         pending = None
         try:
             if not writing and self.path == '/recovery':
-                return self.reply(200, self.recovery_info())
+                with s.recovery_lock:
+                    return self.reply(200, self.recovery_info())
             if writing:
                 if 'Transfer-Encoding' in self.headers or self.headers.get_content_type() != 'application/octet-stream':
                     return self.reply(415, {'error': 'Expected a project file.'})
@@ -391,22 +427,31 @@ class Request(BaseHTTPRequestHandler):
                     raise ValueError
             with s.recovery_lock:
                 info = self.recovery_info()
-                if self.headers.get('X-SoftLab-Revision') != (info['stamp'] if info else 'empty'):
+                older = s.recovery.with_name('recovery.previous.softlab')
+                requested = self.headers.get('X-SoftLab-Revision')
+                previous = not writing and info and info.get('previous') and requested == info['previous']['stamp']
+                if not previous and requested != (info['stamp'] if info else 'empty'):
                     return self.reply(409, {'error': 'The recovery copy changed. Reopen to check the latest copy.'})
                 if writing:
                     if pending:
-                        os.replace(pending, s.recovery)
+                        if info:
+                            self.rotate_recovery(pending, s.recovery, older)
+                        else:
+                            os.replace(pending, s.recovery)
                         pending = None
                     else:
+                        older.unlink(missing_ok=True)
                         s.recovery.unlink(missing_ok=True)
                     return self.reply(200, self.recovery_info())
                 if not info:
                     return self.reply(404, {'error': 'No local recovery copy.'})
-                with s.recovery.open('rb') as stream:
+                with (older if previous else s.recovery).open('rb') as stream:
                     self.headers_for(200, 'application/octet-stream', os.fstat(stream.fileno()).st_size)
                     shutil.copyfileobj(stream, self.wfile, length=MIB)
-        except (ValueError, OSError):
-            return self.reply(409, {'error': 'Recovery unavailable. Download a project backup.'})
+        except ValueError:
+            return self.reply(409, {'error': 'Recovery file failed validation. Check your project and use Save project.'})
+        except OSError:
+            return self.reply(507, {'error': 'Check disk space and Blender profile permissions. Download a backup.'})
         finally:
             if pending:
                 pending.unlink(missing_ok=True)

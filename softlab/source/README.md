@@ -1,8 +1,28 @@
-# SoftLab editor · Engine 2.0.0 Beta 9
+# SoftLab editor · Engine 2.0.0 Beta 10
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
 This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
+
+## Getting started in Beta 10
+
+1. Open **Mica · Layered cape** and choose **Guide → Quick start**. The guide adapts to the loaded character and jumps to presets, clothing, comparison, loop caching or the bake dialog. **Search guide** finds tools, topics and keyboard shortcuts. You can also tick **Show quick start after opening** in the file picker.
+2. Choose **Edit binding → Suggest setup**. For a new outfit, use **Bind clothing → Suggest setup**. SoftLab considers the mesh and material names, roles and overlap in the rest pose. Suggestions are estimates. Check which pieces are skin, loose fabric and trim. Review the proposed fabric settings and layers. Higher layers yield to lower ones.
+3. Existing materials and layers stay in place by default. Toggle **Suggest replacements** to compare changes. Use **Back** to edit roles or presets. **Auto bind** previews the links. Apply only when the preview looks right. Binding affects every clip.
+4. Pause at a difficult frame and wait for the seek to finish. Choose **Clothing → Check this pose**. Inspect the most affected pieces first. Open a map to locate a problem. A small gap can be intentional. A fully painted pin can prevent correction. Suggested changes show the affected scope and require a click. Use **Undo fix** before changing the setup or switching animations.
+5. Use **Check baked clothing** to test animation keys and midpoints. A pose check only covers one pose. Neither check can guarantee a collision-free animation.
+
+### Importing test bakes
+
+Every bake checks shape counts and weight tracks on the affected meshes, including tracks that reset physics when switching to an original animation. To test, play the clip ending in `_Baked` and then an original clip. Check both the cloth and the painted region. In Blender, inspect the affected mesh’s shape keys. In Godot, use AnimationPlayer.
+
+If subtle motion disappears in Godot 4.8, open Advanced Import Settings, select AnimationPlayer, disable **Optimizer → Enabled** and reimport. This can increase animation size. On the bundled robot with a simulated cape and trim, the largest sampled local vertex difference against the exported GLB was 0.194 mm with default Godot import and under 0.001 mm with optimization off. Blender 5.3 was also under 0.001 mm. These figures measure import playback before skinning on a test fixture. Compression and fitting errors are separate.
+
+## Beta 10 verification
+
+Run `npm test` after building. The tests include suggested layer order, contact diagnostics, archive revisions, import guidance and the morph-track checks. Run `python3 tests/recovery-bridge.py` for the local helper, including stale writes, file rotation and recovery after corruption.
+
+With Blender and Godot on PATH, use `npm run test:engines`. Set `BLENDER` and `GODOT` to override the executable paths. This optional test creates single-clip, combined and shared-compression GLBs in a temporary folder, imports them into both applications, switches actions and samples local deformation. It checks Godot with its default animation import settings and with the optimizer off. Tested with Blender 5.3.0 and Godot 4.8.
 
 ## Loop cache and collision changes in Beta 9
 
@@ -286,9 +306,11 @@ The file contains one copy of the source GLB, including its rig, embedded textur
 
 ### Local recovery
 
-Turn on **Local recovery** near the setup buttons for this session. After edits, wait for the saved time. It keeps one full project locally, including the model. A new session starts with recovery off. Pausing leaves the last copy in place. In **Open**, choose **Restore**, **Download** or **Discard**. In Blender you can also choose **Recover SoftLab Project** from the sidebar. Recovered work opens separately from the scene.
+Turn on **Local recovery** for this session. Edits trigger automatic saves. Use **Save now** to capture pending work and wait for the saved time. Unchanged snapshots do not use another slot. The latest save and one previous revision can each include the full character. These two slots are shared across projects in the same storage location. Download important copies before starting another project.
 
-The add-on keeps the recovery copy in your Blender extension profile. Browser storage depends on the profile and file location. If storage is unavailable or full, choose **Download project backup**. Keep a separate downloaded project before moving computers or clearing local storage.
+In **Open**, choose **Latest** or **Previous** when both are available. Use **Restore** to open a separate project or **Download** to keep a file. If a revision fails to open, try the earlier one. **Discard both** clears both local saves. Recovery starts off in a new session. Pausing leaves existing copies in place.
+
+Blender keeps recovery in your extension profile. The SoftLab sidebar also offers **Recover SoftLab Project** with revision choices when both exist. Recovered work is detached from the original character. Browser storage depends on the profile and location. If storage is unavailable or full, download a backup. Keep a separate project file before changing computers, deleting local data or switching how you launch the editor.
 
 ### Updating animations
 

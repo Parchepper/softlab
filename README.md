@@ -2,11 +2,22 @@
 
 Paint soft-body regions, bind clothing and compare the simulation with the original animation. Bake shape keys onto your Blender rig or export several clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Beta 9 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-9.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Beta 10 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-10.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.9) · [Source](./softlab/source/) · [Beta 8](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.8) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.10) · [Source](./softlab/source/) · [Beta 8](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.8) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## What’s new in Beta 9
+## What’s new in Beta 10
+
+Open **Mica · Layered Cape** and choose **Guide → Quick start**. Search the guide for a tool or follow the steps to compare and bake a clip.
+
+- **Suggest setup** proposes garment roles, fabric settings and layer order. Review the preview before applying changes.
+- **Check this pose** locates clipping and clearance issues. Inspect the map and try a suggested correction. Use **Undo fix** to revert it.
+- **Recovery** keeps the latest and previous revisions. Save a separate project before major edits.
+- **Bake validation** checks shape keys and animation resets. If subtle movement disappears in Godot 4.8, disable the animation optimizer and reimport.
+
+[Beta 10 verification](./downloads/README.md#beta-10-verification) · [Getting started](./softlab/README.md#getting-started-in-beta-10)
+
+### Loop caching in Beta 9
 
 **Review heavy outfits at a steady pace.** Open **Timeline → Cache**, set the start and end of a difficult section, then choose **Build loop cache**. The worker prepares poses without moving the playhead. Cancel and resume as needed, then play forward or backward. If the proposed frame rate is low, shorten the range or raise the cache limit.
 

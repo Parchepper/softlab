@@ -514,7 +514,7 @@
       <label class="slider"><span class="row"><span>Max travel</span><output for="rigTravel"></output></span><input type="range" aria-label="Max travel" id="rigTravel" min=".5" max="15" step=".005" value="5"></label>
     </section>
     <div id="recoveryPrefs">
-      <label title="Keep one full project on this computer after edits. Turn this off to pause updates. Manage it in Open.">
+      <label title="Keep the latest local project and one previous revision after edits. Turn this off to pause updates. Manage it in Open.">
         <input id="autoRecover" type="checkbox" disabled> Local recovery
       </label>
       <span id="recoveryState" role="status">Off</span>
@@ -624,6 +624,7 @@
         <button type="button" class="secondary" id="combinedSave">Download again</button>
       </div>
       <div id="combinedStats"></div>
+      <details><summary>Check playback in Godot</summary><p>In AnimationPlayer, choose the baked clip listed below. If small movements disappear, select AnimationPlayer in Advanced Import Settings, disable Optimizer → Enabled and reimport. The animation can use more memory.</p></details>
       <details><summary>Clips and mesh counts</summary><div id="combinedNames"></div></details>
     </div>
     <div id="batchSaves" hidden>
@@ -714,7 +715,7 @@
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
     <h2 id="surfaceTitle">Bind clothing</h2>
-    <span class="surfaceTag">2.0.0 · Beta 9</span>
+    <span class="surfaceTag">2.0.0 · Beta 10</span>
   </div>
   <div id="guideSteps">
     <button type="button" id="guidedStart" class="secondary">Guided setup</button>
@@ -775,10 +776,14 @@
     </div>
     <div class="row"><span id="trialResult" role="status"></span><button id="trialClear" class="plain" type="button">Reset</button></div>
   </details>
+  <h3>Layout and viewport controls</h3>
   <p>Use <strong>Classic view</strong> in the top bar to switch layouts. Choose <strong>Blender view</strong> to switch back. In Blender view, choose a brush in the left toolbar, click X, Y or Z to align the view, and click the same axis again to flip sides. Press F to frame the character.</p>
   <h3>Compare in one minute</h3>
   <p>Choose <strong>Mica</strong>, select <strong>Hop</strong> and press <strong>C</strong> for Compare. Watch the belly as Mica lands. Use Space to pause, then press the period key to step. The left side always shows the source animation. Pull or paint on the right. The two views share a camera and clock.</p>
   <p>Drag the divider to resize or double-click to center it. Hold <strong>O</strong> for a full-width look at the original. Release to return. Use <strong>C</strong> again to close Compare. Comparison changes only the viewport. To try a bake, start Mica from the SoftLab sidebar, choose <strong>Bake for Blender</strong> and use <strong>Import as New Copy</strong> in Blender.</p>
+  <h3>Suggest a setup and check the fit</h3>
+  <p>Open <strong>Bind clothing → Suggest setup</strong>. Review each piece before binding. Keep skin as Body, put lining beneath the shell, and exclude rigid accessories unless they need to follow the cloth. Check the suggested roles, fabric and layer order before applying.</p>
+  <p>Pause on a difficult frame and choose <strong>Check this pose</strong> in Clothing. Inspect flagged pieces, then compare again after changes. A clean frame cannot rule out problems elsewhere in the clip. Enable <strong>Check baked clothing</strong> to inspect keys and midpoints.</p>
   <h3>Guided clothing setup</h3>
   <p>Try <strong>Mica · Layered cape</strong> from the sample list. Play Twist in Compare and watch the red shell over its lining. Turn on the fabric contact display to see where the layers touch. Change friction or switch the clip override off to compare.</p>
   <p>For a new model, choose <strong>Bind clothing → Guided setup</strong>. Check the skin, choose each fabric role and optional preset, then review the suggested collision detail before binding. Apply only after checking the linked counts. A new binding is shared across clips.</p>
@@ -847,7 +852,7 @@
   <p>Enter a frame in F or step with [ and ]. Frame 1 is the start of the clip. Frame 40 at 30 fps is 1.300 s. Type a rate from 1 to 120 fps, or use Auto in the cache menu for the Blender scene rate, detected sample rate or 30 fps. Steps use the nearest physics tick. Bake FPS is independent.</p>
   <h3>Worker skinning and collision threads</h3>
   <p>In the timeline cache menu, leave Preview solver and Collision threads on Auto. The physics worker skins heavy rigs and can share large collision checks across CPU cores. Single keeps them on one worker. Parallel requests up to four threads. Tiny checks and operations that depend on their order always stay serial.</p>
-  <p>Check the status under Collision threads while playing new frames. Blender supplies shared memory through its local connection. Main thread uses less memory. Bakes simulate the full animation separately.</p>
+  <p>Check the status under Collision threads while playing new frames. Blender supplies shared memory through its local connection. A directly opened HTML file uses one worker. To try parallel checks with an HTML edition, open it with SoftLab-Local.py or host it with cross-origin isolation. Main thread uses less memory. Bakes simulate the full animation separately.</p>
   <h3>Prepare a heavy loop</h3>
   <p>Set the preview loop in the timeline cache menu, check the proposed playback rate and click <strong>Build loop cache</strong>. Keep the tab visible while the worker runs. The playhead stays put. The solver starts at a previous checkpoint or the beginning of the animation to preserve momentum.</p>
   <p>The solver always advances at 120 Hz. The cache stores exact poses at the preview frame rate where memory allows. If the proposed rate is low, increase the memory limit or shorten the loop. Play and Reverse use those saved frames. Scrubbing or stepping between frames still resolves the exact requested tick.</p>
@@ -866,7 +871,7 @@
   <p><strong>Save project</strong> (Ctrl/⌘ S) downloads a .softlab file containing your character, animations, regions, keys, view, bake options and history. Use <strong>Open → Open project</strong> (Ctrl/⌘ O) or drop it into SoftLab. Playback resumes paused. Save finished GLBs separately. The archive contains the model, so check its license before sharing it.</p>
   <p>To send a project bake back to Blender, choose <strong>Open SoftLab Project</strong> in the sidebar, then <strong>Import as New Copy</strong>. A project has no connection to the original rig.</p>
   <p>To add actions, choose <strong>Open → Update animations from GLB</strong>. Keep the same character and preserve the existing action names. SoftLab checks the model and rig, then lists added and revised clips for confirmation. Blend keys stay at their original times.</p>
-  <p><strong>Local recovery</strong> keeps one full backup on this computer after edits. Check the saved time. Turn it off to pause. Use <strong>Open</strong> to restore, download or discard the copy. This is optional for each session. Keep a downloaded project for long-term storage.</p>
+  <p><strong>Local recovery</strong> keeps the latest save and one previous revision on this computer. Check the saved time. Turn it off to pause. Use <strong>Open</strong> to choose a revision to restore or download, or discard the saved copies. This is optional for each session. Keep a downloaded project for long-term storage.</p>
   <p><strong>Save setup</strong> downloads just the settings, keys, weights and bake history as JSON. Import the same GLB and choose <strong>Load setup</strong> to reuse it. Older single-region setups open as Region 1.</p>
   <h3>Bake several animations · 1.19</h3>
   <p>Choose <strong>Bake GLB → Batch</strong> on a character with animation clips. Try Mica’s Wave and Hop at 30 fps. Set a default quality, then change the loop or quality for any clip. Loop needs matching poses and preset blend values at both ends. Choose <strong>Bake selected</strong> to process the checked clips in order. Blocked clips show what to fix. Stop keeps completed results. Use Retry for a failed clip.</p>
@@ -878,6 +883,10 @@
   <h3>Return a bake to Blender</h3>
   <p>If Blender opened this character, choose Bake GLB → Blender → Bake for Blender. In Blender’s Object Mode, open the SoftLab panel. For a character sent from your scene, choose Apply to Original to add physics keys to its meshes. Import as New Copy brings in the whole GLB and is available for both workflows. Download GLB keeps a permanent file. Choosing a new file directly in this tab gives you the regular GLB download workflow.</p>
   <p>To keep multiple bakes on one rig, send it with Motion set to Actions. In Batch, choose Blender and bake your selection. Review New, Replace and Blocked under Returned clips. In Object Mode, check the results you want and click <strong>Apply Selected</strong>. Save your .blend. Use Saved bakes or the Action Editor to switch. Keep SoftLab enabled for automatic switching. Use Timeline to capture a blended NLA performance as one clip.</p>
+  <h3>Check an exported animation</h3>
+  <p>SoftLab checks the shape counts and animation tracks of affected meshes before handing off a GLB. In Blender, select the baked action and inspect the affected mesh’s shape keys. In Godot, select the baked clip in AnimationPlayer. Switch back to an original clip and check that it returns to the original motion.</p>
+  <p>If subtle shape animation disappears in Godot 4.8, open Advanced Import Settings, select AnimationPlayer, disable <strong>Optimizer → Enabled</strong> and reimport. This preserves small keys and can increase animation size.</p>
+  <p>If you see the original motion only, check that the clip name matches the baked name in the export results. If a fast movement clips through clothing, inspect the pose and bake again with clothing checks enabled.</p>
   <h3>Export to Blender or Godot</h3>
   <p>Choose Bake GLB and select a motion and sample rate. Bake &amp; export saves a new GLB. Play the clip ending in _Baked to see the simulated regions as shape keys or blend shapes. Auto keeps short bakes exact and compresses longer ones. Compressed uses reusable shapes with animated weights at the selected rate. Try Compressed · High detail for fast or complex motion. Exact saves one shape per sample and requires more memory. The original clips and rig remain available.</p>
   <p>Compression is approximate. The reported RMS error estimates how much of the simulated displacement was lost on the worst affected mesh, in local coordinates. If needed, increase detail or use Exact for a shorter clip.</p>

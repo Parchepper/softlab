@@ -75,7 +75,8 @@ class Session:
                 if path.suffix.lower() != '.softlab':
                     raise ValueError('Choose a .softlab project.')
                 self.source = check_project(path)
-                if layout_file and path == Path(layout_file).with_name('recovery.softlab').resolve():
+                if layout_file and path in {Path(layout_file).with_name(name).resolve()
+                                            for name in ('recovery.softlab', 'recovery.previous.softlab')}:
                     # Discarding or replacing the backup must not break Reopen.
                     self.source = self.work / 'Recovered.softlab'
                     shutil.copyfile(path, self.source)

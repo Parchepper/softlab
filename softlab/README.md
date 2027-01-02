@@ -1,6 +1,20 @@
-# SoftLab 2.0.0 Beta 9 for Blender
+# SoftLab 2.0.0 Beta 10 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
+
+## Getting started in Beta 10
+
+1. Open **Mica · Layered cape** and choose **Guide → Quick start**. The guide adapts to the loaded character and jumps to presets, clothing, comparison, loop caching or the bake dialog. **Search guide** finds tools, topics and keyboard shortcuts. You can also tick **Show quick start after opening** in the file picker.
+2. Choose **Edit binding → Suggest setup**. For a new outfit, use **Bind clothing → Suggest setup**. SoftLab considers the mesh and material names, roles and overlap in the rest pose. Suggestions are estimates. Check which pieces are skin, loose fabric and trim. Review the proposed fabric settings and layers. Higher layers yield to lower ones.
+3. Existing materials and layers stay in place by default. Toggle **Suggest replacements** to compare changes. Use **Back** to edit roles or presets. **Auto bind** previews the links. Apply only when the preview looks right. Binding affects every clip.
+4. Pause at a difficult frame and wait for the seek to finish. Choose **Clothing → Check this pose**. Inspect the most affected pieces first. Open a map to locate a problem. A small gap can be intentional. A fully painted pin can prevent correction. Suggested changes show the affected scope and require a click. Use **Undo fix** before changing the setup or switching animations.
+5. Use **Check baked clothing** to test animation keys and midpoints. A pose check only covers one pose. Neither check can guarantee a collision-free animation.
+
+### Importing test bakes
+
+Every bake checks shape counts and weight tracks on the affected meshes, including tracks that reset physics when switching to an original animation. To test, play the clip ending in `_Baked` and then an original clip. Check both the cloth and the painted region. In Blender, inspect the affected mesh’s shape keys. In Godot, use AnimationPlayer.
+
+If subtle motion disappears in Godot 4.8, open Advanced Import Settings, select AnimationPlayer, disable **Optimizer → Enabled** and reimport. This can increase animation size. On the bundled robot with a simulated cape and trim, the largest sampled local vertex difference against the exported GLB was 0.194 mm with default Godot import and under 0.001 mm with optimization off. Blender 5.3 was also under 0.001 mm. These figures measure import playback before skinning on a test fixture. Compression and fitting errors are separate.
 
 ## Reviewing heavy outfits in Beta 9
 
@@ -293,9 +307,11 @@ The file contains one copy of the source GLB, including its rig, embedded textur
 
 ### Local recovery
 
-Turn on **Local recovery** near the setup buttons for this session. After edits, wait for the saved time. It keeps one full project locally, including the model. A new session starts with recovery off. Pausing leaves the last copy in place. In **Open**, choose **Restore**, **Download** or **Discard**. In Blender you can also choose **Recover SoftLab Project** from the sidebar. Recovered work opens separately from the scene.
+Turn on **Local recovery** for this session. Edits trigger automatic saves. Use **Save now** to capture pending work and wait for the saved time. Unchanged snapshots do not use another slot. The latest save and one previous revision can each include the full character. These two slots are shared across projects in the same storage location. Download important copies before starting another project.
 
-The add-on keeps the recovery copy in your Blender extension profile. Browser storage depends on the profile and file location. If storage is unavailable or full, choose **Download project backup**. Keep a separate downloaded project before moving computers or clearing local storage.
+In **Open**, choose **Latest** or **Previous** when both are available. Use **Restore** to open a separate project or **Download** to keep a file. If a revision fails to open, try the earlier one. **Discard both** clears both local saves. Recovery starts off in a new session. Pausing leaves existing copies in place.
+
+Blender keeps recovery in your extension profile. The SoftLab sidebar also offers **Recover SoftLab Project** with revision choices when both exist. Recovered work is detached from the original character. Browser storage depends on the profile and location. If storage is unavailable or full, download a backup. Keep a separate project file before changing computers, deleting local data or switching how you launch the editor.
 
 ### Updating animations
 

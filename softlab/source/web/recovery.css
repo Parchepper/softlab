@@ -1,0 +1,12 @@
+#recoveryOffer #recoveryVersion {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 6px 0 2px;
+  font-size: 12px;
+  min-height: 30px;
+  text-overflow: ellipsis;
+}
+#recoveryOffer #recoveryHelp { color: var(--ink, inherit); font-weight: 600; }
+#recoveryPrefs #saveRecoveryNow { min-height: 24px; font-size: 11px; padding: 3px 8px; }
+#recoveryPrefs #recoveryState { flex: 1 1 100px; overflow-wrap: anywhere; }

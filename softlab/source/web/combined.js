@@ -1,3 +1,4 @@
+import { verifyShapeTracks } from './export-check.js';
 // Multiple actions from one immutable rig. The single-clip Blender return
 // protocol is deliberately separate from this downloadable game asset.
 import { bakeGeometry, bakePlan, channel, exportLayers, extendExisting, unique, writeTakes } from './bake.js';
@@ -243,6 +244,7 @@ async function assemble(r, estimate, shared, options) {
     abort(signal);
   }
   doc.animations = [...takes.map(t => t.animation), ...doc.animations];
+  const trackCheck=verifyShapeTracks(doc,final);
   const blob = writer.finish();
   check(blob.size <= 384 * MiB, 'The combined file exceeds 384 MiB. Export separate GLBs.');
   const clips = takes.map(({plan, animation, tracks}) => ({
@@ -256,7 +258,7 @@ async function assemble(r, estimate, shared, options) {
   const expanded = meshStats.reduce((n,m) => n + m.vertices * m.added * 24, 0);
   const count = meshStats.reduce((n,m) => n + m.added, 0);
   const fit=await verifyBaked(r,blob,doc,takes,meshStats,options);
-  return { blob, filename: combinedName(r.fileName), clips, meshStats, worst, shared, expanded, fit,
+  return { blob, trackCheck, filename: combinedName(r.fileName), clips, meshStats, worst, shared, expanded, fit,
     originalClips: estimate.originalClips, tracks: (estimate.old + count) * doc.animations.length };
 }
 

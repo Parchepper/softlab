@@ -2,6 +2,7 @@ import { bindComparison } from './compare.js';
 import { bindProjects } from './project-ui.js';
 import { unpackProject, restoreProject } from './project.js';
 import { previewRefresh, confirmRefresh } from './project-refresh.js';
+import {bindQuickStart, importAdvice} from './getting-started.js';
 import capeProject from './Mica-Cape.softlab';
 import { bindReport,FrameWindow } from './diagnostics.js';
 import { bindTimeline } from './blend-timeline.js';
@@ -71,6 +72,7 @@ export class CharacterEditor {
     this.clothing = bindClothing(this);
     this.presets = bindPresets(this);
     this.projects = bindProjects(this);
+    this.quickStart=bindQuickStart(this);
   }
   notify(message) {
     const node = $('rigNotice');
@@ -215,6 +217,7 @@ export class CharacterEditor {
       this.setPlaying(false);
       this.projects.activate(r, project, projectFile);
       $('rigPanel').scrollTop = 0;
+      this.quickStart.loaded(r);
       $('importBox').close();
       $('rigNotice').hidden = true;
       if (mica) this.notify('Mica’s belly is selected. Choose Hop and press C to compare.');
@@ -230,7 +233,7 @@ export class CharacterEditor {
       if (this.token === token && $('importBox').open) {
         this.lastError = 'LOAD';
         this.open();
-        this.status('Could not open the file. ' + err.message, true);
+        this.status(['Could not open the file.',err.message,importAdvice(err.message,filename)].filter(Boolean).join(' '), true);
       }
     } finally {
       this.busy = false;
@@ -876,7 +879,7 @@ export class CharacterEditor {
     document.addEventListener('drop', (e) => {
       e.preventDefault();
       end();
-      if ($('regionDialog').open || $('bakeDialog').open || $('presetDialog').open || $('boneDialog').open) return;
+      if (this.busy || document.querySelector('dialog[open]:not(#importBox)')) return;
       const f = e.dataTransfer.files[0];
       if (!f) return;
       if (this.rig && /\.json$/i.test(f.name)) {

@@ -1,3 +1,5 @@
+import {suggestSetup} from './garment-advice.js';
+import {bindFitCheck} from './garment-check.js';
 import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport, sweepReport, residuals } from './surface.js';
 import {garments,preset,isPanel,recommend,guidedContact} from './garment-presets.js';
 import { contactKey, fabricUI } from './fabric-ui.js';
@@ -20,6 +22,7 @@ export function bindClothing(editor) {
   const fabric=fabricUI(editor,refresh);
   const tools=clothingTools(editor,refresh);
   const folds=panelFolds(editor,tools);
+  const fitCheck=bindFitCheck(editor,tools,refresh);
   let lastPaint=-Infinity, lastRig, lastContact;
   function reportContacts(now=Infinity) {
     const c=editor.regions?.surface?.contact;
@@ -68,6 +71,7 @@ export function bindClothing(editor) {
   let rig, roles, rows = [], proposal = null, running = false;
   function render() {
     const { surface: opts, surfaceStats: stats } = editor.regions;
+    fitCheck.refresh();
     editor.meshes.refreshRoles(stats?.roles);
     $('openSurface').textContent = opts ? 'Edit binding' : 'Bind clothing';
     if (!opts) {
@@ -119,20 +123,57 @@ export function bindClothing(editor) {
       skinFriction:grip.valueAsNumber,swept:sweep.checked,threshold:threshold.valueAsNumber});
     refresh();
   };
-  let step=0,choices=[];
+  let step=0,choices=[],layers=[],reasons=[],suggested=false,pristine=true;
+  const suggest=document.createElement('button');
+  suggest.type='button';
+  suggest.id='recommendSetup';
+  suggest.className='secondary';
+  suggest.textContent='Suggest setup';
+  suggest.title='Review recommended materials and collision layers. Keeps existing settings.';
+  $('guidedStart').after(suggest);
+  const replaceRow=document.createElement('label'),replace=document.createElement('input');
+  replaceRow.className='replaceMaterials';
+  replace.id='suggestReplacements';
+  replace.type='checkbox';
+  replaceRow.append(replace,' Suggest replacements for existing materials and layers');
+  replaceRow.hidden=true;
+  $('guidedDefaults').before(replaceRow);
+  // Keep both drafts when comparing a recommendation with an existing fit.
+  let alternate;
+  replace.onchange=()=>{
+    const current={choices,layers,reasons};
+    const next=alternate || suggestSetup(rig,roles,null,false);
+    choices=next.choices; layers=next.layers; reasons=next.reasons;
+    alternate=current;
+    go(3);
+  };
+  suggest.onclick=()=>{
+    if(running || !rig) return;
+    alternate=null; replace.checked=false;
+    const plan=suggestSetup(rig,roles,editor.regions.baseSurface,pristine);
+    roles=plan.roles;
+    choices=plan.choices;
+    layers=plan.layers;
+    reasons=plan.reasons;
+    suggested=true;
+    go(!roles.includes('body') || roles.every(x=>x==='body') ? 1 : !roles.some(isPanel) ? 2 : 3);
+  };
   const back=$('guidedBack'),next=$('guidedNext'),defaults=$('guidedPhysics');
   const baseStyles=()=>roles.map((role,i)=>{
     const p=rig.parts[i];
     const old=editor.regions.baseSurface?.parts.find(a=>a[0]===p.nodeIndex && a[1]===p.primitiveIndex && a[2]===role)?.[3];
-    return step ? preset(role,choices[i],old) : old;
+    const value=step ? preset(role,choices[i],old) : old;
+    return step && layers[i]!==undefined ? {...value,layer:layers[i]} : value;
   });
   function updateSteps() {
     const guided=step>0;
     dialog.dataset.step=String(step);
     $('guidedStart').hidden=guided;
+    suggest.hidden=guided || !!proposal;
     $('guidedManual').hidden=$('guideTask').hidden=!guided;
     $('manualHelp').hidden=guided;
     $('guidedDefaults').hidden=step!==3 || !!proposal;
+    replaceRow.hidden=!suggested || step!==3 || !!proposal || !editor.regions.baseSurface;
     back.hidden=step<2;
     next.hidden=!guided || step===3;
     $('surfaceSuggest').hidden=$('surfaceClear').hidden=guided;
@@ -150,6 +191,8 @@ export function bindClothing(editor) {
       proposal ? 'Review the linked counts. Apply to share this binding across clips, or go back to edit.' :
         'Check roles, search distance and collision settings. Auto bind previews the links before you apply.'
     ][step];
+    if(step===3 && suggested && !proposal) $('guideTask').textContent=
+      'Review materials and layers. Higher layers yield to lower ones. Use Back to change roles and presets. Auto bind previews links before applying.';
     next.disabled=step===1 ? !skin || roles.every(x=>x==='body') : !skin || !hasCloth;
     next.textContent=step===1?'Choose clothing':'Review';
     if(step===1) report.textContent=rig.parts.length<2?'Export skin and clothing as separate meshes or materials.':
@@ -169,12 +212,13 @@ export function bindClothing(editor) {
       row.menu.options[1].disabled=step===2;
       row.skin.checked=role==='body';
       row.readout.textContent=labels[role]+(garments[role]?.[choices[row.index]] ? ' · '+garments[role][choices[row.index]][0] : '');
+      row.layer.hidden=step!==3 || !suggested || !isPanel(role);
       row.material.hidden=step!==2 || !isPanel(role) || !rig.e.ch_ptr(44);
     }
   }
   function go(n) {
     step=n;
-    if(!n) choices=[];
+    if(!n) { alternate=null; choices=[]; layers=[]; reasons=[]; suggested=false; }
     const values=roles.slice();
     fill(values);
     only.checked=n===3;
@@ -201,6 +245,7 @@ export function bindClothing(editor) {
       const assigned=stats && role!=='ignore' && role!=='body';
       row.stats.textContent = assigned ? count(stats.matched[i])+' / '+count(v)+' linked' : count(v)+' vertices';
       const a=assigned && stats.audit?.parts[i];
+      if(!stats && step===3 && reasons[i]) row.stats.textContent+=' · '+reasons[i];
       if(a?.changed) row.stats.textContent+=' · '+count(a.changed)+' redirected';
       if(a?.weak || a?.missing) row.stats.textContent+=' · '+count(a.weak+a.missing)+' fallback';
       if(a?.rejected) row.stats.textContent+=' · '+count(a.rejected)+' rejected';
@@ -230,7 +275,10 @@ export function bindClothing(editor) {
     list.replaceChildren();
     search.value='';
     only.checked=false;
-    const order={body:0, garment:1, skirt:1, dress:1, cape:1, detail:2, ignore:3};
+    // Keep the original part index on each row. Review puts actionable
+    // materials above the long list of body colliders.
+    const order={body:step===3 ? 1 : 0, garment:1, skirt:1, dress:1, cape:1, detail:2, ignore:3};
+    const priority=role=>step===3 && isPanel(role) ? 0 : order[role];
     rows=rig.parts.map((p,i)=>{
       const row=document.createElement('label'), title=document.createElement('span');
       const name=document.createElement('strong'), stats=document.createElement('small');
@@ -248,7 +296,9 @@ export function bindClothing(editor) {
       skin.setAttribute('aria-label','Body · '+p.label);
       skin.onchange=()=>{
         roles[i]=row.dataset.role=skin.checked?'body':'ignore';
-        choices[i]=undefined;
+        pristine=false;
+        choices[i]=layers[i]=reasons[i]=undefined;
+        if(alternate) alternate.choices[i]=alternate.layers[i]=alternate.reasons[i]=undefined;
         select.value=roles[i];
         edit();filter();
       };
@@ -265,16 +315,32 @@ export function bindClothing(editor) {
       skin.hidden=material.hidden=readout.hidden=true;
       select.onchange=()=>{
         roles[i]=row.dataset.role=select.value;
-        choices[i]=undefined;listPresets();
+        pristine=false;
+        choices[i]=layers[i]=reasons[i]=undefined;
+        if(alternate) alternate.choices[i]=alternate.layers[i]=alternate.reasons[i]=undefined;listPresets();
         edit();
         filter();
       };
-      row.append(title,skin,select,material,readout);
+      const layer=document.createElement('select');
+      layer.className='planLayer';
+      layer.setAttribute('aria-label','Collision layer for '+p.label);
+      layer.add(new Option('Exclude','0'));
+      for(let level=1;level<=4;level++) layer.add(new Option('Layer '+level,level));
+      const old=editor.regions.baseSurface?.parts.find(a=>a[0]===p.nodeIndex && a[1]===p.primitiveIndex && a[2]===roles[i]);
+      layer.value=String(layers[i]??old?.[3]?.layer??1);
+      layer.hidden=true;
+      layer.onchange=()=>{layers[i]=+layer.value;reasons[i]='Layer selected';edit();};
+      row.layer=layer;
+      const review=document.createElement('span');
+      review.className='planReview';
+      review.append(readout,layer);
+      review.hidden=step!==3;
+      row.append(title,skin,select,material,review);
       row.index=i;
       row.stats=stats;
       row.term=p.label.toLowerCase();
       return row;
-    }).sort((a,b)=>order[roles[a.index]]-order[roles[b.index]]);
+    }).sort((a,b)=>priority(roles[a.index])-priority(roles[b.index]) || a.index-b.index);
     list.append(...rows);
     list.scrollTop=0;
     edit();
@@ -303,7 +369,7 @@ export function bindClothing(editor) {
     editor.setPlaying(false);
     rig=editor.rig;
     const l=editor.regions;
-    step=0;choices=[];defaults.checked=!l.surface;
+    step=0;choices=[];layers=[];reasons=[];suggested=false;pristine=true;defaults.checked=!l.surface;
     gap.value=l.surface?.gap ?? 20;
     binding.value=l.surface ? l.surface.binding || 'distance' : 'prefer';
     remove.hidden=!l.surface;
@@ -314,13 +380,13 @@ export function bindClothing(editor) {
   };
   search.oninput=only.onchange=filter;
   gap.oninput=binding.onchange=edit;
-  $('surfaceSuggest').onclick=()=>fill(suggestRoles(rig));
-  $('surfaceClear').onclick=()=>fill(rig.parts.map(()=>'ignore'));
+  $('surfaceSuggest').onclick=()=>{pristine=true;fill(suggestRoles(rig));};
+  $('surfaceClear').onclick=()=>{pristine=false;fill(rig.parts.map(()=>'ignore'));};
   $('closeSurface').onclick=()=>dialog.close();
   dialog.oncancel=e=>{if (running) e.preventDefault();};
   dialog.onclose=()=>{
     if (dialog.open) return;
-    proposal=null; rows=[]; roles=rig=null; list.replaceChildren();
+    alternate=null; proposal=null; rows=[]; roles=rig=null; list.replaceChildren();
   };
   button.onclick=async()=>{
     if (running || !rig || editor.rig!==rig) return;

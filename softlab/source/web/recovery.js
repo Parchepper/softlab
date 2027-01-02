@@ -1,7 +1,20 @@
-// One recovery slot per browser origin or Blender profile. No permission
-// to resume writing a scene, and no automatic replacement of another tab.
+// Two revisions per browser origin or Blender profile. Restoring either one
+// opens a separate project and never reactivates writes to a Blender scene.
 const $ = id => document.getElementById(id);
 const conflict = 'The recovery copy changed in another tab. Check it in Open.';
+
+export function recoveryAdvice(error) {
+  const message = error?.message || '';
+  if (error?.name === 'QuotaExceededError' || /disk space|quota/i.test(message))
+    return 'Recovery storage is full or read-only. Download a backup and free some space before retrying.';
+  if (error?.name === 'SecurityError' || /storage unavailable|database/i.test(message))
+    return 'Allow local storage in this browser or use Save project to download a backup.';
+  if (/changed/i.test(message)) return conflict;
+  if (/Blender is unavailable/i.test(message))
+    return 'Blender disconnected. Download a backup before reopening SoftLab from Blender.';
+  if (/limit|validation|invalid/i.test(message)) return message;
+  return 'Could not update recovery. Download a backup and turn Local recovery on to retry.';
+}
 
 export function browserRecovery() {
   let opening;
@@ -9,9 +22,14 @@ export function browserRecovery() {
     if (!opening) opening = new Promise((resolve, reject) => {
       const request = window.indexedDB.open('SoftLabRecovery', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('project');
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onclose = () => { opening = null; };
+        db.onversionchange = () => { db.close(); opening = null; };
+        resolve(db);
+      };
       request.onerror = request.onblocked = () => reject(Error('Browser storage unavailable.'));
-    });
+    }).catch(error => { opening = null; throw error; });
     return opening;
   }
   async function run(action, previous, blob) {
@@ -24,67 +42,130 @@ export function browserRecovery() {
       tx.oncomplete = () => resolve(result);
       tx.onabort = () => reject(error || tx.error || Error('Could not access recovery storage.'));
       const meta = store.get('meta');
+      const fail = e => { error = e; tx.abort(); };
       meta.onsuccess = () => {
         try {
           const old = meta.result || null;
           if (action === 'info') { result = old; return; }
-          if ((old?.stamp || '') !== previous) throw Error(conflict);
+          const older = action === 'read' && old?.previous && previous === old.previous.stamp;
+          if (!older && (old?.stamp || '') !== previous) throw Error(conflict);
           if (action === 'read') {
-            const read = store.get('archive');
+            const read = store.get(older ? 'previous' : 'archive');
             read.onsuccess = () => { result = read.result; };
           } else if (action === 'discard') {
             store.clear();
             result = null;
-          } else {
-            const at = Date.now();
-            result = { at, stamp: at + '-' + Math.random().toString(36).slice(2) };
-            store.put(blob, 'archive');
-            store.put(result, 'meta');
-          }
-        } catch (e) { error = e; tx.abort(); }
+          } else if (action === 'save' && blob?.size) {
+            // Read and rotate in the same transaction. A failed write
+            // (including quota exhaustion) rolls back both slots.
+            const latest = store.get('archive');
+            latest.onsuccess = () => {
+              try {
+                const at = Date.now();
+                const stamp = at + '-' + Math.random().toString(36).slice(2);
+                result = { at, stamp, size: blob.size };
+                if (old && latest.result?.size && (!old.size || old.size === latest.result.size)) {
+                  result.previous = { at: old.at, stamp: stamp + ':' + old.stamp, size: latest.result.size };
+                  store.put(latest.result, 'previous');
+                } else if (old?.previous) {
+                  // If the latest blob is missing, keep the earlier backup.
+                  result.previous = { ...old.previous, stamp: stamp + ':' + old.previous.stamp.split(':').pop() };
+                } else store.delete('previous');
+                store.put(blob, 'archive');
+                store.put(result, 'meta');
+              } catch (e) { fail(e); }
+            };
+          } else throw Error('Invalid recovery request.');
+        } catch (e) { fail(e); }
       };
     });
   }
   return run;
 }
 
+// The first stored ZIP entry is always project.json. Its checksum and size
+// change with saved settings. Only compare within one immutable source rig.
+export async function manifestMark(blob) {
+  const header = new DataView(await blob.slice(0, 22).arrayBuffer());
+  return header.getUint32(14, true) + '-' + header.getUint32(18, true);
+}
+
 export function bindRecovery(editor, { archive, consent, download, saveFile }) {
   const toggle = $('autoRecover'), label = $('recoveryState'), offer = $('recoveryOffer');
   const retry = $('backupNow'), buttons = [...offer.querySelectorAll('button')];
+  const version = document.createElement('select');
+  version.id = 'recoveryVersion';
+  version.setAttribute('aria-label', 'Recovery revision');
+  const help = document.createElement('p');
+  help.id = 'recoveryHelp';
+  help.setAttribute('role', 'status');
+  help.hidden = true;
+  $('recoveryDate').after(version, help);
+  const saveNow = document.createElement('button');
+  saveNow.id = 'saveRecoveryNow';
+  saveNow.className = 'secondary';
+  saveNow.type = 'button';
+  saveNow.textContent = 'Save now';
+  saveNow.title = 'Save pending edits in the local recovery history';
+  label.after(saveNow);
   let store, info, pending, timer, epoch = 0, loading = false, generation = 0;
-  const date = at => new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  let since, lastMark, shownStamp;
+  const date = at => new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' });
+  const size = item => item.size ? ' · ' + (item.size / 1048576).toFixed(1) + ' MiB' : '';
+  function hint(text = '') {
+    help.hidden = !text;
+    help.textContent = text;
+  }
   function render() {
     offer.hidden = !info;
     for (const button of buttons) button.disabled = loading || !!pending;
-    $('recoveryDate').textContent = info ? 'Recovery copy · ' + date(info.at) : '';
+    const both = !!info?.previous;
+    version.hidden = !both;
+    version.disabled = loading || !!pending;
+    if (info?.stamp !== shownStamp) {
+      shownStamp = info?.stamp;
+      hint();
+      version.replaceChildren();
+      if (both) {
+        version.add(new Option('Latest · ' + date(info.at) + size(info), 'latest'));
+        version.add(new Option('Previous · ' + date(info.previous.at) + size(info.previous), 'previous'));
+      }
+    }
+    $('recoveryDate').textContent = both ? 'Local recovery' : info ? 'Recovery · ' + date(info.at) + size(info) : '';
+    $('discardRecovery').textContent = both ? 'Discard both' : 'Discard';
     toggle.disabled = !store || loading;
+    saveNow.hidden = !toggle.checked;
+    saveNow.disabled = loading || !!pending;
   }
   function pause() {
     ++generation;
     clearTimeout(timer);
+    since = lastMark = null;
     toggle.checked = false;
     retry.hidden = true;
     label.textContent = info ? 'Copy available in Open' : 'Off';
     render();
   }
-  function failed() {
+  function failed(error) {
     pause();
-    label.textContent = 'Local copy unavailable';
+    const advice = recoveryAdvice(error);
+    label.textContent = advice;
     retry.hidden = false;
-    if (editor.rig) editor.notify('Recovery unavailable. Use Save project for a downloaded backup.');
+    if (editor.rig) editor.notify(advice);
   }
   async function connect(backend) {
     const token = ++epoch;
     store = backend;
+    info = null;
     loading = true;
-    render();
+    pause();
     try {
-      const data = await store('info');
+      const data = await backend('info');
       if (token !== epoch) return;
       info = data;
       pause();
-    } catch {
-      if (token === epoch) failed();
+    } catch (error) {
+      if (token === epoch) failed(error);
     } finally {
       if (token === epoch) { loading = false; render(); }
     }
@@ -92,76 +173,110 @@ export function bindRecovery(editor, { archive, consent, download, saveFile }) {
   function edited(delay = 1800) {
     if (!toggle.checked) return;
     clearTimeout(timer);
+    // Continuous edits should not postpone recovery indefinitely. Never
+    // capture in the middle of a stroke, a bake or another file operation.
+    const now = Date.now();
+    since ??= now;
     label.textContent = 'Edits pending';
-    timer = setTimeout(write, delay);
+    timer = setTimeout(write, Math.max(0, Math.min(delay, since + 15000 - now)));
   }
   async function write() {
+    clearTimeout(timer);
     if (!toggle.checked || !editor.rig) return;
-    if (pending || editor.view.drag || editor.baking || editor.busy) return edited(800);
-    const job = generation, rig = editor.rig, previous = info?.stamp || '';
+    if (pending || loading || editor.view.drag || editor.baking || editor.busy) {
+      label.textContent = 'Waiting for editor';
+      timer = setTimeout(write, 800);
+      return;
+    }
+    since = null;
+    const job = generation, rig = editor.rig, previous = info?.stamp || '', token = epoch;
     label.textContent = 'Saving…';
     pending = (async () => {
       const blob = await archive();
+      const mark = await manifestMark(blob);
       if (job !== generation || rig !== editor.rig) return;
-      info = await store('save', previous, blob);
+      if (mark !== lastMark) {
+        const data = await store('save', previous, blob);
+        if (epoch !== token) return;
+        info = data;
+        if (job === generation) lastMark = mark;
+      }
       if (job === generation && label.textContent === 'Saving…') label.textContent = 'Saved ' + date(info.at);
       if (job !== generation && !toggle.checked) label.textContent = 'Copy available in Open';
     })();
     render();
     try { await pending; }
-    catch {
+    catch (error) {
       if (job === generation) {
-        try { info = await store('info'); } catch { /* Keep the prior offer. */ }
-        failed();
+        try {
+          const data = await store('info');
+          if (token === epoch) info = data;
+        } catch { /* Keep the prior offer. */ }
+        if (job === generation) failed(error);
       }
     } finally { pending = null; render(); }
   }
   toggle.onchange = () => {
     if (!toggle.checked) return pause();
     if (!consent() || (info && !window.confirm(
-      'Replace the existing local recovery copy with this project? Download the previous copy from Open to keep it.')))
+      'Use local recovery for this project? Only two saves are kept. Download any recovery copies you need from Open first.')))
       return pause();
     retry.hidden = true;
+    render();
     edited(0);
   };
   retry.onclick = saveFile;
+  saveNow.onclick = write;
+  version.onchange = () => hint();
   async function act(action) {
-    if (!info || loading || pending) return;
-    if (action === 'discard' && !window.confirm('Discard the local recovery copy? Your open work and downloaded files will stay unchanged.')) return;
-    const resume = toggle.checked;
+    if (!info || loading || pending || editor.busy) return;
+    const older = version.value === 'previous' && info.previous;
+    const selected = older || info;
+    if (action === 'discard' && !window.confirm('Discard all local recovery copies? Your open work and downloaded files will stay unchanged.')) return;
     if (action !== 'download') pause();
     loading = true;
+    hint();
     render();
     try {
       if (action === 'discard') {
         await store('discard', info.stamp);
         info = null;
         pause();
-        editor.status('Recovery copy discarded.');
+        editor.status('Recovery discarded.');
       } else {
-        const blob = await store('read', info.stamp);
-        if (!blob?.size) throw Error('No recovery copy available.');
-        if (action === 'download') download(blob, 'SoftLab-recovery.softlab');
-        else {
-          const r = await editor.load(Object.assign(blob, { name: 'SoftLab-recovery.softlab' }));
+        const blob = await store('read', selected.stamp);
+        if (!blob?.size || (selected.size && selected.size !== blob.size)) throw Error('Recovery file is missing or incomplete.');
+        const name = older ? 'SoftLab-previous.softlab' : 'SoftLab-recovery.softlab';
+        if (action === 'download') download(blob, name);
+        else if ($('importBox').open && !editor.busy) {
+          const r = await editor.load(Object.assign(blob, { name }));
           if (r) editor.notify('Recovered a separate copy. Save project to keep it.');
-          else if (resume) { toggle.checked = true; edited(); }
+          else if ($('importBox').open)
+            hint(!older && info.previous ? 'Try the previous revision above. Local recovery is paused.' :
+              'Local recovery is paused. Try a downloaded project backup.');
         }
       }
     } catch (error) {
+      // Refreshing the stamp after a failed download must not silently
+      // authorize overwriting a newer save from another tab.
+      pause();
       try { info = await store('info'); } catch { /* Last known copy. */ }
+      render();
       editor.status(error.message || 'Recovery copy unavailable.', true);
+      if (info?.previous && !older) hint('Choose Previous to try the earlier save.');
     } finally { loading = false; render(); }
   }
   $('restoreRecovery').onclick = () => act('restore');
   $('downloadRecovery').onclick = () => act('download');
   $('discardRecovery').onclick = () => act('discard');
-  $('characterApp').addEventListener('change', e => { if (e.target !== toggle) edited(); });
+  $('characterApp').addEventListener('change', e => {
+    if (e.target !== toggle && e.target !== version) edited();
+  });
   for (const event of ['pointerup','wheel']) $('rigStage').addEventListener(event, () => edited(), { passive: true });
   for (const id of ['floorGrid','boneOverlay','compareView','editWeights','editPhysics','rigPlay'])
     $(id).addEventListener('click', () => edited());
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && toggle.checked && label.textContent === 'Edits pending') edited(0);
+    if (document.hidden && toggle.checked && since != null) edited(0);
   });
   render();
   return { connect, pause, edited, get available() { return !!info; } };

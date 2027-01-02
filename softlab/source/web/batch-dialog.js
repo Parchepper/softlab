@@ -1,3 +1,4 @@
+import { trackSummary } from './export-check.js';
 import { inspectClips, makeJob, runBatch, batchName, statusOf } from './bake-queue.js';
 import { sampleText } from './bake-samples.js';
 import { canZip, zipBakes, ZIP_LIMIT } from './bake-zip.js';
@@ -469,7 +470,7 @@ export function bindBatch(editor, sending) {
       showCombined(lastResult);
       showFit(result.fit);
       save(result.blob, result.filename);
-      status.textContent = 'Download requested. In Godot, play ' + result.clips[0].name + ' in AnimationPlayer.';
+      status.textContent = trackSummary(result.trackCheck)+' In Godot, play ' + result.clips[0].name + ' in AnimationPlayer.';
     } catch (e) {
       const stopped = e.name === 'AbortError';
       status.dataset.error = String(!stopped);

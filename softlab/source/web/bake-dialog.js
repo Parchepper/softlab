@@ -1,3 +1,4 @@
+import { trackSummary } from './export-check.js';
 import { bakeBlend, bakePlan, bakeGLB, loopIssue } from './bake.js';
 import { samplePlan, sampleText } from './bake-samples.js';
 import { bindBatch } from './batch-dialog.js';
@@ -320,6 +321,8 @@ export function bindBake(editor) {
       });
       const filename = outputFile(editor.rig, clipName);
       showChecks(plan, blob.size);
+      $('bakeFootnote').textContent+=' '+trackSummary(plan.trackCheck);
+      if(!send) $('bakeFootnote').textContent+=' If small shape movements disappear in Godot, try reimporting with AnimationPlayer’s optimizer disabled.';
       showFit(plan.fit);
       function completed(reference) {
         if(plan.idx<0) return;

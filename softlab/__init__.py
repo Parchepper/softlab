@@ -46,10 +46,10 @@ def _redraw():
                     area.tag_redraw()
 
 
-def _recovery_file():
+def _recovery_file(revision='LATEST'):
     layout = _layout_file()
     if layout:
-        path = Path(layout).with_name('recovery.softlab')
+        path = Path(layout).with_name('recovery.previous.softlab' if revision == 'PREVIOUS' else 'recovery.softlab')
         if path.is_file() and not path.is_symlink():
             return path
     return None
@@ -273,13 +273,17 @@ class SOFTLAB_OT_open_project(bpy.types.Operator, ImportHelper):
 
 
 class SOFTLAB_OT_recover_project(bpy.types.Operator):
-    """Reopen the last local recovery copy as a separate project"""
+    """Open a local recovery revision as a separate project"""
     bl_idname = 'softlab.recover_project'
     bl_label = 'Recover SoftLab Project'
+    revision: EnumProperty(
+        name='Recovery revision', options={'SKIP_SAVE'}, default='LATEST',
+        items=[('LATEST', 'Latest', 'Most recent local recovery save'),
+               ('PREVIOUS', 'Previous', 'Restore the recovery save before the latest edit')])
 
     @classmethod
     def poll(cls, context):
-        return _recovery_file() is not None
+        return _recovery_file() is not None or _recovery_file('PREVIOUS') is not None
 
     def invoke(self, context, event):
         if _session:
@@ -290,7 +294,7 @@ class SOFTLAB_OT_recover_project(bpy.types.Operator):
         return self.execute(context)
 
     def execute(self, context):
-        path = _recovery_file()
+        path = _recovery_file(self.revision)
         if not path:
             self.report({'ERROR'}, 'No recovery copy is available.')
             return {'CANCELLED'}
@@ -849,8 +853,16 @@ class SOFTLAB_PT_main(bpy.types.Panel):
         row.operator('softlab.send_selected', icon='EXPORT')
         layout.operator('softlab.open_glb', icon='FILE_FOLDER')
         layout.operator('softlab.open_project', icon='FILE_FOLDER')
-        if _recovery_file():
-            layout.operator('softlab.recover_project', icon='RECOVER_LAST')
+        latest, previous = _recovery_file(), _recovery_file('PREVIOUS')
+        if previous:
+            group = layout.column(align=True)
+            group.label(text='Recover SoftLab Project', icon='RECOVER_LAST')
+            row = group.row(align=True)
+            if latest:
+                row.operator('softlab.recover_project', text='Latest').revision = 'LATEST'
+            row.operator('softlab.recover_project', text='Previous').revision = 'PREVIOUS'
+        elif latest:
+            layout.operator('softlab.recover_project', icon='RECOVER_LAST').revision = 'LATEST'
         samples = layout.column(align=True)
         samples.label(text='Try a sample')
         samples.operator('softlab.open_sample', text='Mica · Layered Cape', icon='MOD_CLOTH').sample = 'CAPE'

@@ -1,0 +1,28 @@
+/* Setup review and on-demand clothing checks */
+#surfaceDialog #recommendSetup {margin-left:auto;color:var(--ssolid)}
+#surfaceList .planReview {display:flex;align-items:center;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+#surfaceList .planLayer {max-width:100%;font-size:12px;padding:3px 5px}
+#surfacePanel .checkBar,#fitCheckDialog .checkMaps {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#surfacePanel .checkBar {padding-bottom:6px}
+#surfacePanel #inspectFit {flex:1}
+#surfacePanel .checkBar button,#fitCheckDialog button {font-size:12px;min-height:27px;padding:4px 9px}
+#fitCheckDialog {width:min(550px,94vw);max-height:89vh;padding:18px;overflow:auto}
+#fitCheckDialog .row {display:flex;align-items:center;justify-content:space-between}
+#fitCheckDialog h3 {margin:16px 0 6px;font-size:14px}
+#fitCheckDialog p,#fitCheckDialog .checkFix,#fitCheckDialog .checkPart {font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+#fitCheckDialog p {margin:5px 0 8px}
+#fitCheckDialog .checkHeadline {padding:10px 12px;background:#0002;border-radius:5px;font-size:14px}
+#fitCheckDialog .checkHeadline span,#fitCheckDialog .checkPart span {display:block;margin-top:3px;font-size:12px;color:var(--dim)}
+#fitCheckDialog .checkScope {color:var(--accent)}
+#fitCheckDialog .attention {color:#ffc183!important}
+#fitCheckDialog .checkMaps {margin-top:9px}
+#fitCheckDialog :is(.checkFix,.checkPart) {display:flex;align-items:center;justify-content:space-between;gap:7px;padding:9px 0;border-top:1px solid var(--line)}
+#fitCheckDialog :is(.checkFix,.checkPart) button {flex:none;white-space:normal;max-width:43%}
+#fitCheckDialog .checkFix button {color:var(--accent)}
+@media(max-width:430px){
+  #fitCheckDialog .checkFix {flex-direction:column;align-items:start}
+  #fitCheckDialog .checkFix button {max-width:100%}
+}
+#surfaceDialog .replaceMaterials {display:flex;align-items:center;gap:8px;line-height:1.4}
+#suggestReplacements {appearance:auto;accent-color:var(--accent);width:14px;height:14px}
+#surfaceDialog[data-step="3"] #surfaceList {min-height:134px}

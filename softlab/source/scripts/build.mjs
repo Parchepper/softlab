@@ -83,7 +83,7 @@ await build({
 });
 // The editor panel is served only to the connected Blender session.
 copy('web/index.html', 'dist/index.html');
-const css = ['style', 'character', 'blender'].map((name) => read('web/' + name + '.css', 'utf8')).join('\n');
+const css = ['style', 'character', 'blender', 'getting-started', 'garment-check', 'recovery'].map((name) => read('web/' + name + '.css', 'utf8')).join('\n');
 write('dist/style.css', css);
 copy('web/Mica.glb', 'dist/Mica.glb');
 copy('web/fonts/inter.woff2', 'dist/inter.woff2');

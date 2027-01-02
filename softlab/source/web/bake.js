@@ -1,3 +1,4 @@
+import { verifyShapeTracks } from './export-check.js';
 import { driveBlend, pairFor } from './preset-pairs.js';
 import { verifyBaked,captureClearance } from './bake-fit.js';
 import { motionSpec, trackFor, valueAt } from './blend-keys.js';
@@ -678,6 +679,7 @@ export async function bakeGLB(r, options = {}) {
   if (plan.sway) swayTrack(r, writer.doc, animation, writer, times, input);
   for (const [id, g] of tracks) channel(animation, id, 'weights', input, writer.floats(g.values));
   writer.doc.animations.unshift(animation);
+  plan.trackCheck=verifyShapeTracks(writer.doc,tracks);
   const blob = writer.finish();
   plan.fit=await verifyBaked(r,blob,writer.doc,[take],plan.meshStats,options);
   options.onProgress?.(1, 'Ready');
