@@ -1,0 +1,22 @@
+name: Publish SoftLab RC1
+on:
+  push:
+    branches: [publish-softlab-rc1]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Parchepper/softlab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Parchepper/softlab
+    steps:
+      - name: Verify and publish the Blender extension
+        run: |
+          set -eu
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/Parchepper/softlab/40c13cd12913ddfc77d5de11a391fc313088b1b6/downloads/SoftLab-2.0.0-RC1.zip > SoftLab-2.0.0-RC1.zip
+          echo 'cb4b4a18afb945c800be7266761afeed3ec74b685c483ea6801665477218e8c6  SoftLab-2.0.0-RC1.zip' | sha256sum -c -
+          gh release create v2.0.0-rc.1 SoftLab-2.0.0-RC1.zip --target 40c13cd12913ddfc77d5de11a391fc313088b1b6 --prerelease --latest=false --title 'SoftLab 2.0.0 RC1' --notes 'Back up your scene and install SoftLab-2.0.0-RC1.zip using Install from Disk in Blender. RC1 preserves bakes on excluded garments, keeps brief expression keys in GLB downloads and fixes long clip timing, scrubbing and queued edits. Tested with Blender 5.3 and Godot 4.8, including a 330-second clip at 30 fps. Review fast motion and clothing contacts before replacing production bakes.'
+          gh release view v2.0.0-rc.1 --json isPrerelease,assets,url
