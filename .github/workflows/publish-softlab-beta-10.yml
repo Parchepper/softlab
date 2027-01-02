@@ -1,0 +1,22 @@
+name: Publish SoftLab Beta 10
+on:
+  push:
+    branches: [publish-softlab-beta-10]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Parchepper/softlab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Parchepper/softlab
+    steps:
+      - name: Verify and publish the Blender extension
+        run: |
+          set -eu
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/Parchepper/softlab/4a1166ce57f75a6df6d26ca58bc8195c8fea94d9/downloads/SoftLab-2.0.0-Beta-10.zip > SoftLab-2.0.0-Beta-10.zip
+          echo '47313446a48205ed43d6d9cffe358f8c781863e66fb575c893b3b45a1ab33a1f  SoftLab-2.0.0-Beta-10.zip' | sha256sum -c -
+          gh release create v2.0.0-beta.10 SoftLab-2.0.0-Beta-10.zip --target 4a1166ce57f75a6df6d26ca58bc8195c8fea94d9 --prerelease --latest=false --title 'SoftLab 2.0.0 Beta 10' --notes 'Install the attached ZIP in Blender using Install from Disk. Open Mica · Layered Cape and choose Guide → Quick start. Review garment roles and layers with Suggest setup, then pause and use Check this pose to troubleshoot clipping. Beta 10 also keeps two recovery revisions and validates shape tracks on export. Tested with Blender 5.3 and Godot 4.8.'
+          gh release view v2.0.0-beta.10 --json isPrerelease,assets,url
