@@ -2,17 +2,17 @@
 
 Paint soft-body regions, bind clothing and compare the simulation with the original animation. Bake shape keys onto your Blender rig or export several clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Beta 5 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-5.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Beta 6 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-6.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.5) · [Source](./softlab/source/) · [Beta 4](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.4) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.6) · [Source](./softlab/source/) · [Beta 5](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.5) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## What’s new in Beta 5
+## What’s new in Beta 6
 
-The first playthrough of a layered outfit now takes less work. Meshes on the same rig can reuse matching bone matrices. The solver processes coordinates in parallel where supported and skips distant triangles before detailed collision checks. Older browsers automatically use the scalar solver. Your pins, friction, collision detail and 120 Hz simulation rate stay the same.
+Beta 6 speeds up the first playthrough of layered clothing. The solver uses the tilt of skin patches to skip distant triangles and checks whether moving garment edges can meet before computing detailed collisions. It still checks final spacing and keeps your 120 Hz simulation, pins, passes and friction settings.
 
 **Try it on a demanding clip.** Open **Guide → Support report**, enable **Clear cache first** and click **Measure playback**. Compare **ms per fresh tick** at the same preview quality. Dense outfits can still run below real time.
 
-[Beta 5 verification](./downloads/README.md#beta-5-verification) · [First-pass simulation](./softlab/README.md#first-pass-simulation-in-beta-5)
+[Beta 6 verification](./downloads/README.md#beta-6-verification) · [First-pass simulation](./softlab/README.md#first-pass-simulation-in-beta-6)
 
 ### Other changes since Beta 2.1
 

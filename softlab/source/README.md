@@ -1,12 +1,18 @@
-# SoftLab editor · Engine 2.0.0 Beta 5
+# SoftLab editor · Engine 2.0.0 Beta 6
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
 This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
 
-## First-pass simulation in Beta 5
+## First-pass simulation in Beta 6
 
-Dense outfits benefit most when several pieces share a skeleton and collide with the same moving body. The editor now shares matching bone matrices between mesh parts, processes several coordinates at once and rejects distant triangle pairs before detailed contact tests. A garment can still switch to a closer body surface as a limb moves. The solver keeps its 120 Hz time step, selected collision detail, passes, pins and friction.
+When a skirt, coat or lining moves across a dense rig, SoftLab checks which parts of the body and other garments it could touch. Beta 6 speeds up those checks on the first playthrough, during uncached seeks and while baking. The changes apply automatically. Existing projects, pins, collision settings and bake records stay compatible.
+
+- **Body contact.** The solver uses the orientation and extent of small skin patches to rule out distant triangles, including on tilted surfaces. A loose garment can still make contact with a different limb each tick.
+- **Layered fabric.** On SIMD browsers, the solver rejects pairs of moving edges whose paths cannot meet. It still checks their final spacing. Refinement searches use the actual correction radius to skip distant parts of an outfit.
+- **Crossing checks.** On eligible rigs, four groups of body faces are checked at once using the current pose. Fast limb sweeps still cover the full movement between ticks.
+
+The 120 Hz simulation, selected collision detail, passes and friction are unchanged. Performance depends on layer overlap, topology and hardware.
 
 **Try it on your character**
 
@@ -475,6 +481,8 @@ A cache of up to 48 MiB holds selected offsets. Larger recordings can keep up to
 Use one embedded binary buffer, triangle geometry and up to four skin weights per vertex. Avoid zero-scale bones. The clip duration limit is one hour. Expanded shapes are limited to 18 million vertex samples across affected meshes, and the new playback tracks have a combined budget of 12 million weights. The binary payload is limited to 384 MiB. The return helper accepts up to 400 MiB in total with at most 16 MiB of JSON. The input GLB limit is 180 MiB. Individual limits can be reached first. Work with the original GLB for future adjustments.
 
 ## Compare first-pass performance
+
+Run `npm run bench:turn -- /path/to/previous/app/character.wasm` for a turning waist with 76,800 moving skin triangles and 6,146 clothing vertices across a fitted liner, a dress and two skirts. Each trial measures eight fresh ticks. The test compares positions, body corrections, sweeps and fabric reports at every tick. The optional second path selects another build, such as `dist/character-scalar.wasm`. The default is the local SIMD build.
 
 After building, run `npm run bench:first`. To check the previous solver too, run `npm run bench:first -- /path/to/previous/app/character.wasm --dense`. The dense fixture moves 165,888 skin triangles and four loose layers with 8,464 vertices. Each trial resets the simulation and checks eight fresh ticks. A warm-up runs before timing. The benchmark compares all world coordinates and the body, cloth and swept contact reports with the optional baseline. It times the WebAssembly step alone, excluding rendering, the timeline cache and JavaScript pose preparation.
 

@@ -249,7 +249,12 @@ inline float distance(V pos,V &out,surface::Link *hit=nullptr, surface::Link *se
             const auto &s=slabs[id];
             const float x=dot(pos,s.axis);
             const float q=max(x-s.top,s.bottom-x)-pad;
-            return q<=0 || q*q<=d2;
+            if(q<=0) return true;
+            if(q*q>d2) return false;
+            // As in the four-lane path, separate the normal component
+            // from the remaining distance to the enclosing box.
+            const V near=pos+s.axis*(x>s.top?-q:q);
+            return q*q+surface::boxDistance(surface::nodes[id],near)<=d2+pad*(8*std::sqrt(d2)+4*pad);
         });
     } else surface::nearest(0,pos,best,d2);
     // Degenerate or invalidated hints can only trigger a full retry.

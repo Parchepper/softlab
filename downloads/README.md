@@ -1,16 +1,16 @@
-# SoftLab 2.0.0 Beta 5 for Blender
+# SoftLab 2.0.0 Beta 6 for Blender
 
-**[Download the Beta 5 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-5.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.5) · [Source and tests](../softlab/source/README.md#rebuild)
+**[Download the Beta 6 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-6.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.6) · [Source and tests](../softlab/source/README.md#rebuild)
 
-Install **SoftLab-2.0.0-Beta-5.zip** from the link above or under **Assets** on the release page. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
+Install **SoftLab-2.0.0-Beta-6.zip** from the link above or under **Assets** on the release page. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
 
-**ZIP SHA-256** `8115a82b7ccef2e4cb808ed46620b42f52af8c812065478783ef69e64316c406`
+**ZIP SHA-256** `17b3e8926184b25532d474badc7e710e936e3de77a03a48967eccdf1760d298a`
 
-Earlier builds · [Beta 4 (.zip)](./SoftLab-2.0.0-Beta-4.zip?raw=true) · [Beta 2.1 (.zip)](./SoftLab-2.0.0-Beta-2.1.zip?raw=true) · [Beta 1 (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true) · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
+Earlier builds · [Beta 5 (.zip)](./SoftLab-2.0.0-Beta-5.zip?raw=true) · [Beta 4 (.zip)](./SoftLab-2.0.0-Beta-4.zip?raw=true) · [Beta 2.1 (.zip)](./SoftLab-2.0.0-Beta-2.1.zip?raw=true) · [Beta 1 (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true) · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
 ## Install or update
 
-1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 5 uses the existing extension ID. Keep the ZIP intact.
+1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 6 uses the existing extension ID. Keep the ZIP intact.
 2. In Blender 5.3, open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica · Layered Cape** to test clothing or **Mica** for the original Wave and Hop exercises.
 
@@ -382,6 +382,14 @@ SoftLab checks all selected targets before writing shape keys. You can still cho
 Choose **Needs bake** to select new clips, changed clips and results SoftLab cannot verify. An override or blend curve edit affects one animation. Changing the shared paint, pins or binding can affect several clips. Changing clothing defaults affects clips that inherit them. If an older setup has duplicate clip names, choose the matching source number when prompted.
 
 Choose **GLB file** for numbered exports. Each GLB keeps the original rig and clips and adds one animation ending in `_Baked`. Use **Save GLB** or **Download ZIP** for sets up to 128 MiB. If a larger queue pauses, verify the downloads before choosing **Saved · Continue**. Save files before changing characters or closing the page. **Save setup** keeps editable settings and batch history separately.
+
+## Beta 6 verification
+
+The ZIP installed and launched in Blender 5.3. The Mica Cape bake at 30 fps matched Beta 5 byte for byte.
+
+In five alternating trials of eight fresh ticks, median solver CPU time fell by 21% for 61,952 moving skin triangles, 32% for 165,888 and 14% for the turning waist with a fitted liner, dress and two skirts. World positions and contact reports matched Beta 5. These synthetic tests exclude rendering and editor work. Gains vary by rig and hardware.
+
+After the [source build](../softlab/source/README.md#rebuild), run `npm run bench:turn -- /path/to/previous/app/character.wasm` to compare elapsed time and check every tick against a previous solver.
 
 ## Beta 5 verification
 

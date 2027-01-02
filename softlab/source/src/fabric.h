@@ -291,7 +291,41 @@ void pointFace(int i,int f,const int *t,V axis,bool moving,bool same) {
 // outside each other's faces. Endpoints are already handled by pointFace.
 void edges(int a,int b,int c,int d,bool same,bool moving) {
     const V u=world[b]-world[a],v=world[d]-world[c],w=world[a]-world[c];
-    if(moving && edgeSweep(a,b,c,d,u,v,w,same)) return;
+    if(moving) {
+        if(same && (adjacent(a,c)||adjacent(a,d)||adjacent(b,c)||adjacent(b,d))) return;
+        // Adjacent edges are excluded from both the swept and discrete
+        // tests. Do this only once before evaluating the cubic.
+        same=false;
+        bool testSweep=true;
+#if defined(__wasm_simd128__)
+        // After removing the common drift, use the swept bounds of
+        // the two edges to reject distant pairs before the cubic test.
+        const auto xyz=[](const V &v) {
+            return wasm_v128_load32_lane(&v.z,wasm_v128_load64_zero(&v),2);
+        };
+        const auto move=xyz(drift);
+        const auto x=xyz(world[a]),y=xyz(world[b]),z=xyz(world[c]),r=xyz(world[d]);
+        const auto lx=xyz(last[a]),ly=xyz(last[b]),lz=xyz(last[c]),lr=xyz(last[d]);
+        const auto lo=wasm_f32x4_pmin(x,y),hi=wasm_f32x4_pmax(x,y);
+        const auto l=wasm_f32x4_pmin(z,r),h=wasm_f32x4_pmax(z,r);
+        const auto slack=wasm_f32x4_splat(2.e-5f);
+        const auto minA=wasm_f32x4_pmin(lo,wasm_f32x4_add(move,wasm_f32x4_pmin(lx,ly)));
+        const auto maxA=wasm_f32x4_pmax(hi,wasm_f32x4_add(move,wasm_f32x4_pmax(lx,ly)));
+        const auto minB=wasm_f32x4_pmin(l,wasm_f32x4_add(move,wasm_f32x4_pmin(lz,lr)));
+        const auto maxB=wasm_f32x4_pmax(h,wasm_f32x4_add(move,wasm_f32x4_pmax(lz,lr)));
+        const auto apart=wasm_v128_or(wasm_f32x4_gt(minA,wasm_f32x4_add(maxB,slack)),
+                                      wasm_f32x4_gt(minB,wasm_f32x4_add(maxA,slack)));
+        testSweep=wasm_i32x4_bitmask(apart)==0;
+        if(!testSweep) {
+            // Disjoint trajectories can still be within the spacing at
+            // the end of the step. Keep that discrete contact test.
+            const auto pad=wasm_f32x4_splat(gap+2.e-5f);
+            if(wasm_i32x4_bitmask(wasm_v128_or(wasm_f32x4_gt(lo,wasm_f32x4_add(h,pad)),
+                                    wasm_f32x4_gt(l,wasm_f32x4_add(hi,pad))))) return;
+        }
+#endif
+        if(testSweep && edgeSweep(a,b,c,d,u,v,w,false)) return;
+    }
     const V n=cross(u,v);
     const float det=dot(n,n);
     const float signedDistance=dot(w,n);

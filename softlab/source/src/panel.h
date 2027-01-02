@@ -87,19 +87,61 @@ inline bool close(const Tri &t,const Tri &skin,bool reversed,float margin) {
     other.a-=pad;other.b-=pad;other.c-=pad;
     return pierces(skin,other) || pierces(other,skin);
 }
-template<class Visitor> void visit(int id,const Tri &t,Visitor &found,float margin=0) {
-    const auto &node=surface::nodes[id];
-    if(!t.overlaps(node.lo,node.hi)) return;
-    if(!node.size) {
-        visit(node.first,t,found,margin);visit(node.first+1,t,found,margin);
-        return;
-    }
+template<class Visitor> inline void tryLeaf(const surface::Node &node,const Tri &t,Visitor &found,float margin) {
     for(int j=node.first;j<node.first+node.size;j++) {
         const int *w=indexBuffer+3*surface::order[j];
         const Tri skin(w);
         if(t.overlaps(skin.lo,skin.hi) && (pierces(skin,t) || pierces(t,skin) ||
             (margin>0 && close(t,skin,cloth::tags[w[0]]==65,margin)))) found(w,skin);
     }
+}
+
+#if defined(__wasm_simd128__)
+template<class Visitor> void visitWide(const Tri &t,Visitor &found,float margin) {
+    // Current-pose boxes stay tight after the continuous solver expands
+    // its own bounds. Push children in reverse so the correction votes
+    // accumulate in exactly the same order as the binary traversal.
+    using namespace cloth::wide;
+    int stack[48],count=0;
+    int id=0;
+    for(;;){
+        if(id>=0){
+            const auto &g=groups[id];
+            const auto &q=g.a;
+            const auto overlap=[](float a,float b,const float *lo,const float *hi){
+                return wasm_v128_and(wasm_f32x4_le(wasm_v128_load(lo),wasm_f32x4_splat(b)),
+                                     wasm_f32x4_ge(wasm_v128_load(hi),wasm_f32x4_splat(a)));
+            };
+            const auto x=overlap(t.lo.x,t.hi.x,q.lx,q.hx);
+            const auto y=overlap(t.lo.y,t.hi.y,q.ly,q.hy);
+            const auto z=overlap(t.lo.z,t.hi.z,q.lz,q.hz);
+            int mask=wasm_i32x4_bitmask(wasm_v128_and(wasm_v128_and(x,y),z));
+            while(mask){
+                const int k=31-__builtin_clz(mask);
+                mask^=1<<k;
+                stack[count++]=g.child[k];
+            }
+        }else{
+            tryLeaf(surface::nodes[~id],t,found,margin);
+        }
+        if(!count)break;
+        id=stack[--count];
+    }
+}
+#endif
+template<class Visitor> void visit(int id,const Tri &t,Visitor &found,float margin=0) {
+#if defined(__wasm_simd128__)
+    if(!id && cloth::wide::ready && cloth::size && cloth::usePatches && !cloth::staleBounds){
+        visitWide(t,found,margin);return;
+    }
+#endif
+    const auto &node=surface::nodes[id];
+    if(!t.overlaps(node.lo,node.hi)) return;
+    if(!node.size) {
+        visit(node.first,t,found,margin);visit(node.first+1,t,found,margin);
+        return;
+    }
+    tryLeaf(node,t,found,margin);
 }
 inline V direction(int i) {
     const auto &l=surfaceLinks[queue[rep[i]]];

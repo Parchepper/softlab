@@ -91,6 +91,35 @@ bool shortlist(float distance) {
     }
     return found;
 }
+// The retry and inspection radii are small and fixed. Reject whole boxes
+// against the same padded range as their faces, retaining spherical leaf
+// tests and surface::candidate's deterministic closest-face tie break.
+// The median split halves at most 2M triangles down to leaves of eight.
+// A depth-first traversal needs only one pending sibling per level.
+void nearest(int root,V x,surface::Link &h,float &d2,bool local,float pad,const Padded &range) {
+    int pending[24],size=0;
+    pending[size++]=root;
+    while(size) {
+        const int id=pending[--size];
+        const auto &q=surface::nodes[id];
+        if(!range.touches(q)) continue;
+        const auto &g=geometry[id];
+        if(local && !g.revisit) continue;
+        if(dot(g.normal,g.normal)) {
+            const float s=dot(x,g.normal);
+            if(s<g.bounds.lo.x-pad || s>g.bounds.hi.x+pad) continue;
+        }
+        if(!q.size) {
+            pending[size++]=q.first+1;
+            pending[size++]=q.first;
+            continue;
+        }
+        if(surface::boxDistance(q,x)>d2) continue;
+        for(int k=q.first;k<q.first+q.size;++k) {
+            if(!boundaries || range.touches(boundaries[k])) surface::candidate(surface::order[k],x,h,d2);
+        }
+    }
+}
 void run(bool moving,bool moved) {
     const float radius=gap*.80f,alarm=gap*.40f;
     sliding=false;
@@ -113,6 +142,9 @@ void run(bool moving,bool moved) {
             if(!p.layer || i!=rep[i]) continue;
             const V x=world[i];
             uint64_t active=fabric::panels[p.part].candidates;
+            if(!active) continue;
+            const float radiusPad=distance+2.e-6f*(1+std::abs(x.x)+std::abs(x.y)+std::abs(x.z));
+            const Padded range(surface::Node{x,x,0,0},radiusPad);
             while(active) {
                 const int j=__builtin_ctzll(active);
                 active&=active-1;
@@ -121,22 +153,7 @@ void run(bool moving,bool moved) {
                 if(surface::boxDistance(surface::nodes[panel.root],x)>d2) continue;
                 surface::Link h={i,-1,0,0};
                 const bool local=pass && !(p.flags&128);
-                const float radiusPad=distance+2.e-6f*(1+std::abs(x.x)+std::abs(x.y)+std::abs(x.z));
-                const Padded range(surface::Node{x,x,0,0},radiusPad);
-                surface::nearest(panel.root,x,h,d2,[&](int id){
-                    const auto &g=geometry[id];
-                    if(local && !g.revisit) return false;
-                    if(dot(g.normal,g.normal)) {
-                        const float s=dot(x,g.normal);
-                        if(s<g.bounds.lo.x-radiusPad || s>g.bounds.hi.x+radiusPad) return false;
-                    }
-                    const auto &q=surface::nodes[id];
-                    if(!boundaries || !q.size) return true;
-                    for(int k=q.first;k<q.first+q.size;++k) {
-                        if(range.touches(boundaries[k])) surface::candidate(surface::order[k],x,h,d2);
-                    }
-                    return false;
-                });
+                nearest(panel.root,x,h,d2,local,radiusPad,range);
                 if(h.face<0) continue;
                 if(inspect) {p.flags|=256;break;}
                 const int *t=indexBuffer+3*h.face;

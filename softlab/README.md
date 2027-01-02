@@ -1,10 +1,16 @@
-# SoftLab 2.0.0 Beta 5 for Blender
+# SoftLab 2.0.0 Beta 6 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
 
-## First-pass simulation in Beta 5
+## First-pass simulation in Beta 6
 
-Dense outfits benefit most when several pieces share a skeleton and collide with the same moving body. The editor now shares matching bone matrices between mesh parts, processes several coordinates at once and rejects distant triangle pairs before detailed contact tests. A garment can still switch to a closer body surface as a limb moves. The solver keeps its 120 Hz time step, selected collision detail, passes, pins and friction.
+When a skirt, coat or lining moves across a dense rig, SoftLab checks which parts of the body and other garments it could touch. Beta 6 speeds up those checks on the first playthrough, during uncached seeks and while baking. The changes apply automatically. Existing projects, pins, collision settings and bake records stay compatible.
+
+- **Body contact.** The solver uses the orientation and extent of small skin patches to rule out distant triangles, including on tilted surfaces. A loose garment can still make contact with a different limb each tick.
+- **Layered fabric.** On SIMD browsers, the solver rejects pairs of moving edges whose paths cannot meet. It still checks their final spacing. Refinement searches use the actual correction radius to skip distant parts of an outfit.
+- **Crossing checks.** On eligible rigs, four groups of body faces are checked at once using the current pose. Fast limb sweeps still cover the full movement between ticks.
+
+The 120 Hz simulation, selected collision detail, passes and friction are unchanged. Performance depends on layer overlap, topology and hardware.
 
 **Try it on your character**
 
