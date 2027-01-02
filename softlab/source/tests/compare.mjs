@@ -41,20 +41,45 @@ assert.deepEqual(left, new Uint32Array(ref.e.memory.buffer, ref.e.ch_ptr(12), 12
 ref.dispose();
 // Exercise the renderer's real control flow with recorded WebGL submissions.
 const rects = [], uploads = [];
+let normCalls = 0, submissions = 0;
 const gpu = Object.create(RigGL.prototype);
-Object.assign(gpu, {r, u:{}, position:'positions', materials:r.parts.map(()=>null), indices:[0,1],
-  upload(key, src) { if (key === this.position) uploads.push(src.slice()); },
-  gl:new Proxy({canvas:{}, viewport(...rect){ rects.push(rect); }}, { get:(o, name) => o[name] ?? (()=>{}) })});
+const original = r.e;
+r.e = { ...original, ch_normals(...params) { ++normCalls; original.ch_normals(...params); } };
+Object.assign(gpu, {u:{}, buffers:[], maps:[],
+  upload(key, src) { ++submissions; if (src === r.world || src === r.pose) uploads.push(src.slice()); },
+  gl:new Proxy({canvas:{}, NO_ERROR:0, getError(){return 0;}, createBuffer(){return {};},
+    createVertexArray(){return {};}, viewport(...rect){ rects.push(rect); }}, { get:(o, name) => o[name] ?? (()=>{}) })});
+gpu.attach(r);
+const baseCount = gpu.buffers.length;
 const view = { w:801, h:480, mode:1, scale:120, panes:panesFor(801, .37, true, false) };
 gpu.draw(view, 1202, 720, 0);
 assert.deepEqual(rects, [[0,0,444,720],[444,0,758,720]]);
 assert.deepEqual(uploads,[pose,world]);
+const submitted = submissions;
+for(let i=0;i<3;i++) {
+  view.scale+=3;
+  gpu.draw(view, 1202, 720, 0);
+}
+assert.equal(normCalls,2);
+assert.equal(submissions,submitted);
+assert(gpu.buffers.length>baseCount);
 view.panes = panesFor(view.w, .37, true, true);
 gpu.draw(view, 1202, 720, 0);
 view.panes = panesFor(view.w, .37, false, false);
 gpu.draw(view, 1202, 720, 0);
-assert.deepEqual(uploads,[pose,world,pose,world]);
+assert.deepEqual(uploads,[pose,world]);
+assert.equal(gpu.buffers.length,baseCount);
 assert.deepEqual(rects.at(-1), [0,0,1202,720]);
+view.panes = panesFor(view.w,.37,true,false);
+gpu.draw(view, 1202, 720, 0);
+assert.equal(normCalls,3); // Only the released pane needs to be rebuilt.
+++r.shapeVersion;
+gpu.draw(view, 1202, 720, 0);
+assert.equal(normCalls,5);
+assert.deepEqual(uploads.slice(-2),[pose,world]);
+gpu.release();
+assert.equal(gpu.buffers.length,0);
+r.e=original;
 for (const rig of [r,control]) {
   rig.poseAt(.2);
   rig.e.ch_advance(12);

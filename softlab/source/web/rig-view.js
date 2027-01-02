@@ -1,3 +1,4 @@
+import { contactKey } from './fabric-ui.js';
 import { RigGL } from './rig-gl.js';
 import { pinField,commitPins } from './clothing-profiles.js';
 import { Viewer } from './view.js';
@@ -33,7 +34,7 @@ export class RigView extends Viewer {
   }
   attach(rig) {
     this.rig = rig;
-    this.crossingKey=null;
+    this.heatKey = this.fabricHeat = null;
     this.markerVersion = -1;
     this.markerVisible = null;
     this.pointers.clear();
@@ -132,6 +133,12 @@ export class RigView extends Viewer {
       w = this.el.clientWidth,
       h = this.el.clientHeight;
     if (!r || !w || !h) return;
+    // Playback already copied the unmodified pose. Physical edits can
+    // overwrite it while paused, so check before drawing or picking.
+    if (!$('enableRig').checked && this.owner.followedRig !== r.shapeVersion) {
+      r.e.ch_follow();
+      this.owner.followedRig = r.shapeVersion;
+    }
     this.w = w;
     this.h = h;
     this.panes = this.owner.comparison.panes(w);
@@ -172,28 +179,25 @@ export class RigView extends Viewer {
     const opts=r.regions?.surface, inspect=opts && !opts.muted && !$('contactMapRow').hidden && $('contactMap').checked && $('enableRig').checked;
     const checking=opts?.contact && opts.contact.mode!=='off';
     const channel=inspect && $('contactDisplay').value;
-    this.fabricHeat=null;
     const readout=$('crossingReadout');
-    readout.hidden=channel!=='crossings' || !checking;
-    if(readout.hidden) this.crossingKey=null;
+    const hide = channel !== 'crossings' || !checking;
+    if (readout.hidden !== hide) readout.hidden = hide;
     if (channel && channel!=='points' && (channel==='pins' ? r.e.ch_ptr(51) || r.regions.surfaceStats.loose : channel==='fabric' || checking) && r.e.ch_ptr(50)) {
-      const part=$('fabricOnly').checked && r.parts[+$('fabricPart').value];
-      const begin=part?part.begin:0, end=part?part.begin+part.v:r.n;
-      if(channel==='crossings') {
-        // Orbiting a paused, dense garment leaves the heat buffer intact.
-        const key=[r.shapeVersion,begin,end].join(',');
-        if(key!==this.crossingKey) {
-          this.crossingPairs=r.e.ch_panel_map(begin,end);
-          this.crossingKey=key;
-        }
-        const count=this.crossingPairs;
-        const message=count<0 ? 'No fully linked faces to check' :
-          count.toLocaleString()+' intersecting triangle '+(count===1?'pair':'pairs');
-        if(readout.textContent!==message) readout.textContent=message;
-        readout.classList.toggle('warning',count>0);
-      } else r.e.ch_heatmap(channel==='fabric'?5:channel==='sweeps'?4:channel==='pins'?3:channel==='after'?2:1,begin,end);
-      this.fabricHeat=new Uint32Array(r.e.memory.buffer,r.e.ch_ptr(50),r.n);
-    }
+      const heatKey = contactKey(r);
+      if (this.heatKey !== heatKey) {
+        const part=$('fabricOnly').checked && r.parts[+$('fabricPart').value];
+        const begin=part?part.begin:0, end=part?part.begin+part.v:r.n;
+        if (channel === 'crossings') {
+          const count=r.e.ch_panel_map(begin,end);
+          const message=count<0 ? 'No fully linked faces to check' :
+            count.toLocaleString()+' intersecting triangle '+(count===1?'pair':'pairs');
+          if(readout.textContent!==message) readout.textContent=message;
+          readout.classList.toggle('warning',count>0);
+        } else r.e.ch_heatmap(channel==='fabric'?5:channel==='sweeps'?4:channel==='pins'?3:channel==='after'?2:1,begin,end);
+        this.fabricHeat=new Uint32Array(r.e.memory.buffer,r.e.ch_ptr(50),r.n);
+        this.heatKey = heatKey;
+      }
+    } else this.heatKey = this.fabricHeat = null;
     const screenPixels = w * h;
     // Mouse input always uses a full-topology visibility pass. In GPU mode
     // keep this buffer lazy and independent of the display resolution.
@@ -255,6 +259,8 @@ export class RigView extends Viewer {
       if (this.blender || w > 740) this.axes();
     }
     const faces = preview ? r.visiblePreview : r.visibleFaces;
+    this.renderFaces = faces;
+    this.renderDetail = preview ? 'Fast mesh' : fast ? 'Fast pixels, full mesh' : 'Full mesh';
     const info = (this.gpu ? faces : -faces) * (this.splitX ? 2 : 1);
     if (this.info !== info) {
       this.info = info;
@@ -396,6 +402,7 @@ export class RigView extends Viewer {
       const p=this.rig.parts[this.drag.pinIndex];
       if(e.ch_pin_dab(px,py,+$('pinSize').value*this.ratio,+$('pinPower').value/100,
           +(this.drag.kind==='unpin'),+$('pinFalloff').value/100,p.begin,p.begin+p.v)) {
+        this.rig.pinRevision = (this.rig.pinRevision || 0) + 1;
         this.drag.changed=this.dirty=true;
       }
       return;

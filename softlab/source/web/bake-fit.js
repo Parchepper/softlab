@@ -62,13 +62,13 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
       throw Error('This export is too large for a second preview. Check individual clips instead.');
     onProgress(.99,'Reopening the exported GLB');
     checkAbort(signal);
-    v=await Rig.load(await blob.arrayBuffer(),'Clothing-check.glb',r.solverModule);
+    v=await Rig.load(await blob.arrayBuffer(),'Clothing-check.glb',r.solverModule,{verification:true});
     if(!v.e.ch_ptr(44) || v.n!==r.n || v.parts.some((p,i)=>p.begin!==r.parts[i]?.begin ||
       p.v!==r.parts[i]?.v || p.nodeIndex!==r.parts[i]?.nodeIndex || p.primitiveIndex!==r.parts[i]?.primitiveIndex))
       throw Error('Unable to match the exported mesh parts.');
     const mm=v.fit.elements[0]*.001;
     const total=takes.reduce((a,t)=>a+2*t.times.length-1,0);
-    let count=0,last=performance.now();
+    let count=0,last=performance.now(),binding,previousSettings;
     for(const [j,{plan,animation,times,clearance}] of takes.entries()) {
       checkAbort(signal);
       const s=r.regions.clothingFor(plan.motion),name=animation.name;
@@ -83,7 +83,15 @@ export async function verifyBaked(r,blob,doc,takes,meshes,options) {
           mode:s.contact.fabric.mode,passes:s.contact.fabric.passes,adaptive:s.contact.fabric.adaptive!==false,
           reduced:!!plan.fabric && plan.fabric.faces<plan.fabric.original};
       }
-      const binding=prepareSurface(v,{...s,contact,enabled:false,strength:0});
+      // Only reuse identical verification settings on the same reopened rig.
+      // Reinstall the rest links for each clip to clear all moving state.
+      const settings={...s,contact,enabled:false,strength:0};
+      const key=JSON.stringify(settings);
+      clip.reusedBinding=previousSettings===key;
+      if(!clip.reusedBinding) {
+        binding=prepareSurface(v,settings);
+        previousSettings=key;
+      }
       const stats=binding.stats;
       installSurface({rig:v},binding);
       v.changeMotion('clip-'+j);

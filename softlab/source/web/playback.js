@@ -13,7 +13,7 @@ export function bindPlayback(editor) {
   const menu = $('cacheMenu'), budget = $('cacheLimit'), state = $('cacheState');
   const reverse = $('reversePlay');
   const frame = $('frameNumber'), fps = $('previewFps');
-  let clock;
+  let clock, lastDelta=0;
   let cache, spec, target = null, direction = 1, live = '', start = 0, end = 0;
   let previousStatus, previousTick, enabled = true;
   const position = () => tickAt(editor.time, spec);
@@ -75,6 +75,8 @@ export function bindPlayback(editor) {
         !Number.isFinite(cache.stride) ? 'No stored frames. Scrubbing replays from the start.' :
         cache.stride > 1 ? 'SoftLab replays gaps between saved poses to fit the memory limit.' :
         'Playback and scrubbing fill the cache automatically.';
+      if (cache.viewWords && !live && active() && !cache.lowMemory)
+        $('cacheDetail').textContent += ' Fast views reused ' + cache.metrics.displayHits.toLocaleString('en-US') + ' times this session.';
       $('rangeReadout').textContent = seconds(start) + ' – ' + seconds(end) + ' s';
       $('rangeIn').disabled = tick >= end;
       $('rangeOut').disabled = tick <= start;
@@ -113,12 +115,14 @@ export function bindPlayback(editor) {
   }
   function attach() {
     cache = new PlaybackCache(editor.rig, +budget.value);
+    cache.setViews($('viewCache').checked);
     restart(true);
   }
   function move(tick, fullUI = false) {
     const r = editor.rig;
     enabled = $('enableRig').checked;
     tick = clampTick(tick, spec);
+    const here=position();
     let reached = tick;
     if (enabled) reached = cache.move(tick, editor.regions.surfaceStats?.panels>3000 ? 7 : 10);
     else {
@@ -127,6 +131,15 @@ export function bindPlayback(editor) {
       r.poseAt(tickTime(tick, spec));
       r.e.ch_follow();
       ++r.shapeVersion;
+      editor.followedRig=r.shapeVersion;
+    }
+    if (editor.playing && !fullUI && here>=start && here<=end && reached>=start && reached<=end) {
+      // Time-sliced seeks may first restore an earlier checkpoint. Count
+      // timeline progress, never the number of internal solver iterations.
+      lastDelta=reached-here;
+      if(direction>0 && tick<here && reached===tick) lastDelta+=end-start;
+      else if(direction<0 && tick>here && reached===tick) lastDelta-=end-start;
+      else if(lastDelta*direction<0) lastDelta=0;
     }
     target = reached === tick ? null : tick;
     editor.time = tickTime(reached, spec);
@@ -199,6 +212,7 @@ export function bindPlayback(editor) {
     return true;
   }
   function pump() {
+    lastDelta=0;
     if (!spec || editor.busy || $('bakeDialog').open) return false;
     // Rebuild after releasing the brush. Reposing a moving mesh between
     // dabs would slide the target out from under the pointer.
@@ -287,6 +301,10 @@ export function bindPlayback(editor) {
   document.addEventListener('pointerdown', e => {
     if (menu.open && !menu.contains(e.target)) menu.open = false;
   });
+  $('viewCache').onchange = () => {
+    cache.setViews($('viewCache').checked);
+    draw(true);
+  };
   budget.onchange = () => {
     cache.setLimit(+budget.value);
     draw(true);
@@ -308,6 +326,9 @@ export function bindPlayback(editor) {
       seek(start);
       return [seconds(start),seconds(end)];
     },
+    get metrics() {return cache?.metrics;},
+    get lastDelta() {return lastDelta;},
+    liveAdvance(steps) {lastDelta=steps;},
     get coverage() { return spec && cache?.bytes ? Math.floor(100*cache.through/spec.ticks) : 0; },
     get target() { return target; },
     get time() { return target !== null ? tickTime(target, spec) : editor.time; },

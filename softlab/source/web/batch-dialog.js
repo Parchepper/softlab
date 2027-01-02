@@ -1,4 +1,5 @@
 import { inspectClips, makeJob, runBatch, batchName, statusOf } from './bake-queue.js';
+import { sampleText } from './bake-samples.js';
 import { canZip, zipBakes, ZIP_LIMIT } from './bake-zip.js';
 import { bakeCombined, combinedDefaults, combinedEstimate, combinedName } from './combined.js';
 import { clearFit,showFit,advice } from './fit-ui.js';
@@ -102,6 +103,7 @@ export function bindBatch(editor, sending) {
     const detail = [name, job.options.fps + ' fps', job.compressed ? 'Compressed' : 'Exact',
       job.closed ? 'Loop' : 'Once', out.shapes + ' shapes', mb(out.size)];
     if (out.fabric) detail.push('Fabric ticks · '+out.fabric.self+' self, '+out.fabric.between+' between, '+out.fabric.blocked+' blocked, '+out.fabric.capped+' limited, '+out.fabric.dragged+' with friction'+(out.fabric.faces<out.fabric.original?' · '+out.fabric.detail+' proxy':''));
+    if(out.fabric?.edges) detail.push(out.fabric.edges+' ticks with moving edge crossings');
     if(advice(out)) detail.push(advice(out));
     if (out.sweep) detail.push(out.sweep.crossings+' swept crossings, '+out.sweep.capped+' limited');
     if (out.rms != null) detail.push((out.rms * 100).toFixed(2) + '% RMS');
@@ -153,7 +155,9 @@ export function bindBatch(editor, sending) {
       const limit = plan.limit < savedCap ? ' Memory limits the cap to ' + plan.limit + '.' : '';
       estimate.textContent = plan.samples.toLocaleString() + ' samples · ' + plan.originalClips +
         ' original + ' + picked.length + ' baked · ' + (plan.fit ? 'Shared compression needed.' :
-        plan.separate > plan.limit ? 'Shared compression if needed.' : 'Separate shape ranges.') + limit;
+        plan.separate > plan.limit ? 'May retry with shared compression.' : 'Separate shape ranges.') + limit +
+        ' Estimated ' + plan.recording.passes + (plan.recording.passes===1 ? ' simulation pass' : ' simulation passes') +
+        (plan.recording.storage ? ' · ' + mb(plan.recording.storage) + ' peak sample cache' : '') + '.';
       $('combinedTotals').textContent = 'Estimate · up to +' + plan.ceiling + ' shapes/mesh · ' +
         mb(plan.expanded) + ' expanded · ' + plan.tracks.toLocaleString() + ' shape tracks';
       $('combinedMeshes').replaceChildren(...plan.meshStats.map(m => element('div', '',
@@ -194,6 +198,7 @@ export function bindBatch(editor, sending) {
         row.job = makeJob(r, info, clip, Number(rate.value), setting, loop.checked);
         const job = row.job;
         meta.push(job.samples + ' samples', job.compressed ? 'Compressed' : 'Exact');
+        if (!combined) meta.push(sampleText(job.recording));
         if (clip.keys) meta.push(clip.keys + ' blend keys');
       } catch (e) { problem = e.message; }
       if (clip.mismatch) meta.push('Once');
@@ -436,6 +441,7 @@ export function bindBatch(editor, sending) {
     $('combinedNames').replaceChildren(...clips.map(c => element('div', '',
       c.name + ' · ' + c.fps + ' fps · ' + c.samples + ' samples · ' + (c.closed ? 'Loop' : 'Once')+
       (c.fabric?' · Fabric ticks · '+c.fabric.self+' self, '+c.fabric.between+' between, '+c.fabric.blocked+' blocked, '+c.fabric.capped+' limited, '+c.fabric.dragged+' with friction'+(c.fabric.faces<c.fabric.original?' · '+c.fabric.detail+' proxy':''):'')+
+      (c.fabric?.edges?' · Edge crossings on '+c.fabric.edges+' ticks':'')+
       (c.sweep?' · '+c.sweep.crossings+' swept crossings, '+c.sweep.capped+' limited':'')+(advice(c)?' · '+advice(c):''))),
       ...meshStats.map(m => element('div', '', m.name + ' · ' + m.old + ' existing + ' + m.added + ' physics')));
   }

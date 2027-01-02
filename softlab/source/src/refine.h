@@ -42,5 +42,5 @@ void build() {
     }
     swapTree();
 }
-void run(bool moving);
+void run(bool moving,bool moved);
 }

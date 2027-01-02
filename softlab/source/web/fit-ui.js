@@ -90,6 +90,7 @@ export function advice({fabric:f,contact:c,sweep}) {
   else if(c?.near) notes.push(c.near+' samples below body clearance without detected penetration. '+
     (c.locked?'Check fixed pins.':'Review the clearance map.'));
   if(c?.invalid) notes.push('Some checks were skipped. Inspect sharp folds and collapsed triangles, then rebind.');
+  if(f?.guarded) notes.push('Body clearance limited fabric motion at '+f.firstGuarded.toFixed(3)+' s. Inspect the gap between layers.');
   if(f?.refineSkipped) notes.push('Layer refinement unavailable. Reduce panel count or geometry.');
   if(f?.danger) notes.push('Tight layers at '+f.firstTight.toFixed(3)+' s. Check layer order, pins and Max fabric push.');
   else if(f?.detect && (f.self || f.between)) notes.push('Fabric detection only. Enable Auto correct to separate these contacts.');

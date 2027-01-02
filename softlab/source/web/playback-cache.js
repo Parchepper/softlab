@@ -35,6 +35,8 @@ export class PlaybackCache {
   constructor(rig, limitMiB = 64) {
     this.rig = rig;
     const e = rig.e;
+    this.metrics = {displayHits:0,restores:0,steps:0,misses:0};
+    this.views = true;
     this.capacity = e.ch_cache_capacity();
     this.page = new Float32Array(e.memory.buffer, e.ch_cache_buffer(), width * this.capacity);
     this.grid = new Map();
@@ -58,7 +60,15 @@ export class PlaybackCache {
     this.cursor = -1;
     this.through = 0;
     this.count = this.rig.e.ch_cache_count();
-    this.frameBytes = width * 4 * this.count;
+    this.stateWords = width * this.count;
+    const e=this.rig.e;
+    this.viewWords = this.views && this.count ? e.ch_view_size() : 0;
+    // A saved view and its dynamic state are one eviction unit. For small
+    // limits and very large trims favor the original, denser state cache.
+    if (this.viewWords>this.stateWords || (this.stateWords+this.viewWords)*8>this.limit)
+      this.viewWords=0;
+    this.frameBytes = 4 * (this.stateWords + this.viewWords);
+    this.stepMs=0;
     const ticks = this.spec?.ticks || 0;
     // Limit JS map overhead even for very sparse masks on long takes.
     const slots = this.frameBytes ? Math.min(8192, Math.floor(this.limit / this.frameBytes)) : 0;
@@ -84,10 +94,10 @@ export class PlaybackCache {
       this.detach();
     }
     const different = this.motion !== r.motion || this.layers !== layers;
-    if (!different && this.revision === layers.editRevision &&
+    if (!different && !rebound && this.revision === layers.editRevision &&
         this.link === r.blenderLink && this.projectIds === r.projectIds) return false;
     const spec = motionSpec(r);
-    const key = recipe(layers)+(layers.surfaceStats?.loose || sweepActive(layers) || fabricActive(layers) || skinActive(layers) ? JSON.stringify(layers.surface)+(layers.pinKey || '') : '');
+    const key = recipe(layers)+(layers.surfaceStats?.panels ? JSON.stringify(layers.surface)+(layers.pinKey || '') : '');
     // Key edits replace immutable track objects, including undo and clear.
     const curve = trackFor(r);
     const changed = different || key !== this.key || curve !== this.curve || spec?.id !== this.spec?.id;
@@ -103,6 +113,22 @@ export class PlaybackCache {
     // Re-applying identical links resets the live cloth. Restore the
     // paused frame from the existing checkpoints on the next UI frame.
     return changed || rebound;
+  }
+  setViews(on) {
+    if (this.views !== !!on) { this.views=!!on; this.clear(); }
+  }
+  display(state,restore) {
+    const e=this.rig.e,rows=e.ch_view_count(),block=e.ch_view_rows();
+    let offset=this.stateWords;
+    for (let i=0;i<rows;i+=block) {
+      if (restore) this.page.set(state.subarray(offset,offset+this.page.length));
+      const n=e.ch_view_page(i,+restore);
+      if (!n || offset+n>state.length) throw Error('Clothing changed during preview.');
+      if (!restore) state.set(this.page.subarray(0,n),offset);
+      offset+=n;
+    }
+    if(offset!==state.length) throw Error('Inconsistent clothing cache size.');
+    state.complete=true;
   }
   transfer(state, restore) {
     const e = this.rig.e;
@@ -134,7 +160,7 @@ export class PlaybackCache {
       state = bank.get(first);
       bank.delete(first);
     }
-    try { state ??= new Float32Array(this.count * width); }
+    try { state ??= new Float32Array(this.frameBytes / 4); }
     catch (err) {
       if (!(err instanceof RangeError)) throw err;
       this.grid.clear();
@@ -144,6 +170,7 @@ export class PlaybackCache {
       this.lowMemory = true;
       return;
     }
+    state.complete=false;
     this.transfer(state, false);
     bank.set(tick, state);
     if (!regular && tick !== goal) this.intermediate.add(tick);
@@ -179,29 +206,54 @@ export class PlaybackCache {
       this.cursor = goal;
     } else {
       const from = this.anchor(goal);
-      let rendered = this.cursor !== from && from === goal && from > 0 &&
-        (sweepActive(this.layers) || fabricActive(this.layers) || skinActive(this.layers));
-      if (this.cursor !== from) {
+      const state = from ? this.grid.get(from) || this.nearby.get(from) : null;
+      const fast = from===goal && state?.complete && this.viewWords;
+      let rendered = false;
+      if (this.cursor !== from || fast) {
         this.pose(from, from < goal);
-        if (!from) e.ch_reset();
-        else this.transfer(this.grid.get(from) || this.nearby.get(from), true);
+        if (!from) {
+          e.ch_reset();
+          rendered=!!(this.viewWords && !goal);
+        } else {
+          ++this.metrics.restores;
+          this.transfer(state,fast ? 2 : 1);
+          if (fast) {
+            this.display(state,true);
+            ++this.metrics.displayHits;
+            rendered=true;
+          } else rendered = from === goal &&
+            (sweepActive(this.layers) || fabricActive(this.layers) || skinActive(this.layers));
+        }
         this.cursor = from;
       }
+      if (goal>from) ++this.metrics.misses;
       while (this.cursor < goal) {
-        const tick = this.cursor + 1;
-        this.pose(tick, tick < goal);
-        // At the destination the full skin is already available. Ask
-        // the integrator to measure and draw once, without replaying it.
-        if (tick === goal) { e.ch_advance(1); rendered = true; }
+        const tick=this.cursor+1;
+        const start=until===Infinity ? 0 : performance.now();
+        // A costly intermediate tick is likely to finish this slice. Skin
+        // it fully now to avoid a second pass just to display its contacts.
+        rendered=tick===goal || !!(this.viewWords && until!==Infinity &&
+            (this.stepMs>=.8*(until-start) || !this.stepMs && this.layers.surfaceStats.panels>=3000));
+        this.pose(tick,!rendered);
+        if (rendered) e.ch_advance(1);
         else e.ch_bake_step();
-        this.remember(tick, goal);
-        this.cursor = tick;
-        if (tick < goal && until !== Infinity && performance.now() >= until) {
-          e.ch_skin();
-          break;
+        ++this.metrics.steps;
+        this.remember(tick,goal);
+        this.cursor=tick;
+        if (until!==Infinity) {
+          const now=performance.now();
+          this.stepMs=this.stepMs ? .65*this.stepMs+.35*(now-start) : now-start;
+          if (tick<goal && now>=until) {
+            if (!rendered) e.ch_skin();
+            break;
+          }
         }
       }
       if (!rendered) e.ch_cache_show();
+      if (this.viewWords && this.cursor && !fast) {
+        const saved=this.grid.get(this.cursor) || this.nearby.get(this.cursor);
+        if (saved && !saved.complete) this.display(saved,false);
+      }
     }
     // Include partial seeks that ran out of their playback time slice.
     this.intermediate.delete(this.cursor);

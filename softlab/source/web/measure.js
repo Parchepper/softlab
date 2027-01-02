@@ -12,9 +12,38 @@ export function summarize(intervals) {
 export function bindMeasurement(editor,publish) {
   const start=$('runBenchmark'),fresh=$('benchmarkFresh'),message=$('benchmarkStatus');
   let run,last;
-  const signature=()=>[editor.rig.motion,editor.regions.editRevision,editor.comparison.active,
-    editor.view.quality,!!editor.view.gpu,editor.view.el.width,editor.view.el.height,
-    $('rigRate').value,$('enableRig').checked,$('cacheLimit').value].join('|');
+  // Reject camera or viewport edits. Auto detail can change while a slow
+  // clip warms up, so report those render intervals separately.
+  function signature() {
+    const v=editor.view;
+    return [editor.rig.motion, editor.rig.visibility.version, editor.regions.editRevision,
+      editor.comparison.active, v.quality, !!v.gpu, v.el.width, v.el.height, v.splitX,
+      v.yaw, v.pitch, v.zoom, ...v.camera, v.mode, v.bones, v.grid, $('fabricOnly').checked,
+      $('contactDisplay').value, $('fabricPart').value, $('contactMap').checked,
+      $('rigRate').value, $('enableRig').checked, $('cacheLimit').value].join('|');
+  }
+  function renderPass() {
+    const v=editor.view, canvas=v.gpu ? v.glCanvas : v.layer;
+    return v.renderDetail+' · '+canvas.width+' × '+canvas.height+' · '+
+      v.renderFaces.toLocaleString('en-US')+' triangles'+(editor.comparison.active?' per pane':'');
+  }
+  function segment(interval,ticks) {
+    const pass=renderPass();
+    let row=run.segments.at(-1);
+    if(row?.pass!==pass) {
+      row={pass,times:[],ticks:0};
+      run.segments.push(row);
+    }
+    row.times.push(interval);
+    row.ticks+=ticks;
+  }
+  function segmentSummary(row) {
+    const q=summarize(row.times);
+    return row.pass+' · '+q.frames+' intervals · '+q.fps+' FPS · '+pace(row.ticks,row.times.reduce((a,b)=>a+b,0));
+  }
+  function pace(ticks,ms) {
+    return fmt(ticks*1000/(120*ms))+'× actual';
+  }
   function stop() {
     if(!run) return;
     run=null;
@@ -28,7 +57,7 @@ export function bindMeasurement(editor,publish) {
     $('rigHelp').close();
     message.textContent='';
     editor.setPlaying(true);
-    run={rig:editor.rig,range,first:null,times:[],sim:0,draw:0,cold:fresh.checked,started:performance.now()};
+    run={rig:editor.rig,range,first:null,times:[],sim:0,draw:0,ticks:0,segments:[],cold:fresh.checked,started:performance.now()};
     editor.notify('Measuring playback for 5 seconds. Pause to cancel.');
   };
   document.addEventListener('visibilitychange',()=>{if(document.hidden) stop();});
@@ -40,20 +69,32 @@ export function bindMeasurement(editor,publish) {
       if(editor.playback.target!==null && editor.time<run.range[0]) return;
       run.first=run.last=now;
       run.signature=signature();
+      run.base={...editor.playback.metrics};
       return;
     }
     if(run.signature!==signature() || now-run.started>30000) return stop();
     if(now<=run.last) return;
+    // lastDelta is timeline distance, including wraps. A solver step,
+    // checkpoint restore and cached display hit can cover different spans.
+    const ticks=Math.abs(editor.playback.lastDelta);
+    run.ticks+=ticks;
     run.times.push(now-run.last);
+    segment(now-run.last,ticks);
     run.last=now;
     run.sim+=sim;run.draw+=draw;
     if(now-run.first<5000) return;
-    const q=summarize(run.times);
+    const q=summarize(run.times), totals=editor.playback.metrics;
+    const delta=k=>totals[k]-run.base[k];
     last={rig:editor.rig,text:[
       '5 s playback · '+q.fps+' FPS · '+q.frames+' intervals over '+q.seconds+' s',
       q.median+' ms median · '+q.p95+' ms p95 · '+fmt(run.sim/q.frames)+' ms simulation · '+fmt(run.draw/q.frames)+' ms draw CPU',
-      (editor.view.gpu?'WebGL 2':'Software')+' · '+editor.view.el.width+' × '+editor.view.el.height+' · '+
-        (editor.comparison.active?'Compare':'Single')+' · '+editor.view.quality+' preview · '+$('rigRate').value+'× · physics '+($('enableRig').checked?'on':'off'),
+      'Animation · '+fmt(run.ticks/120)+' s in '+q.seconds+' s · '+pace(run.ticks,now-run.first)+
+        ' · '+$('rigRate').value+'× requested',
+      'Physics · '+delta('steps')+' fresh ticks · '+delta('displayHits')+' exact display hits · '+
+        delta('restores')+' checkpoint restores · '+delta('misses')+' misses',
+      (editor.view.gpu?'WebGL 2':'Software')+' · '+(editor.comparison.active?'Compare':'Single')+
+        ' · '+editor.view.quality+' preview · physics '+($('enableRig').checked?'on':'off'),
+      ...run.segments.map(segmentSummary),
       'Range '+run.range.join(' – ')+' s · '+$('cacheLimit').value+' MiB cache · '+(run.cold?'cleared at start':'current state')+
         ' · '+editor.playback.coverage+'% cached at end'
     ].join('\n')};

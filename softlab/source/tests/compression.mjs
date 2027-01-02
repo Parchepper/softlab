@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync as read } from 'node:fs';
 import { Rig } from '../web/rig.js';
 import { Regions } from '../web/regions.js';
-import { bakeGLB, bakePlan, isPeriodic } from '../web/bake.js';
+import { bakeGLB, bakePlan, writeTakes, isPeriodic } from '../web/bake.js';
 import { GLBWriter } from '../web/glb-writer.js';
+import { samplePlan, SampleChunks } from '../web/bake-samples.js';
 
 const bytes = (name) => Uint8Array.from(read(new URL('../' + name, import.meta.url))).buffer;
 const wasm = new WebAssembly.Module(bytes('dist/character.wasm'));
@@ -41,6 +42,8 @@ const opts = { motion: 'clip-1', fps: 30, loop: true };
 const preview = bakePlan(r, opts);
 assert.equal(preview.samples, 2476);
 assert(preview.compressed && preview.closed && !preview.cached);
+assert.equal(samplePlan(preview).mode,'chunks');
+assert.equal(samplePlan({...preview,frames:1000000}).mode,'replay');
 assert.throws(() => bakePlan(r, { ...opts, compression: 'exact' }), /Compressed/);
 const before = r.strength.slice();
 const abort = new AbortController();
@@ -57,6 +60,7 @@ await assert.rejects(
 assert.deepEqual(r.strength, before);
 const started = performance.now();
 const { blob, plan, clipName } = await bakeGLB(r, opts);
+assert.equal(plan.sampleMode,'chunks');
 assert.equal(plan.meshStats.reduce((s, mesh) => s + mesh.added, 0), plan.totalShapes);
 for (const mesh of plan.meshStats) assert(mesh.added <= preview.shapes && Number.isFinite(mesh.error));
 console.log('LongHop ·', plan.samples, 'samples,', plan.totalShapes, 'added shapes,', blob.size,
@@ -111,7 +115,7 @@ for (let k = -warm + 1; k < plan.ticks; k++) {
 assert(signal > 0);
 assert(Math.sqrt(error / signal) < 0.04, Math.sqrt(error / signal));
 console.log(
-  'PASS  82.5 s at 30 fps, 2 meshes, bounded replay, loop, cancel and playback',
+  'PASS  82.5 s at 30 fps, 2 meshes, temporary samples, loop, cancel and playback',
   plan.totalShapes,
   plan.error,
 );
@@ -136,3 +140,37 @@ assert.equal(rest.plan.shapes, 1);
 assert.equal(rest.plan.error, 0);
 assert.equal((await load(await rest.blob.arrayBuffer())).clips[0].duration, 2);
 console.log('PASS  Cached compression, old animated shape keys, stationary surface');
+
+// Use a small actual multi-mesh take for deterministic comparisons. Force
+// the chunk path and simulate a read error without huge allocations.
+const mode={motion:'clip-0',loop:true,fps:30,compression:'compressed'};
+async function record(kind) {
+  const p=bakePlan(r,mode), writer=new GLBWriter(r.source), abort=new AbortController();
+  if(kind!=='memory') p.cached=false;
+  const project=SampleChunks.prototype.project;
+  let chunks;
+  try {
+    SampleChunks.prototype.project=function(...args) {
+      chunks=this;
+      if(kind==='replay') this.pages[0]={arrayBuffer:async()=>{ throw Error('Read failure'); }};
+      if(kind==='cancel') abort.abort();
+      return project.apply(this,args);
+    };
+    const [take]=await writeTakes(r,writer,[p],p,{signal:abort.signal});
+    assert.equal(p.sampleMode,kind);
+    return {shapes:Buffer.from(await writer.finish().arrayBuffer()),tracks:[...take.tracks.values()].map(t=>t.values)};
+  } finally {
+    SampleChunks.prototype.project=project;
+    if(kind!=='memory') {
+      assert(chunks);
+      assert.equal(chunks.pages.length,0);
+      assert.equal(chunks.bases.length,0);
+      assert.equal(chunks.page,null);
+    }
+  }
+}
+const memoized=await record('memory');
+assert.deepEqual(await record('chunks'),memoized);
+assert.deepEqual(await record('replay'),memoized);
+await assert.rejects(record('cancel'),{name:'AbortError'});
+console.log('PASS  Identical shapes and tracks from memory, temporary chunks and replay, cleanup on abort');

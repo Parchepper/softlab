@@ -2,11 +2,28 @@
 
 Paint soft-body regions, bind clothing and compare the simulation with the original animation. Bake shape keys onto your Blender rig or export several clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Beta 2.1 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-2.1.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Beta 4 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-4.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.2.1) · [Source](./softlab/source/) · [Beta 1](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.1) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.4) · [Source](./softlab/source/) · [Beta 2.1](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.2.1) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## Paint beneath clothing in Beta 2.1
+## What’s new in Beta 4
+
+**Scrub back to a tricky fold and play it again.** With **Fast clothing replay** enabled, SoftLab keeps the cloth pose and contact maps alongside the physics state. You can check a collision, rewind and continue from that frame. The first visit still runs the simulation.
+
+1. Open **Mica · Layered Cape**, choose **Twist** and press **C** to compare the original and simulated motion.
+2. Play through a turn, then scrub back. Open [Cache](./downloads/README.md#manage-the-playback-cache) to see memory use. Fast replay is on by default. Switch it off to fit more checkpoints into the same limit on long clips.
+3. Choose [Guide → Support report → Measure playback](./downloads/README.md#measure-playback). Run once with **Clear cache first** checked, then again with it unchecked. Compare actual animation speed alongside FPS.
+
+### Other changes since Beta 2.1
+
+- **Layered outfits.** The solver now follows moving edges between poses, skips distant garment pairs and checks the body again when one layer pushes another. [Set the lining to layer 1 and the outer shell to layer 2](./downloads/README.md#choose-which-layer-moves).
+- **Editing.** Orbiting a paused comparison reuses geometry on each side. Selecting an existing region keeps its simulation intact. Linked saves send changed masks and check for conflicting edits.
+- **Baking.** Long compressed clips can reuse recorded samples. [Combined GLB exports](./downloads/README.md#choose-a-shape-budget) avoid unnecessary simulation passes and no longer double-count contacts after a retry. Clothing verification still checks keys and midpoints.
+- **Blender.** Applying multiple bakes reuses mesh mappings and refreshes playback once. The sidebar shares action lookups across returned clips.
+
+[Beta 4 verification](./downloads/README.md#beta-4-verification) · [Performance and memory limits](./softlab/README.md#performance-in-beta-4)
+
+## Paint beneath clothing
 
 **Hide a whole outfit in one click.** In the sidebar above **Clothing**, click **Hide outfit** beside **Meshes**. Choose **Paint** and brush the exposed body. Click **Show outfit** to check the result in motion. Any parts you hid individually stay hidden.
 
@@ -14,7 +31,7 @@ Paint soft-body regions, bind clothing and compare the simulation with the origi
 - In the viewport, **Alt-click** selects a mesh and **H** hides it. **Shift+Alt-click** hides a mesh directly. **Alt+H** restores everything.
 - Hidden meshes keep their weights, including during mirrored strokes. They still simulate, bake and export. [Save a project](./downloads/README.md#save-and-reopen-a-project) to keep your visibility and outfit choices.
 
-## Clothing improvements since Beta 1
+## Inspect clothing in motion
 
 - **Find clipping on a specific frame.** Pause and choose [Body crossings](./downloads/README.md#inspect-body-crossings) under **Clothing → Visualization**. Red marks show which garment triangles intersect the body. Narrow the view to one piece with **Selected fabric only**.
 - **Improve contact on fast limbs.** [Auto correct and Swept collisions](./downloads/README.md#check-fast-motion) help fitted sleeves clear tight folds and catch limbs passing through the middle of a loose panel.

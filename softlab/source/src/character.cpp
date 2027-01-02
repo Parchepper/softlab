@@ -22,6 +22,8 @@ struct Part {
     int first, faces, texture, w, h, cutoff, visible, begin, count, sided;
 };
 static_assert(sizeof(Part) == 40);
+int matrixFloats;
+bool geometryOnly;
 int nv, nf, np, count, width, height, affected;
 int *drawIndex, *previewIndex, *previewRange, *painted;
 V *weighted;
@@ -48,7 +50,7 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[75], top;
+uintptr_t buffers[76], top;
 // Separate from the body paint layer. A full pin follows the original rig,
 // including morphs. An inactive mask keeps the older bake path unchanged.
 float *fabricPins;
@@ -100,12 +102,8 @@ inline V mixDelta(int i) {
 #include "sweep.h"
 #include "fabric.h"
 #include "panel.h"
-void output(bool tick=false,bool measure=true) {
-    // When sweeps ran immediately before this pass, the loose contact
-    // samples already describe this exact pose. Preserve them while
-    // calculating fitted contacts and their independent diagnostics.
-    const bool reuse=tick && sweep::active && cloth::size;
-    const auto looseHits=hits;
+#include "body-guard.h"
+void poseWithOffsets() {
     // Contiguous copy for the unchanged skin, sparse corrections for the mask.
     if (affected < nv / 2) {
         std::memcpy(world, pose, nv * sizeof(V));
@@ -117,26 +115,8 @@ void output(bool tick=false,bool measure=true) {
         for (int i = 0; i < nv; ++i)
             world[i] = pose[i] + weighted[rep[i]];
     }
-    if (contactMode && panelLinks) contacts(measure);
-    else if (followMix>0 || pinned) for(int k=0;k<panelLinks;k++){
-        const int i=surfaceLinks[k].target;
-        normal[i]=followDelta(k);
-        world[i]=pose[i]+mixDelta(i)*mobility(i);
-    }
-    if (!panelLinks) hits={};
-    if(reuse) {
-        for(int k=0;k<cloth::size;k++) world[cloth::row(k).target]=cloth::points[k].next;
-        hits.inside+=looseHits.inside;hits.close+=looseHits.close;
-        hits.moved+=looseHits.moved;hits.capped+=looseHits.capped;
-        hits.depth=max(hits.depth,looseHits.depth);hits.peak=max(hits.peak,looseHits.peak);
-        // Swept bounds conservatively contain this pose. Closest points
-        // still use exact vertices. No second body refit is necessary.
-    } else cloth::collide(true,tick && fabric::active(),measure);
-    sweep::apply(measure);
-    panel::resolve();
-    panel::loose();
-    fabric::apply(tick,measure);
-    if(!measure) return;
+}
+void emitTrim() {
     for (int k=panelLinks+cloth::size;k<totalLinks;++k) {
         const auto &l=surfaceLinks[k];
         const int i=l.target;
@@ -158,6 +138,35 @@ void output(bool tick=false,bool measure=true) {
         if(fabric::correcting() && !(cloth::size && cloth::tags[tri[0]]==4))
             world[i]+=fabric::delta(tri[0])*(1-l.b-l.c)+fabric::delta(tri[1])*l.b+fabric::delta(tri[2])*l.c;
     }
+}
+void output(bool tick=false,bool measure=true) {
+    // When sweeps ran immediately before this pass, the loose contact
+    // samples already describe this exact pose. Preserve them while
+    // calculating fitted contacts and their independent diagnostics.
+    const bool reuse=tick && sweep::active && cloth::size;
+    const auto looseHits=hits;
+    poseWithOffsets();
+    if (contactMode && panelLinks) contacts(measure);
+    else if (followMix>0 || pinned) for(int k=0;k<panelLinks;k++){
+        const int i=surfaceLinks[k].target;
+        normal[i]=followDelta(k);
+        world[i]=pose[i]+mixDelta(i)*mobility(i);
+    }
+    if (!panelLinks) hits={};
+    if(reuse) {
+        for(int k=0;k<cloth::size;k++) world[cloth::row(k).target]=cloth::points[k].next;
+        hits.inside+=looseHits.inside;hits.close+=looseHits.close;
+        hits.moved+=looseHits.moved;hits.capped+=looseHits.capped;
+        hits.depth=max(hits.depth,looseHits.depth);hits.peak=max(hits.peak,looseHits.peak);
+        // Swept bounds conservatively contain this pose. Closest points
+        // still use exact vertices. No second body refit is necessary.
+    } else cloth::collide(true,tick && fabric::active(),measure);
+    sweep::apply(measure);
+    panel::resolve();
+    panel::loose();
+    fabric::apply(tick,measure);
+    if(!measure) return;
+    emitTrim();
     sweep::finishGaps();
 }
 void clear() {
@@ -286,7 +295,8 @@ void renderFace(int id, const Part &m, int mode) {
 extern "C" {
 // This call only calculates addresses. Grow memory to the returned size
 // before reading any pointers. Indices are validated by the GLB adapter.
-EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels) {
+EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels, int verify) {
+    geometryOnly = verify!=0;
     if (n < 1 || n > 1000000 || f < 1 || f > 2000000 || p < 1 || p > 4096 || matrices < 1 ||
         matrices > 300000 || texels < 0 || texels > 16777216)
         return 0;
@@ -299,15 +309,16 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     indexBuffer = reserve<int>(1, 3 * f);
     joints = reserve<int>(2, 4 * n);
     influence = reserve<float>(3, 4 * n);
-    pal = reserve<float>(4, 16 * matrices);
-    color = reserve<U>(5, n);
-    uv = reserve<UV>(6, n);
+    matrixFloats=16*matrices;
+    pal = reserve<float>(4, matrixFloats);
+    color = geometryOnly ? nullptr : reserve<U>(5, n);
+    uv = geometryOnly ? nullptr : reserve<UV>(6, n);
     parts = reserve<Part>(7, p);
     texture = reserve<U>(8, texels);
     mask = reserve<float>(9, n);
     pose = reserve<V>(10, n);
     world = reserve<V>(11, n);
-    pixels = reserve<U>(12, maxPixels);
+    pixels = geometryOnly ? nullptr : reserve<U>(12, maxPixels);
     rep = reserve<int>(13, n);
     lastPose = reserve<V>(14, n);
     targetVel = reserve<V>(15, n);
@@ -321,14 +332,14 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     link = reserve<int>(23, 6 * f);
     temp = reserve<int>(24, n);
     queue = reserve<int>(25, n);
-    depth = reserve<float>(26, maxPixels);
-    faceIds = reserve<int>(27, maxPixels);
+    depth = geometryOnly ? nullptr : reserve<float>(26, maxPixels);
+    faceIds = geometryOnly ? nullptr : reserve<int>(27, maxPixels);
     grabWeight = reserve<float>(28, n);
     scratch = reserve<float>(29, n);
-    previewIndex = reserve<int>(30, 3 * f);
-    previewRange = reserve<int>(31, 2 * p);
+    previewIndex = geometryOnly ? nullptr : reserve<int>(30, 3 * f);
+    previewRange = geometryOnly ? nullptr : reserve<int>(31, 2 * p);
     compactCount = 0;
-    compactCapacity = min(160000, n / 2);
+    compactCapacity = geometryOnly ? 0 : min(160000, n / 2);
     compactIds = reserve<int>(32, compactCapacity);
     stream = reserve<StreamVertex>(33, compactCapacity);
     weighted = reserve<V>(34, n);
@@ -370,6 +381,7 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     cloth::layoutCorners();
     panel::neighbours();
     cloth::layoutEdges();
+    cloth::layoutProbes();
     mirrorBegin = mirrorEnd = mirrorHits = 0;
     activeColor = 0xb5f93d;
     regional = false;
@@ -474,6 +486,11 @@ static inline void skinPoint(int i) {
     }
     pose[i] = q;
 }
+// Do the same finite check for every matrix, before either skinning path.
+EMSCRIPTEN_KEEPALIVE int ch_pose_ok() {
+    for(int i=0;i<matrixFloats;i++) if(!std::isfinite(pal[i])) return 0;
+    return 1;
+}
 EMSCRIPTEN_KEEPALIVE void ch_skin() {
     for (int i = 0; i < nv; ++i)
         skinPoint(i);
@@ -560,6 +577,7 @@ EMSCRIPTEN_KEEPALIVE int ch_setup() {
     return 1;
 }
 EMSCRIPTEN_KEEPALIVE void ch_reset() { clear(); if(contactMode || cloth::size || fabric::active()) output(); }
+#include "display.h"
 EMSCRIPTEN_KEEPALIVE int ch_cache_count() { return regional ? count+cloth::size+sweep::rows()+fabric::rows() : 0; }
 EMSCRIPTEN_KEEPALIVE int ch_cache_buffer() { return int(playbackPage); }
 EMSCRIPTEN_KEEPALIVE int ch_cache_capacity() { return pageSize; }
@@ -584,7 +602,9 @@ EMSCRIPTEN_KEEPALIVE int ch_cache_page(int first, int restore) {
             if(restore) {
                 const auto &p=playbackPage[k];
                 s={p.displacement,int(p.speed.x),int(p.speed.y)};
-            } else playbackPage[k]={s.shift,{float(s.code),float(s.life),0},{}};
+                if(restore==2)sweep::previous[surfaceLinks[j-cloth::size].target]=p.jointSpeed;
+            } else playbackPage[k]={s.shift,{float(s.code),float(s.life),0},
+                sweep::previous[surfaceLinks[j-cloth::size].target]};
             continue;
         }
         auto &p=cloth::points[j];
@@ -612,7 +632,7 @@ EMSCRIPTEN_KEEPALIVE int ch_cache_page(int first, int restore) {
             playbackPage[k] = {offset[i], velocity[i], targetVel[i]};
         }
     }
-    if(restore && (sweep::active || fabric::active()) && first+n==total) {
+    if(restore==1 && (sweep::active || fabric::active()) && first+n==total) {
         // Restore the previous tick at the cached pose before JS advances
         // the skin. Body positions therefore don't occupy cache pages.
         sweep::primed=false;
@@ -649,6 +669,21 @@ EMSCRIPTEN_KEEPALIVE int ch_apply() {
 // Rebuild the material cache only on region edits. The maximum weight
 // controls falloff. Overlap interpolates the five raw settings, so identical
 // overlapping layers remain equivalent to a single layer.
+// Selection changes the paint display without retuning the simulation.
+EMSCRIPTEN_KEEPALIVE void ch_tint_begin(U accent) {
+    activeColor=accent;
+    std::fill_n(otherColor,nv,0u);
+}
+static inline void tintPoint(int i, float weight,U tint) {
+    const U alpha=U(weight*255+.5f);
+    if(alpha>(otherColor[i]>>24)) otherColor[i]=(alpha<<24)|tint;
+}
+EMSCRIPTEN_KEEPALIVE void ch_tint_add(U tint) {
+    if(tint) for(int i=0;i<nv;i++) {
+        const float w=scratch[rep[i]];
+        if(w>.001f)tintPoint(i,w,tint);
+    }
+}
 EMSCRIPTEN_KEEPALIVE void ch_regions_begin(U accent) {
     activeColor = accent;
     std::fill_n(strength, nv, 0.f);
@@ -682,11 +717,7 @@ EMSCRIPTEN_KEEPALIVE void ch_region_add(float stiffness, float damping, float gr
         if (w <= .001f)
             continue;
         strength[i] = max(strength[i], w);
-        if (tint) {
-            U alpha = U(w * 255 + .5f);
-            if (alpha > (otherColor[i] >> 24))
-                otherColor[i] = (alpha << 24) | tint;
-        }
+        if (tint) tintPoint(i,w,tint);
         if (rep[i] != i)
             continue;
         if (!sumWeights[i])
@@ -1065,6 +1096,7 @@ EMSCRIPTEN_KEEPALIVE void ch_stream(int original) {
     }
 }
 EMSCRIPTEN_KEEPALIVE void ch_normals(int preview, int original) {
+    if (geometryOnly) return;
     const V *positions = original ? pose : world;
     drawIndex = preview ? previewIndex : indexBuffer;
     const bool compact = preview && compactCount;
@@ -1097,7 +1129,7 @@ EMSCRIPTEN_KEEPALIVE void ch_normals(int preview, int original) {
 }
 EMSCRIPTEN_KEEPALIVE void ch_render(int w, int h, float scale, float yaw, float pitch, float cx, float cy, float cz,
                       int mode, int preview, int original) {
-    if (w <= 0 || h <= 0 || w > maxPixels / h)
+    if (geometryOnly || w <= 0 || h <= 0 || w > maxPixels / h)
         return;
     width = w;
     height = h;

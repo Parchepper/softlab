@@ -117,14 +117,14 @@ export class RigGL {
   }
   release() {
     const gl = this.gl;
-    if (this.vao) gl.deleteVertexArray(this.vao);
-    if (this.compactVAO) gl.deleteVertexArray(this.compactVAO);
-    this.compactVAO = null;
+    this.freeReference();
+    for (const geometry of this.main || []) if (geometry) gl.deleteVertexArray(geometry.vao);
+    this.main = [];
     for (const b of this.buffers) gl.deleteBuffer(b);
     for (const t of this.maps) gl.deleteTexture(t);
     this.buffers = [];
     this.maps = [];
-    this.vao = null;
+    this.shared = [];
     this.r = null;
   }
   buffer(target, source, dynamic = false) {
@@ -135,12 +135,52 @@ export class RigGL {
     gl.bufferData(target, dynamic ? source.byteLength : source, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     return b;
   }
-  attribute(index, source, size, dynamic = false, packed = false) {
+  bindAttribute(index, buffer, size, packed = false, stride = 0, offset = 0) {
     const gl = this.gl;
-    const buf = this.buffer(gl.ARRAY_BUFFER, source, dynamic);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.enableVertexAttribArray(index);
-    gl.vertexAttribPointer(index, size, packed ? gl.UNSIGNED_BYTE : gl.FLOAT, packed, 0, 0);
-    return buf;
+    gl.vertexAttribPointer(index, size, packed ? gl.UNSIGNED_BYTE : gl.FLOAT, packed, stride, offset);
+  }
+  // Each pane keeps its last geometry on the GPU. Static attributes and
+  // the full-resolution mask stay shared, even when both panes are visible.
+  geometry(compact) {
+    const gl = this.gl, r = this.r, c = compact ? r.compact : null;
+    const shared = this.shared[+compact];
+    const state = { vao: gl.createVertexArray(), buffers: [] };
+    const dynamic = src => {
+      const b = this.buffer(gl.ARRAY_BUFFER, src, true);
+      state.buffers.push(b);
+      return b;
+    };
+    gl.bindVertexArray(state.vao);
+    if (c) {
+      state.stream = dynamic(c.stream);
+      this.bindAttribute(0, state.stream, 3, false, 28);
+      this.bindAttribute(1, state.stream, 3, false, 28, 12);
+      this.bindAttribute(4, state.stream, 1, false, 28, 24);
+    } else {
+      state.position = dynamic(r.world);
+      state.normal = dynamic(r.normals);
+      this.bindAttribute(0, state.position, 3);
+      this.bindAttribute(1, state.normal, 3);
+      this.bindAttribute(4, this.mask, 1);
+    }
+    this.bindAttribute(2, shared.colors, 4, true);
+    this.bindAttribute(3, shared.uvs, 2);
+    state.overlays = dynamic(c ? this.previewOverlay : r.overlay);
+    this.bindAttribute(5, state.overlays, 4, true);
+    return state;
+  }
+  freeReference() {
+    if (!this.reference) return;
+    for (const state of this.reference) if (state) {
+      this.gl.deleteVertexArray(state.vao);
+      for (const b of state.buffers) {
+        this.gl.deleteBuffer(b);
+        this.buffers.splice(this.buffers.indexOf(b), 1);
+      }
+    }
+    this.reference = null;
   }
   texture(w, h, data) {
     const gl = this.gl,
@@ -156,34 +196,19 @@ export class RigGL {
     this.release();
     this.r = r;
     const gl = this.gl;
-    this.vao = gl.createVertexArray();
-    gl.bindVertexArray(this.vao);
-    this.position = this.attribute(0, r.world, 3, true);
-    this.normal = this.attribute(1, r.normals, 3, true);
-    this.attribute(2, bytes(r.colors), 4, false, true);
-    this.attribute(3, r.uvs, 2);
-    this.mask = this.attribute(4, r.mask, 1, true);
-    this.overlays = this.attribute(5, bytes(r.overlay), 4, true, true);
-    this.overlayVersion = -1;
-    this.previewOverlay = null;
+    const shared = source => ({
+      colors: this.buffer(gl.ARRAY_BUFFER, bytes(source.colors)),
+      uvs: this.buffer(gl.ARRAY_BUFFER, source.uvs),
+    });
+    this.shared[0] = shared(r);
+    this.mask = this.buffer(gl.ARRAY_BUFFER, r.mask, true);
+    this.main[0] = this.geometry(false);
     this.indices = [this.buffer(gl.ELEMENT_ARRAY_BUFFER, r.indices)];
+    this.previewOverlay = null;
     if (r.compact) {
-      const c = r.compact;
-      this.compactVAO = gl.createVertexArray();
-      gl.bindVertexArray(this.compactVAO);
-      this.stream = this.buffer(gl.ARRAY_BUFFER, c.stream, true);
-      for (const [location, size, offset] of [
-        [0, 3, 0],
-        [1, 3, 12],
-        [4, 1, 24],
-      ]) {
-        gl.enableVertexAttribArray(location);
-        gl.vertexAttribPointer(location, size, gl.FLOAT, false, 28, offset);
-      }
-      this.attribute(2, bytes(c.colors), 4, false, true);
-      this.attribute(3, c.uvs, 2);
-      this.previewOverlay = new Uint32Array(c.ids.length);
-      this.previewOverlayBuffer = this.attribute(5, bytes(this.previewOverlay), 4, true, true);
+      this.shared[1] = shared(r.compact);
+      this.previewOverlay = new Uint32Array(r.compact.ids.length);
+      this.main[1] = this.geometry(true);
     }
     if (r.previewFaces)
       this.indices.push(
@@ -198,8 +223,7 @@ export class RigGL {
     for (const { w, h, begin } of r.textures.values())
       maps.set(begin, this.texture(w, h, bytes(r.tex.subarray(begin, begin + w * h))));
     this.materials = r.parts.map((p, j) => (r.meta[10 * j + 3] ? maps.get(r.meta[j * 10 + 2]) : white));
-    this.maskVersion = this.shapeVersion = -1;
-    this.preview = -1;
+    this.maskVersion = this.accentVersion = -1;
     if (gl.getError() !== gl.NO_ERROR) throw Error('Insufficient graphics resources');
   }
   upload(buffer, source) {
@@ -272,8 +296,14 @@ export class RigGL {
     gl.uniform3fv(u.rightAxis, view.right);
     gl.uniform3fv(u.upAxis, view.up);
     gl.uniform3fv(u.eyeAxis, view.eye);
-    // Two non-overlapping viewports share one context, texture set and index
-    // buffers. Only the position and normal stream depends on the side.
+    // Allocate the extra stream lazily. Holding Original temporarily
+    // hides the simulated pane and keeps both versions available.
+    if (view.panes.length > 1) this.reference ??= [];
+    else if (!view.panes[0].original) this.freeReference();
+    if (this.accentVersion !== r.overlayVersion) {
+      gl.uniform3fv(u.accent, r.accent);
+      this.accentVersion = r.overlayVersion;
+    }
     for (const pane of view.panes) {
       const x = Math.round(pane.x * width / view.w);
       gl.viewport(x, 0, Math.round((pane.x + pane.width) * width / view.w) - x, height);
@@ -282,43 +312,51 @@ export class RigGL {
     }
   }
   drawPane(view, preview, original) {
-    const gl = this.gl, r = this.r, u = this.u;
-    const compact = preview && r.compact;
-    gl.bindVertexArray(compact ? this.compactVAO : this.vao);
-    const geometryChanged = this.original !== original || this.shapeVersion !== r.shapeVersion || this.preview !== preview;
-    if (geometryChanged) r.e.ch_normals(preview, +original);
-    if (compact) {
-      if (geometryChanged || this.previewMask !== r.maskVersion) {
+    const gl = this.gl, r = this.r;
+    const compact = !!(preview && r.compact);
+    const side = original && this.reference || this.main;
+    let state = side[+compact];
+    if (!state) {
+      state = side[+compact] = this.geometry(compact);
+      if (gl.getError() !== gl.NO_ERROR) throw Error('Insufficient graphics resources for comparison');
+    }
+    gl.bindVertexArray(state.vao);
+    const changed = state.original !== original || state.shape !== r.shapeVersion ||
+      state.preview !== preview || state.visible !== r.visibility.version;
+    // A compact stream also carries the mask. Refresh the normals on
+    // mask changes too, since the other pane can overwrite WASM scratch.
+    if (changed || (compact && state.mask !== r.maskVersion)) {
+      r.e.ch_normals(preview, +original);
+      if (compact) {
         r.e.ch_stream(+original);
-        this.upload(this.stream, compact.stream);
-        this.previewMask = r.maskVersion;
+        this.upload(state.stream, r.compact.stream);
+        state.mask = r.maskVersion;
+      } else {
+        this.upload(state.position, original ? r.pose : r.world);
+        this.upload(state.normal, r.normals);
       }
-    } else {
-      if (geometryChanged) {
-        this.upload(this.position, original ? r.pose : r.world);
-        this.upload(this.normal, r.normals);
-      }
-      if (this.maskVersion !== r.maskVersion) {
-        this.upload(this.mask, r.mask);
-        this.maskVersion = r.maskVersion;
-      }
+      state.original = original;
+      state.shape = r.shapeVersion;
+      state.preview = preview;
+      state.visible = r.visibility.version;
+    }
+    if (!compact && this.maskVersion !== r.maskVersion) {
+      this.upload(this.mask, r.mask);
+      this.maskVersion = r.maskVersion;
     }
     const field = !original && view.fabricHeat;
     const mode = field ? 4 : view.mode;
-    if (field || this.overlayVersion !== r.overlayVersion) {
-      const colors=field || r.overlay;
-      this.upload(this.overlays, bytes(colors));
-      if (this.previewOverlay) {
+    const version = field ? view.heatKey : r.overlayVersion;
+    if (state.overlay !== version) {
+      let colors = field || r.overlay;
+      if (compact) {
         const ids = r.compact.ids;
         for (let i = 0; i < ids.length; i++) this.previewOverlay[i] = colors[ids[i]];
-        this.upload(this.previewOverlayBuffer, bytes(this.previewOverlay));
+        colors = this.previewOverlay;
       }
-      gl.uniform3fv(u.accent, r.accent);
-      this.overlayVersion = field ? -1 : r.overlayVersion;
+      this.upload(state.overlays, bytes(colors));
+      state.overlay = version;
     }
-    this.preview = preview;
-    this.shapeVersion = r.shapeVersion;
-    this.original = original;
     if (mode === 2) {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1);

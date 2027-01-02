@@ -58,12 +58,32 @@ void refit(int id,int length,V axis,bool retry) {
     }
 }
 
-void run(bool moving) {
+// Candidate bits index at most 64 full-resolution panels. Proxy-reduced
+// parts are bounded using *all* original vertices. A newly moved point
+// can reach another part, so refresh on each retry, including inspection.
+bool shortlist(float distance) {
+    bool found=false;
+    for(int j=0;j<count;++j) {
+        auto &a=fabric::panels[panels[j].part];
+        a.candidates=0;
+        for(int k=0;k<j;++k) {
+            auto &b=fabric::panels[panels[k].part];
+            if(!near(a,b,distance+2.e-6f))continue;
+            a.candidates|=uint64_t(1)<<k;
+            b.candidates|=uint64_t(1)<<j;
+            found=true;
+        }
+    }
+    return found;
+}
+void run(bool moving,bool moved) {
     const float radius=gap*.80f,alarm=gap*.40f;
     sliding=false;
     for(int pass=0;pass<=2;pass++) {
         const bool inspect=pass==2;
         const float distance=inspect ? alarm : radius;
+        if(moved || pass) bounds(false);
+        if(!shortlist(distance))break;
         swapTree();
         for(int j=0;j<count;++j) refit(panels[j].root,panels[j].length,{},pass!=0);
         bool found=false;
@@ -76,9 +96,11 @@ void run(bool moving) {
             auto &p=points[i];
             if(!p.layer || i!=rep[i]) continue;
             const V x=world[i];
-            for(int j=0;j<count;++j) {
+            uint64_t active=fabric::panels[p.part].candidates;
+            while(active) {
+                const int j=__builtin_ctzll(active);
+                active&=active-1;
                 const auto &panel=panels[j];
-                if(panel.part==p.part) continue;
                 float d2=distance*distance;
                 if(surface::boxDistance(surface::nodes[panel.root],x)>d2) continue;
                 surface::Link h={i,-1,0,0};

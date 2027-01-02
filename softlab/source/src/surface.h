@@ -70,10 +70,16 @@ void candidate(int f, V p, Link &best, float &limit,const int *tri=nullptr) {
     if(!tri) tri=indices+3*f;
     const V a=points[tri[0]], b=points[tri[1]], c=points[tri[2]];
     const V ab=b-a,ac=c-a;
-    const double s=dp(ab,p-a),t=dp(ac,p-a),u=dp(ab,p-b),v=dp(ac,p-b),m=dp(ab,p-c),n=dp(ac,p-c);
+    const double s=dp(ab,p-a),t=dp(ac,p-a);
+    // Reject vertex regions before computing the remaining projections.
+    // Preserve the same double-precision tie breaks for adjacent faces.
+    const bool atA=s<=0 && t<=0;
+    const double u=atA?0:dp(ab,p-b),v=atA?0:dp(ac,p-b);
+    const bool atB=u>=0 && v<=u;
+    const double m=atB?0:dp(ab,p-c),n=atB?0:dp(ac,p-c);
     double j=0,k=0;
-    if (s<=0 && t<=0) { /* a */ }
-    else if (u>=0 && v<=u) j=1;
+    if (atA) { /* a */ }
+    else if (atB) j=1;
     else if (n>=0 && m<=n) k=1;
     else {
         const double z=s*v-u*t,y=m*t-s*n,x=u*n-m*v;

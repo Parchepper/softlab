@@ -38,7 +38,10 @@ export function recommend(rig,roles,styles=[],matched) {
     if(looseRole(roles[i])) loose+=n;
   }
   const proxy=!!rig.e.ch_proxy_available();
-  const detail=proxy && largest>=1024 && (faces>=40000 || vertices>=20000) ? 'fast' :
+  // Multiple overlapping panels can be much costlier than one piece
+  // of the same size. Only change the suggestion for new setups.
+  const layered=parts>=3 && faces>=12000;
+  const detail=proxy && largest>=1024 && (layered || faces>=40000 || vertices>=20000) ? 'fast' :
     proxy && largest>=3072 ? 'balanced' : proxy && largest>=1024 && faces>=8000 ? 'fast' : 'full';
   const passes=faces>8000 || vertices>5000 ? 1 : faces>2200 ? 2 : 3;
   const label=({full:'Full mesh',balanced:'Balanced',fast:'Fast'})[detail];

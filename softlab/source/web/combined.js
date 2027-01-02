@@ -6,6 +6,7 @@ import { axesPerBlock } from './pca.js';
 import { freezeSettings } from './bake-queue.js';
 import { mergeExpressions } from './merge-expressions.js';
 import { verifyBaked } from './bake-fit.js';
+import { directBytes, samplePlan } from './bake-samples.js';
 
 const MiB = 1024 ** 2;
 const documents = new WeakMap();
@@ -54,7 +55,7 @@ export function combinedEstimate(r, jobs, options = {}, geometry) {
   const samples = plans.reduce((n,p) => n + p.samples, 0);
   const exact = plans.reduce((n,p) => n + (p.exact ? p.shapes : 0), 0);
   const separate = plans.reduce((n,p) => n + p.shapes, 0);
-  const minimum = plans.reduce((n,p) => n + (p.compressed ? 1 : p.shapes), 0);
+  const minimum = plans.reduce((n,p) => n + shapeFloor(p), 0);
   let maxRows = Math.max(...plans.map(p => p.samples));
   let rows = samples * affected.size + doc.animations.length * affected.size;
   let existingValues = old * (samples + doc.animations.length);
@@ -91,11 +92,31 @@ export function combinedEstimate(r, jobs, options = {}, geometry) {
   const fit = minimum > limit;
   check(!fit || limit - exact >= 2, 'Allow at least two new shapes for shared compression or choose separate GLBs.');
   const ceiling = Math.min(limit, separate);
-  return { plans, flexible, geometry, active, fps, samples, cap, error, limit, exact, separate, fit, ceiling,
+  const estimate = { plans, flexible, geometry, active, fps, samples, cap, error, limit, exact, separate, fit, ceiling,
     meshStats: [...nodes.values()].map(node => ({ ...node, added: ceiling })),
     expanded: ceiling * expanded * 24, tracks: (old + ceiling * nodes.size) * (doc.animations.length + jobs.length),
     originalClips: doc.animations.length, old, maxValues: existingValues + rows * ceiling };
+  // Show the sequential recording peak, rather than the sum of all clips.
+  const passes = fit ? sharedPasses(estimate) : plans.map(p => [[p], p]);
+  estimate.recording = passes.reduce((result,[clips,plan]) => {
+    const q=samplePlan(plan);
+    result.passes+=q.passes*clips.length;
+    result.storage=Math.max(result.storage,q.storage);
+    return result;
+  }, {passes:0,storage:0});
+  // Retain small, already cached takes only when a shared retry is possible.
+  // This is an extra upper bound beyond the largest single sample buffer.
+  estimate.retryBytes = !fit && separate>limit && (globalThis.navigator?.deviceMemory || 8)>2
+    ? Math.min(24*MiB, plans.reduce((n,p) => n+(p.cached ? 12*active*p.frames + 4*old*p.samples +
+        (r.regions.surfaceStats ? 4*Math.min(1000000,p.samples*r.parts.length) : 0) : 0),0))
+    : 0;
+  estimate.recording.storage+=estimate.retryBytes;
+  return estimate;
 }
+
+// Uncompressed takes require the entire frame count. A compressed take
+// always emits at least one target, including a neutral animation.
+function shapeFloor(p) { return p.compressed ? 1 : p.shapes; }
 
 function sharedPlan(estimate) {
   const { flexible, active, limit, exact, geometry } = estimate;
@@ -111,7 +132,7 @@ function sharedPlan(estimate) {
     Math.floor(18000000 / (frames * geometry.affected.size)));
   modes = Math.min(modes, sketch);
   check(modes > 0, 'Not enough memory for shared compression. Select fewer clips or use separate GLBs.');
-  return { frames, samples: frames, modes, sketch, ranges, cached: active * frames * 12 <= 48 * MiB,
+  return { frames, active, samples: frames, modes, sketch, ranges, cached: active * frames * 12 <= directBytes,
     compressed: true, closed: false, affected: geometry.affected, originalCounts: geometry.previous,
     coverage: geometry.coverage };
 }
@@ -156,7 +177,7 @@ async function assemble(r, estimate, shared, options) {
     : plans.map(p => [[p], p]);
   const all = new Map();
   const widths = new Map(geometry.previous);
-  let complete = 0;
+  let complete = 0, outstanding = plans.reduce((n,p) => n + shapeFloor(p), 0);
   for (const [clips, plan] of passes) {
     abort(signal);
     const label = plan.ranges ? 'Shared shapes' : clips[0].sourceName;
@@ -164,12 +185,15 @@ async function assemble(r, estimate, shared, options) {
       onProgress(.92 * (complete + value * clips.length) / plans.length, label + ' · ' + stage);
     progress(0, 'Preparing');
     const takes = await writeTakes(r, writer, clips, plan, { signal, onProgress: progress, returnTime,
-      verifyClothing:options.verifyClothing });
+      verifyClothing:options.verifyClothing, recordings:options.recordings });
+    if (!shared) outstanding -= shapeFloor(plan);
     for (const take of takes) all.set(take.plan.idx, take);
     for (const [id, track] of takes[0].tracks) {
       const added = track.width - track.old;
       check(widths.get(id) === track.offset, 'Unexpected mesh target order. Use separate GLBs.');
-      if (track.offset - track.old + added > limit) {
+      // Once even the smallest remaining target ranges cannot fit, avoid
+      // simulating those actions twice. Keep separate fits whenever possible.
+      if (track.offset - track.old + added + (shared ? 0 : outstanding) > limit) {
         if (!shared) return null;
         throw Error('The shared shapes exceed the available target budget.');
       }
@@ -240,21 +264,28 @@ export async function bakeCombined(r, jobs, options = {}) {
   abort(options.signal);
   const live = r.regions, motion = r.motion, time = options.returnTime ?? 0;
   const frozen = freezeSettings(live);
+  let recordings;
   try {
     r.regions = frozen;
     frozen.compile();
     const estimate = combinedEstimate(r, jobs, options);
     let result = null;
-    if (!estimate.fit) result = await assemble(r, estimate, false, options);
+    if (estimate.retryBytes) {
+      recordings=new Map();
+      recordings.remaining=estimate.retryBytes;
+    }
+    const run = {...options, recordings};
+    if (!estimate.fit) result = await assemble(r, estimate, false, run);
     if (!result) {
       abort(options.signal);
       options.onProgress?.(0, 'Fitting the selected clips into one shape budget');
-      result = await assemble(r, estimate, true, options);
+      result = await assemble(r, estimate, true, run);
     }
     abort(options.signal);
     options.onProgress?.(1, 'Ready');
     return result;
   } finally {
+    recordings?.clear();
     r.regions = live;
     if (r.motion !== motion) r.changeMotion(motion);
     r.poseAt(time);

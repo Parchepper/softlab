@@ -1,4 +1,5 @@
 import { bakeBlend, bakePlan, bakeGLB, loopIssue } from './bake.js';
+import { samplePlan, sampleText } from './bake-samples.js';
 import { bindBatch } from './batch-dialog.js';
 import { motionSpec } from './blend-keys.js';
 import { clearFit,showFit,advice } from './fit-ui.js';
@@ -48,6 +49,8 @@ function showChecks(plan, size) {
     Math.ceil(mb) + ' MB estimated for new shape positions and normals on import. ' +
     (plan.compressed ? 'RMS estimates motion error after compression.' : 'Exact samples use no compression.');
   if(result) {
+    if(plan.sampleMode==='chunks') $('bakeFootnote').textContent+=' Motion fitted from temporary samples in one simulation pass.';
+    if(plan.sampleMode==='replay') $('bakeFootnote').textContent+=' Motion fitted by replaying the simulation.';
     const reports=plan.sweep ? [plan.sweep] : [];
     if(reports.length) {
       const sum=k=>reports.reduce((n,s)=>n+s[k],0);
@@ -59,6 +62,8 @@ function showChecks(plan, size) {
     const f=plan.fabric;
     if(f.faces<f.original) $('bakeFootnote').textContent+=' Approximate fabric contacts used '+f.faces+' of '+f.original+' triangles.';
     if(f.extra) $('bakeFootnote').textContent+=' Extra passes ran on '+f.extra+' ticks, with local refinement on '+f.refined+'.';
+    if(f.edges) $('bakeFootnote').textContent+=' Moving edges crossed on '+f.edges+' ticks.';
+    if(f.guarded) $('bakeFootnote').textContent+=' Body clearance limited the fabric push on '+f.guarded+' ticks.';
     if(f.dragged) $('bakeFootnote').textContent+=' Fabric friction acted on '+f.dragged+' ticks.';
     $('bakeFootnote').textContent+=' Fabric contact in '+f.self+' solver ticks within parts and '+f.between+
       ' between garments. Peak push '+f.peak.toFixed(1)+' mm. '+f.blocked+' ticks blocked, '+f.capped+' at the limit.';
@@ -197,6 +202,7 @@ export function bindBake(editor) {
       info.textContent = [
         plan.duration.toFixed(2) + ' s',
         plan.samples + ' samples',
+        sampleText(samplePlan(plan)),
         ...((regions || !r.regions.surface) ? [regions + ' region' + (regions === 1 ? '' : 's')] : []),
         ...(plan.garmentMuted ? ['Clothing muted'] : plan.garmentCount ?
           [plan.garmentCount+' fabric part'+(plan.garmentCount===1?'':'s'),plan.garmentOverride?'Clothing override':'Shared clothing'] : []),

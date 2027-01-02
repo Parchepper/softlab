@@ -2,6 +2,8 @@
 // Two-sided fabric contacts. A garment is one bound mesh primitive. This
 // hierarchy owns only fabric triangles, separate from the body contact BVH.
 namespace fabric {
+constexpr int edgeStop=1<<16,bodyStop=1<<17;
+void guardBody();
 using sweep::low;
 using sweep::high;
 struct Point {
@@ -11,15 +13,22 @@ struct Point {
     uint32_t neighbours;
 };
 struct Report {
-    int self,between,blocked,capped,crossed,moved,dragged,gripped,refined,danger,extra;
+    int self,between,blocked,capped,crossed,moved,dragged,gripped,refined,danger,extra,edges,guarded;
     float peak;
 };
 struct Box {V lo,hi;};
 struct Face {Box bounds; V normal; unsigned char features; bool revisit;};
 Face *geometry;
-struct Range {int part,highest;};
-Range *rangeInfo;
-Box *garmentBounds;
+struct Panel {
+    int first,end,root,after,layer;
+    Box bounds;
+    float bottom,top;
+    bool ready;
+    uint64_t candidates;
+};
+Panel *panels;
+int *groups,groupCount,layerMask;
+bool cascade;
 V drift;
 Point *points;
 V *last;
@@ -38,20 +47,21 @@ inline int rows() { return active() ? panelLinks+cloth::size : 0; }
 inline int target(int k) { return surfaceLinks[k].target; }
 inline V delta(int i) { const auto &p=points[rep[i]];return p.shift+p.skin; }
 #include "proxy.h"
+#include "layers.h"
 #include "refine.h"
 void layout() {
     mode=0;grip=0;points=nullptr;
-    const int n=nf/2+2;
-    const size_t cost=nv*(sizeof(Point)+sizeof(V))+(sizeof(surface::Node)+sizeof(Range))*n+
-        nf*(sizeof(int)+sizeof(Face))+np*sizeof(Box)+112;
+    const int n=nf/2+np+2;
+    const size_t cost=nv*(sizeof(Point)+sizeof(V))+sizeof(surface::Node)*n+
+        nf*(sizeof(int)+sizeof(Face))+np*(sizeof(Panel)+sizeof(int))+112;
     if(!cloth::tags || !gaps || top+cost>510u*1024*1024) return;
     points=reserve<Point>(55,nv);
     last=reserve<V>(56,nv);
     faces=reserve<int>(57,nf);
     nodes=reserve<surface::Node>(58,n);
     geometry=reserve<Face>(59,nf);
-    rangeInfo=reserve<Range>(60,n);
-    garmentBounds=reserve<Box>(61,np);
+    groups=reserve<int>(60,np);
+    panels=reserve<Panel>(61,np);
 }
 void reset() {
     ready=seed=false;report={};
@@ -116,31 +126,7 @@ void build() {
     }
     std::fill_n(temp,nv,0);
     if(!total) return;
-    surface::indices=triangles;surface::points=world;
-    std::swap(surface::order,faces);std::swap(surface::nodes,nodes);
-    used=1;
-    std::swap(surface::used,used);
-    surface::build(0,0,total);
-    surface::indices=indexBuffer;
-    std::swap(surface::used,used);
-    std::swap(surface::nodes,nodes);std::swap(surface::order,faces);
-    // Static subtree metadata lets us skip entire ranges of duplicate
-    // pairs and single-part branches that the chosen tests cannot touch.
-    for(int j=used-1;j>=0;--j) {
-        const auto &n=nodes[j];
-        if(n.size) {
-            int part=points[triangles[3*faces[n.first]]].part,highest=-1;
-            for(int h=n.first;h<n.first+n.size;++h) {
-                const int g=faces[h];
-                if(part!=points[triangles[3*g]].part) part=-1;
-                highest=max(highest,g);
-            }
-            rangeInfo[j]={part,highest};
-        } else {
-            const auto &a=rangeInfo[n.first],&b=rangeInfo[n.first+1];
-            rangeInfo[j]={a.part==b.part?a.part:-1,max(a.highest,b.highest)};
-        }
-    }
+    buildTrees();
 }
 inline Box box(int f,bool moving) {
     const int *t=triangles+3*f;
@@ -156,15 +142,17 @@ inline bool overlaps(Box b,V lo,V hi) {
     return b.lo.x<=hi.x && b.lo.y<=hi.y && b.lo.z<=hi.z &&
            b.hi.x>=lo.x && b.hi.y>=lo.y && b.hi.z>=lo.z;
 }
-void refit(bool moving) {
-    for(int j=0;j<total;++j) {
+void refit(Panel &panel,bool moving) {
+    if(panel.ready) return;
+    panel.ready=true;
+    for(int j=panel.first;j<panel.end;++j) {
         const int f=faces[j],*t=triangles+3*f;
         auto &g=geometry[f];
         g.bounds=box(f,moving);
         const V n=cross(world[t[1]]-world[t[0]],world[t[2]]-world[t[0]]);
         g.normal=dot(n,n)>1.e-24f ? n*(1.f/norm(n)) : V{};
     }
-    for(int j=used-1;j>=0;--j) {
+    for(int j=panel.after-1;j>=panel.root;--j) {
         auto &n=nodes[j];
         if(!n.size) {
             auto &a=nodes[n.first],&b=nodes[n.first+1];
@@ -188,6 +176,16 @@ void constrain(const int *ids,const float *coeff,int n,V axis,float need,bool cr
     const auto &first=points[ids[0]],&other=points[ids[n-1]];
     const int level=max(first.layer,other.layer);
     const int flag=(first.part==other.part?1:2)|(crossed?16:0);
+    // Lower layers are immovable for this pair, but may already have
+    // been pushed by another layer this pass. Transfer the actual bounded
+    // displacement of the contact point before the outer layer responds.
+    if(cascade && first.layer!=other.layer) {
+        for(int j=0;j<n;j++) {
+            const auto &q=points[rep[ids[j]]];
+            if(q.layer<level) need-=coeff[j]*dot(q.sum,axis);
+        }
+        if(need<=mm*.0005f) return;
+    }
     float denom=0;
     for(int j=0;j<n;++j) {
         const auto &p=points[rep[ids[j]]];
@@ -220,11 +218,17 @@ void constrain(const int *ids,const float *coeff,int n,V axis,float need,bool cr
         const float scale=coeff[j]*p.free*need/denom;
         // A nearly zero barycentric weight has little authority over
         // this endpoint. Weight its vote accordingly at triangle edges.
-        const float vote=std::abs(coeff[j]);
+        // A deep contact carries more weight than grazing contacts on
+        // neighbouring triangles. Bound its influence at one full gap.
+        const float vote=std::abs(coeff[j])*min(need,gap);
+        // A nearer lining may already require more travel than an inner
+        // shirt. A weaker parallel vote must not dilute that correction.
+        if(cascade && p.votes>0 && level-min(first.layer,other.layer)>1 &&
+           dot(p.sum,axis)*(scale<0?-1.f:1.f)>=std::abs(scale)*p.votes) continue;
         p.sum+=direction*(clamp(scale,-cap,cap)*vote);
         if(resisted) p.flags|=32;
         p.votes+=vote;
-        if(std::abs(scale)>cap && vote>.25f) p.flags|=8;
+        if(std::abs(scale)>cap && std::abs(coeff[j])>.25f) p.flags|=8;
     }
 }
 inline bool adjacent(int a,int b) {
@@ -282,10 +286,12 @@ void pointFace(int i,int f,const int *t,V axis,bool moving,bool same) {
     const float c[4]={1,-a,-hit.b,-hit.c};
     constrain(ids,c,4,direction,gap-d);
 }
+#include "edge-sweep.h"
 // Interior segment contacts cover narrow crossed strips whose corners are
 // outside each other's faces. Endpoints are already handled by pointFace.
 void edges(int a,int b,int c,int d,bool same,bool moving) {
     const V u=world[b]-world[a],v=world[d]-world[c],w=world[a]-world[c];
+    if(moving && edgeSweep(a,b,c,d,u,v,w,same)) return;
     const V n=cross(u,v);
     const float det=dot(n,n);
     const float signedDistance=dot(w,n);
@@ -322,7 +328,7 @@ void pierce(int a,int b,const int *t,V axis,bool same) {
     const float coeff[5]={1-s,s,j+k-1,-j,-k};
     constrain(ids,coeff,5,axis*(x+y<0 ? -1.f:1.f),gap+min(std::abs(x),std::abs(y)));
 }
-void pair(int f,int g,bool moving,bool same) {
+void pair(int f,int g,bool moving,bool same,bool overlap) {
     const int *a=triangles+3*f,*b=triangles+3*g;
     if(same) for(int h=0;h<3;h++) for(int j=0;j<3;j++)
         if(rep[a[h]]==rep[b[j]]) return;
@@ -354,31 +360,14 @@ void pair(int f,int g,bool moving,bool same) {
         if(ma&(1<<h)) pointFace(a[h],g,b,nb,moving,same);
         if(mb&(1<<h)) pointFace(b[h],f,a,na,moving,same);
         const int r=(h+1)%3;
-        if(mb&(8<<h)) pierce(b[h],b[r],a,na,same);
+        if(overlap && (mb&(8<<h))) pierce(b[h],b[r],a,na,same);
         if(!(ma&(8<<h))) continue;
-        pierce(a[h],a[r],b,nb,same);
+        if(overlap) pierce(a[h],a[r],b,nb,same);
         for(int j=0;j<3;j++) if(mb&(8<<j))
             edges(a[h],a[r],b[j],b[(j+1)%3],same,moving);
     }
 }
-void visit(int node,int f,int part,const Box &range,bool moving) {
-    const auto &info=rangeInfo[node];
-    if(info.highest<=f || (info.part>=0 && (info.part==part ? !self : !between))) return;
-    const auto &n=nodes[node];
-    if(!overlaps(range,n.lo,n.hi)) return;
-    if(!n.size) {
-        visit(n.first,f,part,range,moving);visit(n.first+1,f,part,range,moving);
-        return;
-    }
-    for(int k=n.first;k<n.first+n.size;++k) {
-        const int g=faces[k];
-        if(g<=f) continue;
-        const bool same=part==points[triangles[g*3]].part;
-        if(same ? !self : !between) continue;
-        const Box b=geometry[g].bounds;
-        if(overlaps(range,b.lo,b.hi)) pair(f,g,moving,same);
-    }
-}
+#include "pairs.h"
 // Respect the skin-facing side of an existing body constraint. Fabric
 // pushes have a separate budget and cannot spend the body's clearance.
 V protect(int i,V d) {
@@ -399,7 +388,7 @@ V protect(int i,V d) {
         auto &cache=cloth::points[p.row-panelLinks];
         if(cache.protectedGap< -1.e19f) {
             cache.next={};
-            cache.protectedGap=cloth::distance(p.base,cache.next);
+            cache.protectedGap=cloth::sample(p.row-panelLinks,p.base,cache.next);
         }
         before=cache.protectedGap;
         n=cache.next;
@@ -414,33 +403,15 @@ V protect(int i,V d) {
 // A common translation of the start positions preserves all relative
 // trajectories. Tighten swept boxes when the whole rig moves together.
 // The exact hit test still uses unmodified full-resolution positions.
-bool possible(bool moving) {
+void prepareDrift(bool moving) {
     drift={};
-    if(!total) return false;
+    if(!moving)return;
     const int count=rows();
-    if(moving) {
-        for(int k=0;k<count;++k) {
-            const int i=target(k);
-            drift+=world[i]-last[i];
-        }
-        drift=drift*(1.f/count);
-    }
-    if(self || np>128) return true;
-    const V inf={1.e30f,1.e30f,1.e30f},pad={gap,gap,gap};
-    std::fill_n(garmentBounds,np,Box{inf,inf*(-1.f)});
     for(int k=0;k<count;++k) {
         const int i=target(k);
-        if(!points[i].layer) continue;
-        auto &b=garmentBounds[points[i].part];
-        const V a=world[i],prior=moving ? last[i]+drift : a;
-        b.lo=low(b.lo,low(a,prior));b.hi=high(b.hi,high(a,prior));
+        drift+=world[i]-last[i];
     }
-    for(int i=0;i<np;i++) {
-        const Box &b=garmentBounds[i];
-        if(b.lo.x>b.hi.x) continue;
-        for(int j=0;j<i;j++) if(overlaps(garmentBounds[j],b.lo-pad,b.hi+pad)) return true;
-    }
-    return false;
+    drift=drift*(1.f/count);
 }
 // Use the barycentric velocity of the actual body triangle. Fitted
 // fabric has a fixed anchor. Loose clothing can slide to a different
@@ -526,6 +497,7 @@ void solve(bool moving) {
         const int i=target(k);
         auto &p=points[i];
         p.flags=0;p.base=world[i];p.skin=p.shift={};
+        if(grip>0 && sweep::active)projected[i]=world[i];
         if(k>=panelLinks) cloth::points[k-panelLinks].protectedGap=-1.e20f;
         p.free=k<panelLinks ? mobility(i) : cloth::points[cloth::root(k-panelLinks)].free;
     }
@@ -543,35 +515,59 @@ void solve(bool moving) {
             points[i].base=world[i];
         }
     }
-    if(!mode || !hasPairs || !possible(moving)) return;
-    const V pad={gap,gap,gap};
+    if(!mode || !hasPairs || !total) return;
+    prepareDrift(moving);
+    const bool layered=between && groupCount>1;
+    const bool stack=layered && mode==2 && __builtin_popcount(unsigned(layerMask))>=3;
+    const float epsilon=1.e-6f;
     int budget=passes;
-    for(int pass=0;pass<budget && total;++pass) {
+    for(int pass=0;pass<budget;++pass) {
         critical=false;
         if(pass>=passes) points[target(0)].flags+=512;
+        if(layered) bounds(moving);
+        for(int j=0;j<groupCount;j++)panels[groups[j]].ready=false;
         for(int k=0;k<count;++k) {
             auto &p=points[target(k)];
             p.sum={};p.votes=0;
         }
-        refit(moving);
-        for(int j=0;j<total;++j) {
-            const int f=faces[j];
-            const Box b=geometry[f].bounds;
-            visit(0,f,points[triangles[3*f]].part,{b.lo-pad,b.hi+pad},moving);
-        }
-        if(mode!=2) break;
+        cascade=stack;
         bool changed=false;
-        for(int k=0;k<count;++k) {
-            const int i=target(k);
-            auto &p=points[i];
-            if(p.votes<=0) continue;
-            const V candidate=p.shift+p.sum*(1.f/p.votes);
-            const float maxPush=cap*p.free;
-            if(dot(candidate,candidate)>maxPush*maxPush) p.flags|=8;
-            const V d=protect(i,limit(candidate,maxPush));
-            changed|=dot(d-p.shift,d-p.shift)>0;
-            p.shift=d;
+        // Read the same positions for the entire pass. Same-tier garments
+        // share the response. Only finalized lower-tier shifts propagate.
+        for(int first=0;first<groupCount;) {
+            const int level=panels[groups[first]].layer;
+            int end=first+1;
+            while(end<groupCount && (!stack || panels[groups[end]].layer==level))++end;
+            for(int j=first;j<end;j++) {
+                auto &a=panels[groups[j]];
+                if(self && a.end-a.first>1) {
+                    refit(a,moving);
+                    collideNodes(a.root,a.root,true,moving,true);
+                }
+                if(!layered)continue;
+                for(int k=j-1;k>=0;k--) {
+                    auto &b=panels[groups[k]];
+                    if(!near(a,b,gap+epsilon))continue;
+                    refit(a,moving);refit(b,moving);
+                    collideNodes(a.root,b.root,false,moving,near(a,b,epsilon));
+                }
+            }
+            if(mode!=2)break;
+            for(int k=0;k<count;++k) {
+                const int i=target(k);
+                auto &p=points[i];
+                if((stack && p.layer!=level)||p.votes<=0) continue;
+                const V candidate=p.shift+p.sum*(1.f/p.votes);
+                const float maxPush=cap*p.free;
+                if(dot(candidate,candidate)>maxPush*maxPush) p.flags|=8;
+                const V d=protect(i,limit(candidate,maxPush));
+                p.sum=d-p.shift;
+                changed|=dot(p.sum,p.sum)>0;
+                p.shift=d;
+            }
+            first=end;
         }
+        cascade=false;
         if(!changed) break;
         moved=true;
         if(adaptive && critical && pass+1==budget && budget<passes+2) ++budget;
@@ -581,14 +577,17 @@ void solve(bool moving) {
         }
     }
     if(proxy::reduced) expand(moved);
-    if(refine::count>1) refine::run(moving);
+    if(refine::count>1) refine::run(moving,moved);
 }
 void apply(bool tick,bool measure) {
     if(!active()) return;
     const bool run=tick || !ready;
-    if(run) solve(tick && ready);
+    if(run) {
+        solve(tick && ready);
+        if(sweep::active && contactMode==2 && correcting())guardBody();
+    }
     report={};
-    if(rows()) report.extra=points[target(0)].flags>>9;
+    if(rows()) report.extra=(points[target(0)].flags>>9)&127;
     for(int k=0;k<rows();++k) {
         const int i=target(k);
         auto &p=points[rep[i]];
@@ -600,11 +599,13 @@ void apply(bool tick,bool measure) {
             if(k<panelLinks) sweep::remeasure=true;
             else {
                 V n={};
-                gaps[i].after=cloth::distance(world[i],n);
+                gaps[i].after=cloth::sample(k-panelLinks,world[i],n);
             }
         }
         if(rep[i]!=i) continue;
         if(tick && correcting() && k>=panelLinks) cloth::points[k-panelLinks].lift+=delta(i);
+        if(p.flags&edgeStop) ++report.edges;
+        if(p.flags&bodyStop) ++report.guarded;
         if(p.flags&128) ++report.refined;
         if(p.flags&256) ++report.danger;
         if(p.flags&32) ++report.dragged;
@@ -674,6 +675,8 @@ EMSCRIPTEN_KEEPALIVE float ch_fabric_info(int field) {
         case 13:return r.extra;
         case 14:return r.danger;
         case 15:return fabric::refine::skipped;
+        case 16:return r.edges;
+        case 17:return r.guarded;
         default:return 0;
     }
 }

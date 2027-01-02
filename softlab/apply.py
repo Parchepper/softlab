@@ -152,9 +152,9 @@ class _Update:
         obj.data.update()
 
 
-def _plan_bake(context, binding, source, path, receipt):
+def _plan_bake(context, binding, source, path, receipt, batch=None, preflight=False):
     # Resolve and validate every destination before adding even a Basis key.
-    plans = prepare(context, binding, source, path, receipt)
+    plans = prepare(context, binding, source, path, receipt, batch, preflight)
     origin = binding.origin(receipt)
     action = playback.source_for(origin)
     rig = next(o for o in context.scene.objects if uid(o) == binding.rig_id)
@@ -175,14 +175,19 @@ def _plan_bake(context, binding, source, path, receipt):
     return rig, origin, action, updates, retire, muted
 
 
-def preflight_bake(context, binding, source, path, receipt):
-    # Discard coordinates here. A move set should never require the sum of
-    # every expanded animation in temporary memory.
-    _plan_bake(context, binding, source, path, receipt)
+def preflight_bake(context, binding, source, path, receipt, batch=None):
+    _plan_bake(context, binding, source, path, receipt, batch, preflight=True)
 
 
-def apply_bake(context, binding, source, path, receipt):
-    rig, origin, action, updates, retire, muted = _plan_bake(context, binding, source, path, receipt)
+def refresh_bakes(context):
+    playback.refresh()
+    scene = context.scene
+    scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
+    context.view_layer.update()
+
+
+def apply_bake(context, binding, source, path, receipt, batch=None):
+    rig, origin, action, updates, retire, muted = _plan_bake(context, binding, source, path, receipt, batch)
     staged = []
     with playback.suspended():
         try:
@@ -204,8 +209,6 @@ def apply_bake(context, binding, source, path, receipt):
             obj.data.update()
         # A bake for a stashed clip must not switch the user's current action.
         playback.select_mode(rig, origin.key)
-    playback.refresh()
-    scene = context.scene
-    scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
-    context.view_layer.update()
+    if batch is None:
+        refresh_bakes(context)
     return sum(len(u.names) for u in updates), len(updates), float(updates[0].frames[0]), float(updates[0].frames[-1])

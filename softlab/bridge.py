@@ -91,7 +91,52 @@ def check_project(path):
             raise ValueError(error)
     return path
 
-MAX_REGIONS = 84 * MIB  # 16 full Float32 masks, base64 encoded, plus metadata
+MAX_REGIONS = 96 * MIB  # Shared with the project manifest cap. Includes clothing pins.
+
+
+def _region_bytes(doc):
+    return json.dumps(doc, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf8')
+
+
+def _merge_masks(doc, previous):
+    """Restore omitted mask bytes from this session only, never from a client path."""
+    setup = doc['setup']
+    base = doc.get('baseRevision')
+    if 'baseRevision' in doc:
+        if (not previous or type(base) is not int or base != previous['revision']
+                or previous['layout'] != doc['layout']
+                or previous['setup']['vertices'] != setup['vertices']):
+            return None
+        old = previous['setup']
+    else:
+        old = {}
+    extra = 0
+
+    def merge(item, prior):
+        nonlocal extra
+        if not isinstance(item, dict):
+            raise ValueError
+        if 'reuse' not in item:
+            if (item.get('encoding') not in ('full', 'pairs') or not isinstance(item.get('data'), str)
+                    or len(item['data']) > 4 * math.ceil(setup['vertices'] * 4 / 3)
+                    or not item['data'].isascii()):
+                raise ValueError
+            return item
+        if (not prior or item['reuse'] is not True or 'data' in item or 'encoding' in item):
+            raise ValueError
+        copy = dict(item)
+        del copy['reuse']
+        copy.update(encoding=prior['encoding'], data=prior['data'])
+        extra += len(copy['data']) + 40
+        return copy
+
+    before = old.get('regions', ())
+    items = [merge(item, before[i] if i < len(before) else None)
+             for i, item in enumerate(setup['regions'])]
+    merged = dict(setup, regions=items)
+    if 'clothingPins' in setup:
+        merged['clothingPins'] = merge(setup['clothingPins'], old.get('clothingPins'))
+    return dict(revision=doc['revision'], layout=doc['layout'], setup=merged), extra
 
 
 def atomic_json(path, value):
@@ -211,6 +256,8 @@ class LocalServer(ThreadingHTTPServer):
         self.target = config.get('target') if self.can_apply else None
         self.regions = (work / 'regions.json').is_file()
         self.region_lock = threading.Lock()
+        self.region_upload = threading.Lock()
+        self.current_regions = None  # At most one reconstructed snapshot, for Reopen.
         self.revision = 0
         self.upload = threading.Lock()
         self.receipts = {}
@@ -418,7 +465,8 @@ class Request(BaseHTTPRequestHandler):
             return self.reply(200, status)
         if self.path == '/regions' and s.regions:
             with s.region_lock:
-                data = (s.work / 'regions.json').read_bytes()
+                data = (_region_bytes(s.current_regions) if s.current_regions is not None
+                        else (s.work / 'regions.json').read_bytes())
             self.headers_for(200, 'application/json', len(data))
             self.wfile.write(data)
             return
@@ -460,6 +508,7 @@ class Request(BaseHTTPRequestHandler):
             revision = doc['revision']
             setup = doc['setup']
             if (len(body) != length or type(revision) is not int or not isinstance(doc['layout'], list)
+                    or not isinstance(setup['regions'], list) or type(setup['vertices']) is not int
                     or len(doc['layout']) > 4096 or setup['format'] != 'myolab-regions-v2'
                     or not 0 < setup['vertices'] <= 1000000 or not 1 <= len(setup['regions']) <= 16):
                 raise ValueError
@@ -470,14 +519,33 @@ class Request(BaseHTTPRequestHandler):
             if revision != s.revision + 1:
                 return self.reply(409, {'error': 'Another tab synced regions. Save a JSON backup and reopen.'})
             try:
+                if 'baseRevision' in doc:
+                    # Blender may still be processing an older revision. A full
+                    # snapshot can safely supersede it, a patch cannot.
+                    try:
+                        ack = json.loads((s.work / 'regions-ack.json').read_text('ascii'))
+                    except (OSError, ValueError):
+                        ack = {}
+                    if (ack.get('revision') != s.revision or ack.get('error') or not s.current_regions):
+                        return self.reply(200, {'full': True})
+                merged = _merge_masks(doc, s.current_regions)
+                if merged is None:
+                    return self.reply(200, {'full': True})
+                snapshot, extra = merged
+                if length + extra > MAX_REGIONS and len(_region_bytes(snapshot)) > MAX_REGIONS:
+                    return self.reply(413, {'error': 'Region data exceeds the transfer limit.'})
+            except (ValueError, TypeError, KeyError, RecursionError):
+                return self.reply(422, {'error': 'Invalid mask update. Sync again to send all masks.'})
+            try:
                 tmp = s.work / 'regions.part'
                 tmp.write_bytes(body)
                 os.replace(tmp, s.work / 'regions.json')
                 atomic_json(s.work / 'regions-revision.json', dict(revision=revision))
                 s.revision = revision
+                s.current_regions = snapshot
             except OSError:
                 return self.reply(507, {'error': 'Cannot stage regions. Use Save setup for a backup.'})
-        self.reply(200, {'revision': revision})
+        self.reply(200, {'revision': revision, 'maskPatches': 1})
 
     def put_presets(self):
         s = self.server
@@ -555,7 +623,14 @@ class Request(BaseHTTPRequestHandler):
                 return self.reply(507, {'error': 'Could not save the layout preference.'})
             return self.reply(200, {})
         if self.path == '/regions':
-            return self.put_regions()
+            # Limit large concurrent uploads. Revision checks are still
+            # performed under region_lock before an edit becomes visible.
+            if not s.region_upload.acquire(blocking=False):
+                return self.reply(409, {'error': 'Another sync is arriving. Retry shortly.'})
+            try:
+                return self.put_regions()
+            finally:
+                s.region_upload.release()
         if self.headers.get('Content-Type') != 'model/gltf-binary' or 'Transfer-Encoding' in self.headers:
             return self.reply(415, {'error': 'Expected a GLB file.'})
         try:

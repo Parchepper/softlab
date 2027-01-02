@@ -142,11 +142,33 @@ void install(int n) {
     cached=buildEdges();
     reset();
 }
+// Tilted skin patches can fit a very large number of vertices inside
+// their axis-aligned bounds. Project each leaf onto a shared normal once
+// per pose. All its corners participate, even on bends and open hems.
+struct Slab { V axis; float bottom,top; };
+Slab *slabs;
+bool useSlabs;
+// A second, orthogonal set of enclosing boxes cuts away the empty
+// corners on sloping or bent body patches. All three axes have length
+// three. Only use this optional workspace when there are enough queries
+// to pay for the additional refit. Swept queries keep their own bounds.
+struct Patch { V lo,hi; };
+Patch *patches;
+bool usePatches;
+inline V diagonal(V p) {
+    const float t=2*(p.x+p.y+p.z);
+    return {t-3*p.x,t-3*p.y,t-3*p.z};
+}
 // Bottom-up refit. The current body includes secondary motion and morphs.
+bool staleBounds;
 void refit(bool body=true) {
+    staleBounds=!body;
+    useSlabs=body && slabs && size>=256;
+    usePatches=useSlabs && patches && size>=2048;
     for(int id=surface::used-1;id>=0;--id) {
         auto &node=surface::nodes[id];
         V lo={1.e30f,1.e30f,1.e30f},hi=lo*(-1);
+        Patch extra{lo,hi};
         const auto include=[&](V p) {
             lo={min(lo.x,p.x),min(lo.y,p.y),min(lo.z,p.z)};
             hi={max(hi.x,p.x),max(hi.y,p.y),max(hi.z,p.z)};
@@ -156,7 +178,31 @@ void refit(bool body=true) {
             lo={min(a.lo.x,b.lo.x),min(a.lo.y,b.lo.y),min(a.lo.z,b.lo.z)};
             hi={max(a.hi.x,b.hi.x),max(a.hi.y,b.hi.y),max(a.hi.z,b.hi.z)};
         } else {
-            eachVertex(node,body,[&](int i){include(world[i]);});
+            if(useSlabs) {
+                const int *t=indexBuffer+3*surface::order[node.first];
+                const V a=world[t[0]];
+                const V axis=normalized(cross(world[t[1]]-a,world[t[2]]-a));
+                float bottom=1.e30f,top=-1.e30f;
+                eachVertex(node,body,[&](int i){
+                    include(world[i]);
+                    if(usePatches) {
+                        const V x=diagonal(world[i]);
+                        extra.lo={min(extra.lo.x,x.x),min(extra.lo.y,x.y),min(extra.lo.z,x.z)};
+                        extra.hi={max(extra.hi.x,x.x),max(extra.hi.y,x.y),max(extra.hi.z,x.z)};
+                    }
+                    const float d=dot(world[i],axis);
+                    bottom=min(bottom,d);top=max(top,d);
+                });
+                slabs[id]={axis,bottom,top};
+            } else eachVertex(node,body,[&](int i){include(world[i]);});
+        }
+        if(usePatches) {
+            if(!node.size) {
+                const auto &a=patches[node.first],&b=patches[node.first+1];
+                extra.lo={min(a.lo.x,b.lo.x),min(a.lo.y,b.lo.y),min(a.lo.z,b.lo.z)};
+                extra.hi={max(a.hi.x,b.hi.x),max(a.hi.y,b.hi.y),max(a.hi.z,b.hi.z)};
+            }
+            patches[id]=extra;
         }
         node.lo=lo;node.hi=hi;
     }
@@ -168,7 +214,24 @@ inline float distance(V pos,V &out,surface::Link *hit=nullptr) {
     float d2=radius*radius;
     surface::Link best={0,-1,0,0};
     if(!surface::used || surface::boxDistance(surface::nodes[0],pos)>d2) return 1.e20f;
-    surface::nearest(0,pos,best,d2);
+    if(useSlabs) {
+        const float pad=2.e-6f*(1+std::abs(pos.x)+std::abs(pos.y)+std::abs(pos.z));
+        const V query=diagonal(pos);
+        surface::nearest(0,pos,best,d2,[&](int id){
+            if(usePatches) {
+                const auto &a=patches[id];
+                const V d={clamp(query.x,a.lo.x,a.hi.x)-query.x,
+                           clamp(query.y,a.lo.y,a.hi.y)-query.y,
+                           clamp(query.z,a.lo.z,a.hi.z)-query.z};
+                if(dot(d,d)>d2*9+pad*(1+radius*36))return false;
+            }
+            if(!surface::nodes[id].size) return true;
+            const auto &s=slabs[id];
+            const float x=dot(pos,s.axis);
+            const float q=max(x-s.top,s.bottom-x)-pad;
+            return q<=0 || q*q<=d2;
+        });
+    } else surface::nearest(0,pos,best,d2);
     if(best.face<0) return 1.e20f;
     if(hit) *hit=best;
     const int *tri=indexBuffer+3*best.face;
@@ -184,6 +247,43 @@ inline float distance(V pos,V &out,surface::Link *hit=nullptr) {
     if(dot(out,face)<.08f) { out=face; return length; }
     return sign*length;
 }
+// A single tick can request the same nearest skin point during the
+// discrete, swept, fabric and reporting passes. Reuse an exact query
+// only for identical coordinates under the same animated body.
+struct Probe { V pos,axis; float gap; };
+Probe *probes;
+void layoutProbes() {
+    probes=nullptr;
+    if(capacity && top+16+sizeof(Probe)*capacity<=510u*1024*1024)
+        probes=reserve<Probe>(73,capacity);
+    slabs=nullptr;useSlabs=false;
+    if(capacity>=256 && top+16+sizeof(Slab)*(nf/2+2)<=510u*1024*1024)
+        slabs=reserve<Slab>(74,nf/2+2);
+    patches=nullptr;usePatches=false;
+    if(capacity>=2048 && slabs && top+16+sizeof(Patch)*(nf/2+2)<=510u*1024*1024)
+        patches=reserve<Patch>(75,nf/2+2);
+}
+inline bool sameProbe(int k,V pos) {
+    if(!probes || probes[k].gap< -1.e19f)return false;
+    const V p=probes[k].pos;
+    return p.x==pos.x && p.y==pos.y && p.z==pos.z;
+}
+inline float sample(int k,V pos,V &axis) {
+    if(sameProbe(k,pos)) {
+        axis=probes[k].axis;
+        return probes[k].gap;
+    }
+    // A UV seam can generate multiple rows at exactly the same position.
+    // Check coordinates too, as painted seams may diverge.
+    const int owner=root(k);
+    if(owner<k && sameProbe(owner,pos)) {
+        probes[k]=probes[owner];axis=probes[k].axis;return probes[k].gap;
+    }
+    axis={};
+    const float gap=distance(pos,axis);
+    if(probes)probes[k]={pos,axis,gap};
+    return gap;
+}
 void collide(bool display,bool integrate=false,bool measure=true) {
     if (!size) return;
     if (contactMode) refit();
@@ -195,7 +295,8 @@ void collide(bool display,bool integrate=false,bool measure=true) {
         V lift={};
         if (contactMode) {
             V n={};
-            const float gap=distance(pos,n);
+            if(probes)probes[k].gap=-1.e20f;
+            const float gap=sample(k,pos,n);
             const float amount=max(0.f,goalGap(i)-gap);
             if (contactMode==2) {
                 lift=n*(min(contactCap,amount)*free);
@@ -203,11 +304,11 @@ void collide(bool display,bool integrate=false,bool measure=true) {
                     // A second skin face may become closest at an elbow.
                     // Accept a retry only when the signed gap improves.
                     V out={};
-                    float d=distance(pos+lift,out);
+                    float d=sample(k,pos+lift,out);
                     for(int pass=0;d<-.001f*mm && pass<2;pass++) {
                         const V candidate=limit(lift+out*((goalGap(i)-d)*free),contactCap*free);
                         V axis={};
-                        const float next=distance(pos+candidate,axis);
+                        const float next=sample(k,pos+candidate,axis);
                         if(next<=d || dot(candidate,n)+mm*.0002f<amount*free) break;
                         lift=candidate;d=next;out=axis;
                     }
@@ -215,7 +316,7 @@ void collide(bool display,bool integrate=false,bool measure=true) {
             }
             if(display) {
                 gaps[i].before=gap;
-                gaps[i].after=measure && amount>0 && contactMode==2 ? distance(pos+lift,n) : gap;
+                gaps[i].after=measure && amount>0 && contactMode==2 ? sample(k,pos+lift,n) : gap;
                 contactFlags[i]=0;
                 if (deficit(gap,goalGap(i))>0) {
                     markContact(i,gap);

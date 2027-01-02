@@ -48,9 +48,8 @@ function inspect(buffer) {
       fail('One of the mesh buffers exceeds the editor limit.');
   // Lightweight file identity for rejecting an unrelated weight preset.
   let key = 2166136261;
-  for (const byte of new Uint8Array(buffer)) {
-    key = Math.imul(key ^ byte, 16777619);
-  }
+  const bytes = new Uint8Array(buffer);
+  for (let i=0; i<bytes.length; ++i) key = Math.imul(key ^ bytes[i], 16777619);
   return buffer.byteLength + '-' + (key >>> 0).toString(16);
 }
 function bounds(p) {
@@ -65,7 +64,7 @@ function bounds(p) {
     }
   return { center: lo.map((x, k) => (hi[k] + x) * 0.5), size: lo.map((x, k) => hi[k] - x) };
 }
-function collect(scene) {
+function collect(scene, verification) {
   const parts = [],
     bones = [],
     ids = new Map(),
@@ -102,7 +101,7 @@ function collect(scene) {
     }
     const material = mesh.material,
       map = material.map;
-    if (map?.image && attr.uv && !textures.has(map)) {
+    if (!verification && map?.image && attr.uv && !textures.has(map)) {
       const img = map.image;
       const scale = Math.min(1, 2048 / Math.max(img.width, img.height));
       const w = Math.max(1, Math.round(img.width * scale)),
@@ -144,9 +143,9 @@ function collect(scene) {
   if (!n) fail('No visible triangle meshes were found in the default scene.');
   return { parts, bones, rigged, textures, skipped, n, f, nMatrices, texels };
 }
-function allocate(e, model) {
+function allocate(e, model, verification) {
   const { n, f, parts, nMatrices, texels } = model;
-  const end = e.ch_layout(n, f, parts.length, nMatrices, texels);
+  const end = e.ch_layout(n, f, parts.length, nMatrices, texels, +verification);
   if (!end || end > 510 * 1024 * 1024)
     fail(
       'This model is too large. Try a lower-detail GLB under 1 million vertices and 2 million triangles.',
@@ -163,8 +162,8 @@ function allocate(e, model) {
     joints: view(I, 2, 4 * n),
     weights: view(F, 3, 4 * n),
     matrices: view(F, 4, nMatrices * 16),
-    colors: view(U, 5, n),
-    uvs: view(F, 6, n * 2),
+    colors: verification ? null : view(U, 5, n),
+    uvs: verification ? null : view(F, 6, n * 2),
     meta: view(I, 7, 10 * parts.length),
     tex: view(U, 8, texels),
     mask: view(F, 9, n),
@@ -178,8 +177,8 @@ function allocate(e, model) {
     overlay: view(U, 40, n),
     overlayVersion: 0,
     accent: [61, 249, 181],
-    previewIndices: e.ch_normals ? view(U, 30, 3 * f) : null,
-    previewRanges: e.ch_normals ? view(I, 31, 2 * parts.length) : null,
+    previewIndices: !verification && e.ch_normals ? view(U, 30, 3 * f) : null,
+    previewRanges: !verification && e.ch_normals ? view(I, 31, 2 * parts.length) : null,
   };
 }
 function fill(model, s) {
@@ -257,6 +256,7 @@ function fill(model, s) {
       const existing = cache.get(key);
       s.rep[k] = existing ?? k;
       if (existing === undefined) cache.set(key, k);
+      if (!s.colors) continue;
       color.copy(material.color || new Color(1, 1, 1));
       let alpha = material.opacity ?? 1;
       if (attr.color) {
@@ -280,7 +280,7 @@ function fill(model, s) {
   }
 }
 export class Rig {
-  static async load(buffer, fileName, wasm) {
+  static async load(buffer, fileName, wasm, {verification = false} = {}) {
     const id = inspect(buffer);
     const manager = new LoadingManager();
     manager.setURLModifier((url) => {
@@ -293,8 +293,14 @@ export class Rig {
       missingTexture = true;
     };
     const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
+    // Verification needs skin, transforms, morphs and topology. Prevent
+    // the loader from decoding images or allocating preview textures.
+    if (verification) loader.register(parser => {
+      parser.loadTexture = () => Promise.resolve(null);
+      return {name:'SoftLabGeometryOnly', loadTexture:parser.loadTexture};
+    });
     const gltf = await loader.parseAsync(buffer, '');
-    const model = collect(gltf.scene);
+    const model = collect(gltf.scene, verification);
     // Recover the source node, even when the same mesh was instanced
     // several times and GLTFLoader cloned a group of primitives.
     const parser = gltf.parser,
@@ -314,7 +320,7 @@ export class Rig {
     }
     const e = new WebAssembly.Instance(wasm, {}).exports;
     e._initialize?.();
-    const arrays = allocate(e, model);
+    const arrays = allocate(e, model, verification);
     fill(model, arrays);
     const self = new Rig();
     Object.assign(self, model, arrays, {
@@ -361,7 +367,8 @@ export class Rig {
     self.restPose = self.pose.slice();
     for (const p of self.parts) p.reflected = p.mesh.matrixWorld.determinant() < 0;
     if (!e.ch_setup()) fail('The mesh has invalid connectivity.');
-    await preparePreview(self);
+    if (verification) self.previewFaces = 0;
+    else await preparePreview(self);
     self.totalSelected = 0;
     self.soloIndex = -1;
     self.visibility = new MeshVisibility(self.parts);
@@ -439,8 +446,7 @@ export class Rig {
         }
       }
     }
-    for (let i = 0; i < this.matrices.length; ++i)
-      if (!Number.isFinite(this.matrices[i])) fail('The skeleton contains an invalid transform.');
+    if (!this.e.ch_pose_ok()) fail('The skeleton contains an invalid transform.');
     if (recording) this.e.ch_bake_skin();
     else this.e.ch_skin();
   }

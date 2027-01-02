@@ -17,6 +17,9 @@ const fake=(n,fast=true)=>({parts:n.map(v=>({v,faces:2*v})),e:{ch_proxy_availabl
 assert.equal(recommend(fake([500]),['garment']).detail,'full');
 assert.equal(recommend(fake([6000,30000]),['garment','skirt'],[,{layer:0}]).detail,'balanced');
 assert.equal(recommend(fake([25000]),['cape']).detail,'fast');
+assert.equal(recommend(fake([4100,3400,3200]),['cape','garment','garment']).detail,'fast');
+assert.equal(recommend(fake([4100,3400,3200]),['cape','garment','garment'],[,,{layer:0}]).detail,'balanced');
+assert.match(advice({fabric:{guarded:2,firstGuarded:.25}}),/0.250 s/);
 assert.equal(recommend(fake([25000],false),['cape']).detail,'full');
 assert.deepEqual(summarize([16,20,12,32]),{frames:4,fps:50,seconds:.08,median:18,p95:32});
 assert.match(advice({fabric:{danger:2,firstTight:.7}}),/0.700 s/);

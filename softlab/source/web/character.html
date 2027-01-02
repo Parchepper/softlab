@@ -64,6 +64,7 @@
               </select>
               <button type="button" id="clearCache">Clear</button>
             </div>
+            <div class="cacheFast"><label class="toggle" title="Keep exact cloth poses and contact maps with solver checkpoints. Turn off for more checkpoints in the same memory."><input id="viewCache" type="checkbox" role="switch" checked><span class="track"></span>Fast clothing replay</label></div>
             <div class="loopTitle"><strong>Preview loop</strong><span id="rangeReadout"></span></div>
             <p>Set the start and end at the playhead. Bakes use the full clip.</p>
             <div class="loopActions">
@@ -691,7 +692,7 @@
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
     <h2 id="surfaceTitle">Bind clothing</h2>
-    <span class="surfaceTag">2.0.0 · Beta 2.1</span>
+    <span class="surfaceTag">2.0.0 · Beta 4</span>
   </div>
   <div id="guideSteps">
     <button type="button" id="guidedStart" class="secondary">Guided setup</button>
@@ -777,6 +778,8 @@
   <h3>Fabric collisions</h3>
   <p>Start with <strong>Detect only</strong> and turn on <strong>Show visualization → Fabric contacts</strong>. Violet marks a fold within one part. Turquoise marks different parts touching. Yellow means motion was blocked by pins or skin. Orange marks the push limit. Counts refer to vertices contacted during the current solver tick.</p>
   <p>Choose <strong>Auto correct</strong> to separate the surfaces. Use Self-collision for folds and Between garments for separate mesh parts. Select a Fabric part and give a coat a higher Collision layer than its lining. Equal layers share the push. Exclude skips both fabric checks on that part. Layers decide which piece moves. Start with the clothing on the correct side.</p>
+  <p><strong>Three or more layers.</strong> Set the lining to 1, the next garment to 2 and the coat to 3 or 4. Inner corrections now carry through the stack in the same pass. For a dense outfit, preview with Fast and Adaptive refinement, then compare the closest folds in Balanced or Full mesh.</p>
+  <p>Fabric checks follow moving edges as well as corners. To protect against a lining pushing a coat into another limb, enable <strong>Body collisions → Auto correct</strong> and <strong>Swept collisions</strong>. When body clearance limits the push, inspect that area with Body crossings and Fabric contacts. The bake summary gives the first affected time.</p>
   <p>Start at a 4 mm gap. Use fewer passes for playback or more to settle crowded folds. Reduce the gap on fine meshes. Inspect the exported motion with Check baked clothing.</p>
   <h3>Adaptive refinement</h3>
   <p>With fabric correction on, deep contacts can trigger up to two extra passes. Fast and Balanced also check the original vertices against nearby garments after transfer, with up to two local corrections. The fabric map marks refined areas in blue and severe remaining layer gaps in red. Pins, body clearance and maximum push still take priority. Switch refinement off to compare the fixed pass result.</p>
@@ -823,6 +826,7 @@
   <h3>Scrub with physics</h3>
   <p>Choose an animation or Test sway. Drag the timeline above Play or type a time in seconds. Use the reverse triangle to play backwards. Comma and period step by 1/120 second. The blend graph uses the same playhead.</p>
   <p>The green line shows how far the cache has been built. A new seek can take time on a long clip. Drag somewhere else to change the target or press Escape to stop. Open the cache menu to clear the stored poses, change the memory limit or set a preview loop. Set start and Set end use the current playhead. Full clip restores normal playback.</p>
+  <p>Fast clothing replay stores cloth poses and contact maps alongside physics checkpoints within the memory limit. Turn it off to keep more checkpoints on long clips. Small limits and large outfits can automatically use checkpoints alone.</p>
   <p>After a paint or physics change, pause or scrub to check the updated animation. Nudge and pulls are temporary. Scrub to return to the clean animation. The cache and preview loop stay in this session. Baking simulates the full clip separately, including any requested loop warm-up.</p>
   <h3>Playback speed and detail</h3>
   <p>Auto adjusts detail during motion. Choose Fast for a lighter preview or Full to keep every triangle. Pause to see the full mesh. All modes use the same painted vertices and 120 Hz physics. The triangle count shows the current display mesh. Hover over FPS during playback for CPU timings.</p>

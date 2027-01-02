@@ -27,10 +27,11 @@ def suspended():
         _busy -= 1
 
 
-def source_for(origin):
+def source_for(origin, actions=None):
     if origin.kind != 'ACTION':
         return None
-    source = next((a for a in bpy.data.actions if uid(a) == origin.action_id), None)
+    source = (actions.get(origin.action_id) if actions is not None else
+              next((a for a in bpy.data.actions if uid(a) == origin.action_id), None))
     if source is None or (origin.slot and not any(s.handle == origin.slot for s in source.slots)):
         raise ValueError('The original action or slot was removed. Resend the character.')
     return source

@@ -23,7 +23,7 @@ export function fabricReport(r) {
   const read=r.e.ch_fabric_info;
   return {self:read(0),between:read(1),blocked:read(2),capped:read(3),crossed:read(4),
     moved:read(5),peak:read(6),faces:read(7),dragged:read(9),gripped:read(10),original:read(11),
-    refined:read(12),extra:read(13),danger:read(14),refineSkipped:!!read(15)};
+    refined:read(12),extra:read(13),danger:read(14),refineSkipped:!!read(15),edges:read(16),guarded:read(17)};
 }
 const percent=x=>x===undefined || (Number.isInteger(x) && x>=0 && x<=100);
 const details=['full','balanced','fast'];
@@ -119,15 +119,18 @@ export function surfaceRecipe(layers) {
       return Object.keys(style).length?[...p.slice(0,3),style]:p.slice(0,3);
     });
     const base=surfaceRecipe({...layers,surface:{...opts,parts,contact:opts.contact && body}});
-    return fabricCorrecting(layers) ? [fabric.adaptive===false ? 'fabric-3':'fabric-4',fabric,opts.parts,opts.binding,opts.gap,...base] : base;
+    return fabricCorrecting(layers) ? [fabric.adaptive===false ? 'fabric-5':'fabric-6',fabric,opts.parts,opts.binding,opts.gap,...base] : base;
   }
   if(opts?.binding && (clothActive(layers) || correcting(layers) || activeSurface(layers))) {
     const {binding,...surface}=opts;
     return ['binding-1',binding,...surfaceRecipe({...layers,surface})];
   }
-  if (clothActive(layers)) return [correcting(layers) ? (opts.contact.swept?'cloth-4':'cloth-3') : 'cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
+  // Previously baked animation can be kept, but correction semantics
+  // changed for layered and swept high-friction clothing in Beta 3.
+  const guarded=skinActive(layers) && opts?.contact?.swept;
+  if (clothActive(layers)) return [correcting(layers) ? (guarded?'cloth-5':opts.contact.swept?'cloth-4':'cloth-3') : 'cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
     correcting(layers) ? opts.contact : null];
-  if (correcting(layers)) return [opts.contact.swept?'contact-4':'contact-3',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
+  if (correcting(layers)) return [guarded?'contact-5':opts.contact.swept?'contact-4':'contact-3',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
   if (!activeSurface(layers)) return [];
   const {contact,...legacy}=opts;
   return ['follow-1',legacy];

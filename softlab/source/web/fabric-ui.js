@@ -13,6 +13,15 @@ const legends={
 const nameOf=role=>role[0].toUpperCase()+role.slice(1);
 const fieldId=k=>'cloth'+nameOf(k);
 
+// Camera and brush motion leave diagnostics intact. Tuning contact
+// parameters, re-binding and committing pins bump shapeVersion. An
+// uncommitted pin dab has its own revision to keep the live map accurate.
+export function contactKey(rig) {
+  return [rig.shapeVersion, rig.visibility.version, rig.pinRevision || 0,
+    $('enableRig').checked, $('contactMap').checked, $('contactDisplay').value,
+    $('fabricPart').value, $('fabricOnly').checked].join('/');
+}
+
 export function fabricUI(editor,refresh) {
   const select=$('fabricPart'), override=$('partOverride'), gap=$('partGap');
   const display=$('contactDisplay'), map=$('contactMap'), only=$('fabricOnly');
@@ -80,13 +89,15 @@ export function fabricUI(editor,refresh) {
       if(f.between && included<2) notes.push('Include a second part for garment contact');
       if(f.mode==='correct') notes.push(q.moved+' moved',q.peak.toFixed(1)+' mm peak');
       else notes.push('Checking only');
-      if(q.crossed) notes.push(q.crossed+' crossed');
+      if(q.crossed) notes.push(q.crossed+' vertices in swept contact'+(q.edges?' · '+q.edges+' at moving edges':''));
+      if(q.guarded) notes.push('Body clearance limited the fabric push at '+q.guarded+' vertices');
       if(q.blocked) notes.push(q.blocked+' blocked');
       if(q.capped) notes.push(q.capped+' at limit');
       if(q.extra) notes.push('+'+q.extra+' passes');
       if(q.refined) notes.push(q.refined+' refined');
       if(q.refineSkipped) notes.push('Layer refinement unavailable. Use fewer panels or reduce geometry.');
       if(q.danger) notes.push(q.danger+' vertices under 40% of the gap. Check layer order, pins and push limit.');
+      else if(q.guarded) notes.push('Inspect Body crossings and the fabric gap.');
       else if(q.blocked) notes.push('Check pins or body clearance.');
       else if(q.capped) notes.push('Inspect tight areas before raising Max fabric push.');
     }

@@ -3035,6 +3035,7 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
 .cacheSheet > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .cacheSheet strong { color: #fff; font-size: 13px; }
 .cacheSheet p { font: inherit; line-height: 1.4; margin: 6px 0 10px; color: #c5cbd1; }
+.cacheSheet .cacheFast { margin-top: 10px; }
 .cacheSheet .loopTitle { margin-top: 13px; border-top: 1px solid #ffffff21; padding-top: 13px; }
 #cacheMenu .cacheSheet button, #cacheLimit {
   height: 25px; min-height: 0; padding: 0 8px; color: #eee; line-height: normal;

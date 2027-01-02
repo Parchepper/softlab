@@ -1,18 +1,20 @@
-# SoftLab 2.0.0 Beta 2.1 for Blender
+# SoftLab 2.0.0 Beta 4 for Blender
 
-**[Download the Beta 2.1 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-2.1.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.2.1) · [Source and tests](../softlab/source/README.md#rebuild)
+**[Download the Beta 4 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-4.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.4) · [Source and tests](../softlab/source/README.md#rebuild)
 
-Install **SoftLab-2.0.0-Beta-2.1.zip** from the link above or under **Assets** on the release page. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
+Install **SoftLab-2.0.0-Beta-4.zip** from the link above or under **Assets** on the release page. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
 
-**ZIP SHA-256** `7b79d3fa87dca3c8d763ad45b67663542a62c9da4377d15c878bbcb6c260519a`
+**ZIP SHA-256** `f0b770d3151f59badb510693f30231744c989cc1269408b41c9121a16efeca6d`
 
-Earlier builds · [Beta 1 (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true) · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
+Earlier builds · [Beta 2.1 (.zip)](./SoftLab-2.0.0-Beta-2.1.zip?raw=true) · [Beta 1 (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true) · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
 ## Install or update
 
-1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 2.1 uses the existing extension ID. Keep the ZIP intact.
+1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 4 uses the existing extension ID. Keep the ZIP intact.
 2. In Blender 5.3, open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica · Layered Cape** to test clothing or **Mica** for the original Wave and Hop exercises.
+
+**Upgrading from Beta 2.1 or Beta 3.** Reopen a saved project, then try [Fast clothing replay](#manage-the-playback-cache) and [measure playback](#measure-playback). The preview cache fills during this session. Existing shape keys stay intact. Review fast movements and layered outfits, then rebake clips where you want the updated collision response.
 
 **Upgrading from Beta 1.** Reopen an existing project and use **Hide outfit** to try the new visibility controls. Rebuild affected bakes for the new collision corrections. Keep earlier bakes until you have reviewed the result.
 
@@ -151,7 +153,7 @@ Use **Fabric collisions** on fitted or loose pieces. Use **Body collisions** to 
 
 ### Choose which layer moves
 
-For a lined cape, select the lining under **Fabric part** and set **Collision layer** to 1. Give the outer shell layer 2. During contact the shell moves while the lining keeps its own motion. Start with the layers arranged in the right order. Layer numbers set which part yields and cannot untangle an outfit.
+SoftLab skips pairs of garments that cannot make contact during the current tick. It follows moving edges and checks whether a push from another layer would drive the cloth into the body. For a lined cape, select the lining under **Fabric part** and set **Collision layer** to 1. Give the outer shell layer 2. During contact the shell moves while the lining keeps its own motion. Start with the layers arranged in the right order. Layer numbers set which part yields and cannot untangle an outfit.
 
 | Control | Starting value | How to adjust it |
 | --- | --- | --- |
@@ -195,7 +197,7 @@ Reduced detail can miss contact or bridge a gap. Preview and bake use the select
 
 ## Adaptive refinement
 
-In Beta 2.1, **Fast** and **Balanced** skip patches outside the contact range during refinement. Dense loose garments also reuse structural edge lengths. For a detailed outfit, start with **Fast** and keep **Adaptive refinement** on. Compare the most demanding frames in **Balanced** before baking.
+**Fast** and **Balanced** skip patches outside the contact range during refinement. Dense loose garments also reuse structural edge lengths. For a detailed outfit, start with **Fast** and keep **Adaptive refinement** on. Compare the most demanding frames in **Balanced** before baking.
 
 With **Fabric collisions → Auto correct** active, leave **Adaptive refinement** on for close layers. Deep contacts can trigger up to two extra solver passes. With **Fast** or **Balanced**, SoftLab also checks the original vertices against nearby garments after transferring the corrections. Very close vertices can receive up to two local adjustments. This work can increase frame time.
 
@@ -304,6 +306,7 @@ Single bakes, batches and **One GLB · Godot** use each animation’s settings. 
 
 The green line tracks the first simulation pass. A jump into a new part of a long clip can take a few seconds. Drag to another time to change the target or press **Esc** to stop at the latest computed pose. To prepare a whole clip, drag to the end and wait for **Cached**.
 
+- **Fast clothing replay** is enabled by default. It saves the cloth pose, contact maps and solver state together within your limit. Turn it off to fit more checkpoints. Changing this switch clears the preview cache. If the outfit is too large or the budget too small, SoftLab can use checkpoints alone.
 - **Memory limit** defaults to **64 MiB** for saved physics states. Choose 16, 32, 64, 128 or 256 MiB. When the clip exceeds the limit, SoftLab favors frames you have viewed, retains nearby checkpoints and simulates the gaps on demand. More memory can smooth out reverse playback. **Clear** removes stored poses. **Off** allows seeking by replaying the simulation without saving checkpoints.
 - **Edits** to paint, region settings, friction, collision detail, loose motion or blend keys refresh the motion. Pause or scrub after a live adjustment to see its effect from the start. Scrubbing removes temporary nudges and pulls.
 - **Projects** remember the playhead. The cache and preview loop are temporary. Switching clips or reopening the project rebuilds the motion as needed.
@@ -322,7 +325,9 @@ Each selected animation gets a `_Baked` copy. Original clips, including unchecke
 
 **New shapes per mesh** defaults to 64. Existing expression shapes are outside the cap. **Max RMS error** defaults to 2% and measures relative displacement error for each clip on each affected mesh. The expanded size estimate covers new positions and normals. The engine also needs memory for the character, textures and animation tracks.
 
-SoftLab tries separate shape ranges first. If they exceed the budget, eligible clips can share compressed shapes. Clips with different active regions use separate groups to keep muted regions still. This can require a larger shape budget. Clips explicitly set to **Exact** keep their own ranges. If the selection cannot fit at the requested rate and quality, the editor explains the limit. Adjust the settings, select a smaller group or use **Batch** for individual GLBs.
+When the budget permits, SoftLab tries separate shape ranges. If the ranges cannot fit, eligible clips can share compressed shapes. A retry resets the contact totals so each sample counts once. Clips with different active regions use separate groups to keep muted regions still. This can require a larger shape budget. Clips explicitly set to **Exact** keep their own ranges. If the selection cannot fit at the requested rate and quality, the editor explains the limit. Adjust the settings, select a smaller group or use **Batch** for individual GLBs.
+
+Check the estimated passes and sample memory before baking. Beyond the 48 MiB sample cache, compressed bakes can use temporary pages up to 192 MiB on desktop. The browser can hold these in memory. Smaller devices may use a lower limit. If the samples exceed the limit or storage fails, SoftLab can run the simulation again for projection. The preview cache slider is independent of this limit.
 
 **One GLB · Godot** always downloads a file. To apply several actions directly to your Blender rig, use **Batch → Blender**.
 
@@ -356,6 +361,8 @@ For one motion, choose **Single clip**. Expand **Estimate** to review shape coun
 
 ## Apply multiple actions to a scene character
 
+SoftLab checks every selected target before applying the batch. It reuses shape-key mappings and refreshes playback once. Large batches can use temporary disk space. Linked region saves now send changed masks and check against a 96 MiB transfer limit. If sync reports a conflict, save a local project before reconnecting.
+
 Select your armature or skinned mesh, choose **Motion → Actions**, then click **Send Selected Character**. Assign or stash any actions you want included. For overlapping NLA strips, use **Timeline** to capture the scene range as one performance.
 
 Paint your regions. To vary the physics during a clip, link regions to presets, set **Preset blend** and click **Add key**. Move to another time and add a second key. Choose **Linear**, **Smooth** or **Hold** interpolation. Each clip keeps its own curve.
@@ -375,6 +382,13 @@ SoftLab checks all selected targets before writing shape keys. You can still cho
 Choose **Needs bake** to select new clips, changed clips and results SoftLab cannot verify. An override or blend curve edit affects one animation. Changing the shared paint, pins or binding can affect several clips. Changing clothing defaults affects clips that inherit them. If an older setup has duplicate clip names, choose the matching source number when prompted.
 
 Choose **GLB file** for numbered exports. Each GLB keeps the original rig and clips and adds one animation ending in `_Baked`. Use **Save GLB** or **Download ZIP** for sets up to 128 MiB. If a larger queue pauses, verify the downloads before choosing **Saved · Continue**. Save files before changing characters or closing the page. **Save setup** keeps editable settings and batch history separately.
+
+## Beta 4 verification
+
+- **Blender 5.3.** The packaged extension installed, enabled and opened its local editor. [Blender tests](../softlab/source/tests/blender-performance.py) cover split vertices, batch plans, action lookup with up to 100 results, changed masks, painted pins and stale saves.
+- **Playback.** [Replay tests](../softlab/source/tests/display-cache.mjs) compare positions, contact reports, heat maps and the first new frame after a rewind. [Renderer tests](../softlab/source/tests/render.mjs) cover comparison buffers, region changes and actual playback speed.
+- **Long animations.** The [compression test](../softlab/source/tests/compression.mjs) baked 82.5 seconds at 30 fps with 2,476 sample keys and seven added shapes. It also checked that temporary samples and the replay fallback produce identical shapes and tracks.
+- **Layered Cape.** At 30 fps, the compressed Twist test checked 46 keys and 45 midpoints. It found no body crossings on fully linked triangles. The smallest gap between layers was 12.62 mm against a 13 mm target. A gap warning is a reason to inspect the pose. Samples cannot rule out clipping between them.
 
 ## Beta 2.1 verification
 
@@ -408,7 +422,9 @@ The dense cape had 14,848 source triangles. Its first pass still exceeded the 33
 
 ## Measure playback
 
-Open **Guide → Support report → Measure playback**. Keep the tab visible while SoftLab plays five seconds from the start of the preview range, then pauses. Compare matching view sizes, preview speeds, physics settings and camera layouts. Leave **Clear cache first** on for a fresh run. Turn it off to reuse cached poses. The report includes cache coverage, frames per second, median and 95th-percentile frame intervals, plus CPU times for simulation and drawing.
+Open **Guide → Support report → Measure playback**. Keep the tab visible while SoftLab plays five seconds from the start of the preview range, then pauses. Compare matching view sizes, preview speeds, physics settings and camera layouts. Leave **Clear cache first** on for a fresh run. Turn it off to reuse cached poses. The report includes actual animation time per second, the requested speed, FPS, median and 95th-percentile frame intervals, and CPU time spent simulating and drawing.
+
+At 1× requested speed, 0.5× actual means half a second of animation advanced per second of real time. Check fresh solver ticks, exact display hits, checkpoint restores and misses to see how much work the cache saved. The report lists render size and triangle counts separately when Auto changes detail. Use fixed quality to compare runs.
 
 ## Compare cleanup time
 

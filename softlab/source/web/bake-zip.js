@@ -27,19 +27,32 @@ export function crcStep(crc, chunk) {
   return crc;
 }
 
+// A project keeps the same immutable source Blob across recovery saves.
+// Only writes share the checksum. Opening a file always checks its bytes.
+const modelCrc = new WeakMap();
+
 // Both formats use uncompressed, fixed-size, single-disk ZIP entries.
 export async function zipStored(files, signal, progress = () => {}) {
   const data = [], directory = [];
   let offset = 0, length = 0;
   for (const [i, [filename, blob]] of files.entries()) {
     const name = new TextEncoder().encode(filename);
-    let crc = -1;
-    for (let p = 0, step = 1024 * 1024; p < blob.size; p += step) {
-      const chunk = new Uint8Array(await blob.slice(p, p + step).arrayBuffer());
-      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-      crc = crcStep(crc, chunk);
-      progress((i + Math.min(1, (p + step) / blob.size)) / files.length);
+    const reuse = filename === 'source.glb' && blob instanceof Blob;
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    let crc = reuse ? modelCrc.get(blob) : undefined;
+    if (crc !== undefined) {
+      progress((i + 1) / files.length);
+    } else {
+      crc = -1;
+      for (let p = 0, step = 1024 * 1024; p < blob.size; p += step) {
+        const chunk = new Uint8Array(await blob.slice(p, p + step).arrayBuffer());
+        if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+        crc = crcStep(crc, chunk);
+        progress((i + Math.min(1, (p + step) / blob.size)) / files.length);
+      }
+      if (reuse) modelCrc.set(blob, crc);
     }
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const header = new Uint8Array(30), h = new DataView(header.buffer);
     h.setUint32(0, 0x04034b50, true);
     h.setUint16(4, 20, true);

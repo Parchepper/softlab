@@ -1,6 +1,29 @@
-# SoftLab 2.0.0 Beta 2.1 for Blender
+# SoftLab 2.0.0 Beta 4 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
+
+## Performance in Beta 4
+
+- **Scrub and replay.** Fast clothing replay is on by default in the cache menu. It keeps the visible cloth and collision maps with the solver state, within the selected cache limit. Switch it off to fit more checkpoints in the same space. A first visit still simulates motion, and edits invalidate affected previews. Large outfits or small budgets can use checkpoints alone.
+- **Preview and paint.** The solver rejects more distant body triangles and reuses identical distance queries. Bone transforms are checked in WebAssembly. Comparison view keeps each side's geometry while open. Panning a paused view and selecting an existing region avoid unnecessary simulation, buffer uploads and diagnostic work.
+- **Measure playback.** The benchmark now shows how much animation time actually advanced alongside FPS, solver ticks, replay hits, restores, misses, triangle counts and render size. Auto detail changes split the results. For comparisons, use the same camera, fixed detail, loop range, outfit and clip. Try a cold run followed by a run with **Clear cache first** unchecked.
+- **Bake and verify.** Larger compressed bakes can reuse temporary sample pages for the projection pass, up to 192 MiB on desktop, with smaller limits on low-memory devices. The browser may keep these in RAM. When the recording exceeds the limit or storage fails, the solver can replay it. Combined exports reuse eligible small recordings, skip unnecessary attempts and reset contact counts on retries. Clothing checks use a lighter rig with the same skinning, morphs and crossing tests.
+- **Open and save.** Source IDs use a faster byte scan. Recovery saves reuse the checksum of the unchanged source. Imports still verify the archive. Linked Blender saves send changed masks, guard against stale edits and check the 96 MiB transfer limit. Keep a local project if Blender reports a sync error.
+- **Apply in Blender.** The sidebar shares a lookup across bake rows. Applying a batch preflights every target, reuses shape-key mappings and refreshes playback once. Large plans can use temporary disk space.
+
+Previous projects remain supported. Preview cache entries are session-only. Bakes still evaluate the requested clip independently of the preview loop.
+
+
+## Layered clothing in Beta 3
+
+Try **Mica Cape**, or bind the separate pieces of an outfit. In **Clothing → Fabric collisions**, enable **Between garments**. Start with **Detect only** to see the contacts, then choose **Auto correct** to move the fabric.
+
+1. Choose a **Fabric part**. Under **Preset & fit → Collision layer**, assign 1 to the lining, 2 to the shirt and 3 or 4 to the coat. Repeat for each piece. Equal layers share the push. **Exclude** removes that part from fabric checks. Hiding a mesh only changes the view.
+2. Start playback with **Fast**, **Adaptive refinement** and one solver pass for a dense outfit. Turn on **Self-collision** only if a piece needs to collide with its own folds. Check the closest folds in **Balanced** or **Full mesh** before the final bake.
+3. For fast limbs, enable **Body collisions → Auto correct** and **Swept collisions**. If the lining pushes a coat toward an arm, SoftLab checks that extra motion against the body. A warning in the bake summary gives the first time the body limited a fabric push.
+4. Inspect **Fabric contacts** and **Body crossings** around the reported time. Re-bake the affected clips with **Check baked clothing** to inspect the exported GLB at keys and midpoints. Existing bakes keep their old motion until you bake again.
+
+Beta 3 skips pairs of garments that cannot meet during the tick, follows moving edges between poses and carries an inner layer’s correction toward the outside in the same pass. It keeps pin constraints and push limits. The requested gap remains a target. If tightly pinned folds lack room, relax the pins or adjust the rest fit before raising the push limit. An outfit that starts tangled can still need a manual fix.
 
 ## Paint beneath clothing
 
@@ -19,7 +42,7 @@ SoftLab can hide each exported mesh primitive. If clothing and skin share one pr
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
-## Clothing in 2.0.0 Beta 2
+## Earlier clothing updates
 
 ### New in Beta 2
 

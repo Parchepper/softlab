@@ -127,11 +127,12 @@ function checkedTarget(value) {
     throw Error('Invalid preset target.');
   return value;
 }
-function encode(r, layer) {
+function encode(r, layer, reuse = false) {
   const { name, color, enabled, parameters, values } = layer;
   const meta = { name, color, enabled, parameters: { ...parameters } };
   if (layer.promoTarget) meta.promoTarget = layer.promoTarget;
   if (layer.switchAs) meta.switchAs = layer.switchAs;
+  if (reuse) return { ...meta, reuse: true };
   // Sparse index/weight pairs retain full Float32 edges and keep small
   // brush strokes cheap on dense characters. Dense masks use the v1 layout.
   let count = 0;
@@ -343,7 +344,27 @@ export class Regions {
     this.compile();
     this.notifyChange();
   }
+  // Structural edits (including add, remove, batch and load) still rebuild
+  // physics. Choosing a row in the editor changes only the brush and tint.
   select(index) {
+    this.activateBrush(index);
+    this.compile();
+    this.notifyChange();
+  }
+  choose(index) {
+    if (index === this.index) return;
+    this.activateBrush(index);
+    const r = this.rig;
+    r.e.ch_tint_begin(stageColor(this.current.color));
+    for (const layer of this.items) {
+      if (layer === this.current || !layer.enabled || !layer.count) continue;
+      r.staging.set(layer.values);
+      r.e.ch_tint_add(stageColor(layer.color));
+    }
+    this.refreshTint();
+    this.notifyChange();
+  }
+  activateBrush(index) {
     if (!Number.isInteger(index) || !this.items[index]) throw Error('Unknown region.');
     this.index = index;
     const r = this.rig;
@@ -351,8 +372,6 @@ export class Regions {
     r.mask.set(this.current.values);
     r.totalSelected = this.current.count;
     ++r.maskVersion;
-    this.compile();
-    this.notifyChange();
   }
   commitMask() {
     this.lastBatch = null;
@@ -437,6 +456,10 @@ export class Regions {
     }
     this.simulated = e.ch_regions_finish();
     ++r.shapeVersion;
+    this.refreshTint();
+  }
+  refreshTint() {
+    const r = this.rig, color = this.current.color;
     r.accent = [1, 3, 5].map((j) => parseInt(color.slice(j, j + 2), 16));
     ++r.overlayVersion;
   }
@@ -461,10 +484,10 @@ export class Regions {
     r.mask.set(from.pop().values);
     r.updateWeights();
   }
-  save() {
+  save(reuse = null) {
     const r = this.rig;
     const base=this.baseSurface || this.surface;
-    const pins=this.pins && encode(r,{values:this.pins});
+    const pins=this.pins && (reuse?.pins ? {reuse:true} : encode(r,{values:this.pins}));
     // A JSON backup can accompany Save Source GLB outside Blender.
     const bindings = r.blenderLink?.target?.clips?.map(c => c?.id || null);
     return {
@@ -476,21 +499,34 @@ export class Regions {
       ...(bindings && { clipBindings: bindings }),
       ...(this.frameRate && { frameRate: this.frameRate }),
       ...(base && {surface:structuredClone(base)}),
-      ...(pins && {clothingPins:{encoding:pins.encoding,data:pins.data}}),
+      ...(pins && {clothingPins:reuse?.pins ? pins : {encoding:pins.encoding,data:pins.data}}),
       ...(this.garments.size && {clothingOverrides:saveClothing(this)}),
       ...(this.profiles.entries.size && { overrides: this.profiles.save(this.items) }),
       ...(this.blendTracks.length && { blendTracks: validateTracks(this.blendTracks) }),
       ...(this.bakeRecords.length && { bakeRecords: validateRecords(this.bakeRecords) }),
-      regions: this.profiles.view(this.items, null).map((a) => encode(r, a)),
+      regions: this.profiles.view(this.items, null).map((a,i) => encode(r, a, reuse?.masks[i])),
     };
   }
-  linkedDocument(revision, enabled) {
-    const setup = { ...this.save(), enabled };
+  // Only the live Blender transport may omit fields. A local project save
+  // and every new session still start from complete, portable masks.
+  linkedUpdate(revision, enabled, prior = null) {
+    const masks = this.items.map(layer => ({ values: layer.values, paint: layer.paintRevision }));
+    const state = { revision, masks, pins: this.pins, pinKey: this.pinKey };
+    const reuse = prior?.revision === revision - 1 ? {
+      masks: masks.map(({values, paint}, i) =>
+        values === prior.masks[i]?.values && paint === prior.masks[i].paint),
+      pins: !!this.pins && this.pins === prior.pins && this.pinKey === prior.pinKey,
+    } : null;
+    return { doc: this.linkedDocument(revision, enabled, reuse), state };
+  }
+  linkedDocument(revision, enabled, reuse = null) {
+    const setup = { ...this.save(reuse), enabled };
     delete setup.id;
     delete setup.file;
     delete setup.clipBindings;
     return {
       revision,
+      ...(reuse && { baseRevision: revision - 1 }),
       layout: this.rig.parts.map((p) => [p.nodeIndex, p.primitiveIndex, p.v]),
       setup,
     };

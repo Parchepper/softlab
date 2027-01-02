@@ -1,8 +1,31 @@
-# SoftLab editor · Engine 2.0.0 Beta 2.1
+# SoftLab editor · Engine 2.0.0 Beta 4
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
 This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
+
+## Performance in Beta 4
+
+- **Scrub and replay.** Fast clothing replay is on by default in the cache menu. It keeps the visible cloth and collision maps with the solver state, within the selected cache limit. Switch it off to fit more checkpoints in the same space. A first visit still simulates motion, and edits invalidate affected previews. Large outfits or small budgets can use checkpoints alone.
+- **Preview and paint.** The solver rejects more distant body triangles and reuses identical distance queries. Bone transforms are checked in WebAssembly. Comparison view keeps each side's geometry while open. Panning a paused view and selecting an existing region avoid unnecessary simulation, buffer uploads and diagnostic work.
+- **Measure playback.** The benchmark now shows how much animation time actually advanced alongside FPS, solver ticks, replay hits, restores, misses, triangle counts and render size. Auto detail changes split the results. For comparisons, use the same camera, fixed detail, loop range, outfit and clip. Try a cold run followed by a run with **Clear cache first** unchecked.
+- **Bake and verify.** Larger compressed bakes can reuse temporary sample pages for the projection pass, up to 192 MiB on desktop, with smaller limits on low-memory devices. The browser may keep these in RAM. When the recording exceeds the limit or storage fails, the solver can replay it. Combined exports reuse eligible small recordings, skip unnecessary attempts and reset contact counts on retries. Clothing checks use a lighter rig with the same skinning, morphs and crossing tests.
+- **Open and save.** Source IDs use a faster byte scan. Recovery saves reuse the checksum of the unchanged source. Imports still verify the archive. Linked Blender saves send changed masks, guard against stale edits and check the 96 MiB transfer limit. Keep a local project if Blender reports a sync error.
+- **Apply in Blender.** The sidebar shares a lookup across bake rows. Applying a batch preflights every target, reuses shape-key mappings and refreshes playback once. Large plans can use temporary disk space.
+
+Previous projects remain supported. Preview cache entries are session-only. Bakes still evaluate the requested clip independently of the preview loop.
+
+
+## Layered clothing in Beta 3
+
+Try **Mica Cape**, or bind the separate pieces of an outfit. In **Clothing → Fabric collisions**, enable **Between garments**. Start with **Detect only** to see the contacts, then choose **Auto correct** to move the fabric.
+
+1. Choose a **Fabric part**. Under **Preset & fit → Collision layer**, assign 1 to the lining, 2 to the shirt and 3 or 4 to the coat. Repeat for each piece. Equal layers share the push. **Exclude** removes that part from fabric checks. Hiding a mesh only changes the view.
+2. Start playback with **Fast**, **Adaptive refinement** and one solver pass for a dense outfit. Turn on **Self-collision** only if a piece needs to collide with its own folds. Check the closest folds in **Balanced** or **Full mesh** before the final bake.
+3. For fast limbs, enable **Body collisions → Auto correct** and **Swept collisions**. If the lining pushes a coat toward an arm, SoftLab checks that extra motion against the body. A warning in the bake summary gives the first time the body limited a fabric push.
+4. Inspect **Fabric contacts** and **Body crossings** around the reported time. Re-bake the affected clips with **Check baked clothing** to inspect the exported GLB at keys and midpoints. Existing bakes keep their old motion until you bake again.
+
+Beta 3 skips pairs of garments that cannot meet during the tick, follows moving edges between poses and carries an inner layer’s correction toward the outside in the same pass. It keeps pin constraints and push limits. The requested gap remains a target. If tightly pinned folds lack room, relax the pins or adjust the rest fit before raising the push limit. An outfit that starts tangled can still need a manual fix.
 
 ## Paint beneath clothing
 
@@ -27,7 +50,7 @@ Launch the editor from Blender to return a bake. The sidebar checks the destinat
 
 For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
 
-## Clothing in 2.0.0 Beta 2
+## Earlier clothing updates
 
 ### New in Beta 2
 
@@ -432,9 +455,26 @@ The compressor in `web/pca.js` fits a separate basis for each affected mesh usin
 
 **Compressed** uses up to 48 new shapes per affected mesh and **Compressed · High detail** uses up to 96. The fit ends early if it meets its target for relative RMS error in local displacements. These targets are 1% and 0.25% respectively. They are goals. Motion complexity or memory limits can raise the actual error. The reported estimate compares captured energy with total input energy on the least accurately represented mesh. It excludes normal differences and any adjustments made by destination importers.
 
-A cache of up to 48 MiB holds selected offsets. Larger clips use a second deterministic pass to project the samples. The spatial basis is limited to 192 MiB. The time-dependent coefficients have a separate cap. Compressed tracks use the selected sample rate with a final key at the source endpoint. The old **Exact** mode stores one new shape per unique sample with a limit of 360. Looping clips reuse the first set of weights at the endpoint.
+A cache of up to 48 MiB holds selected offsets. Larger recordings can keep up to 192 MiB in temporary pages for projection. Above the device limit or if a page fails, SoftLab uses a second deterministic simulation pass. The spatial basis is limited to 192 MiB. The time-dependent coefficients have a separate cap. Compressed tracks use the selected sample rate with a final key at the source endpoint. The old **Exact** mode stores one new shape per unique sample with a limit of 360. Looping clips reuse the first set of weights at the endpoint.
 
 Use one embedded binary buffer, triangle geometry and up to four skin weights per vertex. Avoid zero-scale bones. The clip duration limit is one hour. Expanded shapes are limited to 18 million vertex samples across affected meshes, and the new playback tracks have a combined budget of 12 million weights. The binary payload is limited to 384 MiB. The return helper accepts up to 400 MiB in total with at most 16 MiB of JSON. The input GLB limit is 180 MiB. Individual limits can be reached first. Work with the original GLB for future adjustments.
+
+## Reproduce the layer benchmark
+
+After building, run `npm run bench:layers`. To compare versions, pass the previous extension’s extracted module with `npm run bench:layers -- /path/to/previous/app/character.wasm`. The script also prints the final heights of four stacked pieces and a moving-edge crossing test. The regression assertions run with `npm test`.
+
+The table shows milliseconds per simulation tick on an AMD EPYC 9V74 host using Node.js 24.24.0. Each case animates four tilted grids with two fabric passes. After warm-up the harness alternates versions and reports the median of five runs of six ticks. The face count is the total input before proxy reduction. The benchmark includes pose updates and the solver. It excludes scene loading, binding, rendering and export.
+
+| Four-layer case | Detail | Faces | Beta 2.1 (ms) | Beta 3 (ms) |
+| --- | --- | ---: | ---: | ---: |
+| Separated | Full mesh | 10,952 | 17.04 | 0.20 |
+| In contact | Full mesh | 9,800 | 101.93 | 54.27 |
+| Contact with self-collision enabled | Full mesh | 7,688 | 75.46 | 54.00 |
+| Separated | Fast | 23,328 | 12.44 | 0.83 |
+| In contact | Fast | 23,328 | 43.84 | 11.98 |
+| In contact | Balanced | 25,992 | 86.64 | 27.29 |
+
+Separated sheets benefit most from early rejection. Draped garments with overlapping bounds and a detailed animated body can take much longer. These numbers do not predict viewport frame rates. In the compressed 30 fps Mica Cape test, the minimum measured fabric gap improved from 11.25 to 12.62 mm against a 13 mm target. The exported clip showed no detected body crossings across 91 checked poses. Sampled checks can miss collisions between poses.
 
 ## Rebuild
 

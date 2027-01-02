@@ -101,8 +101,11 @@ export class MotionBasis {
   }
 
   record(sample, local) {
-    const x = this.gather(local),
-      q = this.basis,
+    this.recordFrame(sample, this.gather(local));
+  }
+
+  recordFrame(sample, x) {
+    const q = this.basis,
       n = q.length;
     const energy = norm2(x);
     this.energy += energy;
@@ -155,6 +158,10 @@ export class MotionBasis {
   project(sample, local) {
     const width = this.scratch.length;
     const x = this.cache ? this.cache.subarray(sample * width, (sample + 1) * width) : this.gather(local);
+    this.projectFrame(sample, x);
+  }
+
+  projectFrame(sample, x) {
     for (let i = 0; i < this.basis.length; ++i) this.scores[i][sample] = dot(x, this.basis[i]);
   }
 

@@ -13,7 +13,8 @@ from bpy.props import BoolProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
 from . import playback
-from .apply import apply_bake, preflight_bake
+from .apply import apply_bake, preflight_bake, refresh_bakes
+from .transfer import BatchPlans
 from .binding import ACTION_LINKS, Origin, SceneBinding, glTF2ExportUserExtension, managed_tracks, uid
 from .character import _rig, selected_rig, snapshot
 from .regions import RegionSync
@@ -540,8 +541,7 @@ class SOFTLAB_OT_link_earlier(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def _action_panel(layout, rig):
-    choices = playback.choices(rig)
+def _action_panel(layout, rig, choices):
     legacy = ('LEGACY', 0, 0) in choices
     if not any(playback.KIND in a for a in choices.values()):
         if legacy:
@@ -567,19 +567,40 @@ def _action_panel(layout, rig):
         box.operator('softlab.activate_bake', text='Follow Active Action', icon='FILE_REFRESH').bake_id = 'AUTO'
 
 
-def _apply_target(context, binding, result):
+class _DrawIndex:
+    """One view of the scene for the current draw or review. Never used for writes."""
+    def __init__(self):
+        self.scene = self.actions = None
+        self.bakes = {}
+
+    def choices(self, rig):
+        key = uid(rig)
+        if key not in self.bakes:
+            self.bakes[key] = playback.choices(rig)
+        return self.bakes[key]
+
+    def target(self, context, rig_id):
+        if self.scene is None:
+            self.scene = {uid(o): o for o in context.scene.objects}
+            self.actions = {uid(a): a for a in bpy.data.actions}
+        return self.scene.get(rig_id)
+
+
+def _apply_target(context, binding, result, index=None):
     """Preview the live identity. apply_bake separately validates topology before writing."""
     if uid(context.scene) != binding.scene_id:
         raise ValueError('Scene changed. Resend the character or import a copy.')
-    rig = next((o for o in context.scene.objects if uid(o) == binding.rig_id), None)
+    rig = (index.target(context, binding.rig_id) if index is not None else
+           next((o for o in context.scene.objects if uid(o) == binding.rig_id), None))
     if not rig or not rig.data or uid(rig.data) != binding.armature_id:
         raise ValueError('Original rig changed. Resend the character or import a copy.')
     origin = binding.origin(result)
-    source = playback.source_for(origin)
+    source = playback.source_for(origin, index.actions if index is not None else None)
     label = source.name if source else origin.label
     if source and origin.slot:
         label += f' · Slot {origin.slot}'
-    return rig.name, label, origin.key in playback.choices(rig)
+    choices = index.choices(rig) if index is not None else playback.choices(rig)
+    return rig.name, label, origin.key in choices
 
 
 class SOFTLAB_OT_apply(bpy.types.Operator):
@@ -646,10 +667,11 @@ class SOFTLAB_OT_check_result(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def _review_results(context, s):
+def _review_results(context, s, index=None):
+    index = index or _DrawIndex()
     for key, data in s.results.items():
         try:
-            _, label, replaces = _apply_target(context, s.binding, data)
+            _, label, replaces = _apply_target(context, s.binding, data, index)
             state = 'Replace' if replaces else 'New'
         except ValueError:
             label, state = data['clip'], 'Blocked'
@@ -694,6 +716,8 @@ class SOFTLAB_OT_apply_selected(bpy.types.Operator):
         label = 'Clip'
         try:
             with ExitStack() as stack:
+                batch = BatchPlans()
+                stack.callback(batch.close)
                 targets, pinned = set(), []
                 for key in ids:
                     path, data = stack.enter_context(s.pin_bake(key, batch=True))
@@ -703,7 +727,7 @@ class SOFTLAB_OT_apply_selected(bpy.types.Operator):
                     if identity in targets:
                         raise ValueError('Two results target the same animation. Select only one.')
                     targets.add(identity)
-                    preflight_bake(context, s.binding, s.source, path, data)
+                    preflight_bake(context, s.binding, s.source, path, data, batch)
                     pinned.append((label, path, data))
                 # A result may have been superseded during the preflight.
                 s.refresh()
@@ -711,7 +735,7 @@ class SOFTLAB_OT_apply_selected(bpy.types.Operator):
                     raise ValueError('New results arrived. Review the selection again.')
                 for label, path, data in pinned:
                     try:
-                        apply_bake(context, s.binding, s.source, path, data)
+                        apply_bake(context, s.binding, s.source, path, data, batch)
                     except Exception as exc:
                         failed.append(f'{label} ({exc})')
                         continue
@@ -724,6 +748,8 @@ class SOFTLAB_OT_apply_selected(bpy.types.Operator):
         finally:
             if context.window:
                 context.window.cursor_set('DEFAULT')
+            if applied:
+                refresh_bakes(context)
             _redraw()
         message = 'Applied ' + ', '.join(applied) + '.' if applied else 'No clips applied.'
         if failed:
@@ -797,6 +823,7 @@ class SOFTLAB_PT_main(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         s = _session
+        index = _DrawIndex()
         rig = selected_rig(context)
         if rig:
             layout.label(text=rig.name, icon='ARMATURE_DATA')
@@ -811,7 +838,7 @@ class SOFTLAB_PT_main(bpy.types.Panel):
                                 text='Mute Physics' if enabled else 'Enable Physics',
                                 icon='HIDE_OFF' if enabled else 'HIDE_ON')
             if keys:
-                _action_panel(layout, rig)
+                _action_panel(layout, rig, index.choices(rig))
             layout.prop(context.window_manager, 'softlab_motion')
         elif context.mode not in {'OBJECT', 'POSE'}:
             layout.label(text='Switch to Object or Pose Mode.', icon='INFO')
@@ -877,7 +904,7 @@ class SOFTLAB_PT_main(bpy.types.Panel):
                 column = box.column(align=True)
                 if s.binding and s.binding.nodes:
                     count = 0
-                    for key, label, state, checked in _review_results(context, s):
+                    for key, label, state, checked in _review_results(context, s, index):
                         row = column.row(align=True)
                         checkbox = row.row(align=True)
                         checkbox.enabled = state != 'Blocked'
@@ -901,7 +928,7 @@ class SOFTLAB_PT_main(bpy.types.Panel):
             if s.binding and s.binding.nodes:
                 valid = True
                 try:
-                    name, label, replaces = _apply_target(context, s.binding, result)
+                    name, label, replaces = _apply_target(context, s.binding, result, index)
                     box.label(text=name, icon='ARMATURE_DATA')
                     for line in textwrap.wrap(label, 32):
                         box.label(text=line)

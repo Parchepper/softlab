@@ -106,11 +106,11 @@ export function localClient(key, transport = fetch) {
     async regions() {
       return (await request('/regions')).json();
     },
-    async saveRegions(data) {
+    async saveRegions(data, encoded = JSON.stringify(data)) {
       const response = await request('/regions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: encoded,
       });
       return response.json();
     },

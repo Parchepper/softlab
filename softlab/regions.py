@@ -315,6 +315,7 @@ class RegionSync:
         self.warning = ''
         self.count = 0
         self.mapping = {}
+        self._packed = None
         self.layout = [(i, j, len(ids)) for i, link in binding.nodes.items()
                        for j, ids in enumerate(link.indices)]
         self.n = sum(length for _, _, length in self.layout)
@@ -428,9 +429,26 @@ class RegionSync:
                  and len(msg['layout']) == len(self.layout))
         layout = [tuple(p) for p in msg['layout']]
         _require(sorted(layout) == sorted(self.layout), 'These regions belong to another mesh layout.')
-        layers = [_decode(item, self.n) for item in data['regions']]
-        pins=_decode(data['clothingPins'],self.n) if 'clothingPins' in data else None
-        _require(pins is None or 'surface' in meta)
+        # Unchanged masks already have validated, seam-merged compressed
+        # values. Reuse only the last acknowledged layout and revision.
+        prior = {}
+        count = 0
+        if 'baseRevision' in msg:
+            _require(self._packed and not self.error and msg['baseRevision'] == self.revision
+                     and self._packed[0] == layout, 'Sync again to refresh all masks.')
+            _, count, prior = self._packed
+
+        def decode(item, eligible):
+            if item.get('reuse') is True:
+                _require(eligible and 'data' not in item and 'encoding' not in item)
+                return None
+            return _decode(item, self.n)
+
+        layers = [decode(item, i < count) for i, item in enumerate(data['regions'])]
+        has_pins = 'clothingPins' in data
+        pins = decode(data['clothingPins'], bool(count)) if has_pins else None
+        _require(not has_pins or 'surface' in meta)
+        next_packed = {}
         ordering={}
         roles, fabrics = {}, {}
         if 'surface' in meta:
@@ -453,12 +471,16 @@ class RegionSync:
                 if link.object_id in objects]
         pos = 0
         for node, part, n in layout:
-            masks = [values[pos:pos+n] for values in layers]
-            anchor=pins[pos:pos+n] if pins is not None else None
-            if anchor is not None and np.any(anchor):
-                _require(roles.get((node,part)) in FABRICS,'Pins must belong to a fabric part.')
+            previous, old_anchor = prior.get((node, part), ([None] * count, None))
+            masks = [previous[i] if values is None else values[pos:pos+n] for i, values in enumerate(layers)]
+            anchor = (pins[pos:pos+n] if pins is not None else old_anchor) if has_pins else None
+            if isinstance(anchor, np.ndarray) and not np.any(anchor):
+                anchor = None
+            if anchor is not None:
+                _require(roles.get((node, part)) in FABRICS, 'Pins must belong to a fabric part.')
             pos += n
-            if (node, part) not in roles and not any(np.any(v) for v in masks):
+            if (node, part) not in roles and not any(isinstance(v, str) or
+                                                     (v is not None and np.any(v)) for v in masks):
                 continue
             link = self.binding.nodes[node]
             obj = objects.get(link.object_id)
@@ -475,6 +497,9 @@ class RegionSync:
             vertices, size, inverse = self._order(node, part)
             packed = []
             for v in masks:
+                if v is None or isinstance(v, str):
+                    packed.append(v)
+                    continue
                 if not np.any(v):
                     packed.append(None)
                     continue
@@ -486,10 +511,13 @@ class RegionSync:
             if (node, part) in roles:
                 blocks[-1]['surfaceRole'] = roles[node,part]
                 blocks[-1]['surfaceOrder'] = ordering[node,part]
-            if anchor is not None and np.any(anchor):
-                weights=np.zeros(size,dtype='<f4')
-                np.maximum.at(weights,inverse,anchor)
-                blocks[-1]['clothingPins']=base64.b64encode(zlib.compress(weights,2)).decode('ascii')
+            if anchor is not None:
+                if not isinstance(anchor, str):
+                    weights = np.zeros(size, dtype='<f4')
+                    np.maximum.at(weights, inverse, anchor)
+                    anchor = base64.b64encode(zlib.compress(weights, 2)).decode('ascii')
+                blocks[-1]['clothingPins'] = anchor
+            next_packed[node, part] = (packed, anchor)
             if (node, part) in fabrics:
                 blocks[-1]['fabric'] = fabrics[node,part]
         # Validate and encode the entire edit before touching the saved setup.
@@ -500,6 +528,7 @@ class RegionSync:
         if rig.softlab_region_store != serialized:
             rig.softlab_region_store = serialized
         self.count = len(layers)
+        self._packed = (layout, self.count, next_packed)
 
     def flush(self):
         receipt = self.folder / 'regions-revision.json'

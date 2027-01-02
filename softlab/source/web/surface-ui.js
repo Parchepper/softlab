@@ -1,6 +1,6 @@
 import { prepareSurface, settingsFor, suggestRoles, defaultContact, contactReport, sweepReport, residuals } from './surface.js';
 import {garments,preset,isPanel,recommend,guidedContact} from './garment-presets.js';
-import { fabricUI } from './fabric-ui.js';
+import { contactKey, fabricUI } from './fabric-ui.js';
 import { panelFolds } from './panel-folds.js';
 import { clothingTools } from './clothing-tools.js';
 
@@ -20,11 +20,18 @@ export function bindClothing(editor) {
   const fabric=fabricUI(editor,refresh);
   const tools=clothingTools(editor,refresh);
   const folds=panelFolds(editor,tools);
-  let lastPaint=-Infinity;
+  let lastPaint=-Infinity, lastRig, lastContact;
   function reportContacts(now=Infinity) {
     const c=editor.regions?.surface?.contact;
-    if (!c || !editor.rig || editor.regions.surface.muted) return;
+    if (!c || !editor.rig || editor.regions.surface.muted) {
+      lastRig = lastContact = null;
+      return;
+    }
     if (editor.playing && now-lastPaint<100) return;
+    const key = contactKey(editor.rig);
+    if (lastRig === editor.rig && lastContact === key) return;
+    lastRig = editor.rig;
+    lastContact = key;
     lastPaint=Number.isFinite(now) ? now : -Infinity;
     fabric.reportContacts(c);
     if(c.mode==='off') { folds.warnings(); return; }
@@ -64,6 +71,7 @@ export function bindClothing(editor) {
     editor.meshes.refreshRoles(stats?.roles);
     $('openSurface').textContent = opts ? 'Edit binding' : 'Bind clothing';
     if (!opts) {
+      lastRig = lastContact = null;
       tools.render(editor.regions);
       folds.render(null);
       return;
@@ -97,7 +105,6 @@ export function bindClothing(editor) {
     reportContacts();
   }
   function refresh() {
-    if (!$('enableRig').checked) editor.rig.e.ch_follow();
     editor.view.dirty = true;
     render();
   }

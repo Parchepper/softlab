@@ -1,4 +1,5 @@
 import { bakeBlend, bakeGeometry, bakeGLB, bakePlan, exportLayers, loopIssue } from './bake.js';
+import { samplePlan } from './bake-samples.js';
 import { ClipProfiles } from './overrides.js';
 import { motionSpec, validateTracks } from './blend-keys.js';
 import { bindingDigest, clipDigest, fingerprint, remember } from './bake-history.js';
@@ -81,7 +82,7 @@ export function makeJob(r, info, clip, fps, compression, loop) {
   if (!clip.id) throw Error('Check the duration of this source animation.');
   const recipe = fingerprint([clip.signature, fps, compression, plan.closed]);
   return Object.freeze({ index: clip.index, label: clip.label, id: clip.id, options, recipe, filename: clip.filename,
-    samples: plan.samples, shapes: plan.shapes, compressed: plan.compressed,
+    samples: plan.samples, shapes: plan.shapes, compressed: plan.compressed, recording: samplePlan(plan),
     expanded: plan.expanded * plan.shapes * 24, closed: plan.closed });
 }
 

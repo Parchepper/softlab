@@ -356,8 +356,8 @@ void loose() {
             const V delta=limit(want,contactCap*free)-prev;
             if(dot(delta,delta)<mm*mm*1.e-9f)continue;
             V axis={};
-            const float oldGap=cloth::distance(world[i],axis);
-            const float after=cloth::distance(world[i]+delta,axis);
+            const float oldGap=cloth::sample(j,world[i],axis);
+            const float after=cloth::sample(j,world[i]+delta,axis);
             if(after<min(oldGap,0.f)-.001f*mm)continue;
             const bool capped=norm(want)>contactCap*free+mm*.0002f;
             scratch[i]=1;changed=true;
@@ -383,7 +383,7 @@ int first;
 int audit(int start=0,int end=0,U marker=0) {
     first=-1;
     if(!count || !totalLinks || !surface::used) return -1;
-    if(!cloth::size) cloth::refit();
+    if(!cloth::size || cloth::staleBounds) cloth::refit();
     int pairs=0;
     bool checked=false;
     for(int k=0;k<count;k++) {

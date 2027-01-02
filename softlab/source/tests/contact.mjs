@@ -135,6 +135,33 @@ const result=[];
 const stats=await runBatch(r,jobs,{event:e=>{if(e.type==='done') result[e.job.index]=e.result.blob; if(e.type==='failed')throw Error(e.message);}});
 assert.equal(stats.done,2);
 const combined=await bakeCombined(r,jobs,{cap:64});
+// The independent fit of Wave overflows this cap. The retry must report
+// each key once and preserve every midpoint in the verification pass.
+let retried=false,reused=false;
+const retry=await bakeCombined(r,jobs,{cap:12,error:5,verifyClothing:true,
+  onProgress:(_,label)=>{
+    if (label.includes('one shape budget')) retried=true;
+    if (label.includes('Reusing samples for Wave')) reused=true;
+  }});
+assert(!combined.shared && retried && reused && retry.shared);
+assert.deepEqual(retry.clips.map(c=>[c.samples,c.contact.active]),[[79,79],[51,51]]);
+assert.deepEqual(retry.clips.map(c=>c.contact),combined.clips.map(c=>c.contact));
+assert(!retry.fit.warning,retry.fit.warning);
+assert.deepEqual(retry.fit.clips.map(c=>c.reusedBinding),[false,true]);
+for (const clip of retry.fit.clips) assert.equal(clip.crossings.checked,2*clip.keys-1);
+// Low-memory environments can retry without stored recordings. Exercise
+// both fresh counters and the same output with an actual second simulation.
+const device=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+try {
+  Object.defineProperty(globalThis,'navigator',{value:{deviceMemory:2},configurable:true});
+  const fresh=await bakeCombined(r,jobs,{cap:12,error:5});
+  assert.deepEqual(fresh.clips.map(c=>c.contact),combined.clips.map(c=>c.contact));
+  assert(Buffer.from(await fresh.blob.arrayBuffer()).equals(Buffer.from(await retry.blob.arrayBuffer())));
+} finally {
+  if(device) Object.defineProperty(globalThis,'navigator',device);
+  else delete globalThis.navigator;
+}
+console.log('PASS  Shared shape retry counts each sample once and reuses unchanged clothing bindings');
 const multi=await load(await combined.blob.arrayBuffer());
 for(let i=0;i<2;++i){
   const single=await load(await result[i].arrayBuffer());

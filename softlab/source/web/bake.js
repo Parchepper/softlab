@@ -4,6 +4,7 @@ import { motionSpec, trackFor, valueAt } from './blend-keys.js';
 import { residuals, includeFollowers, correcting, clothActive, sweepActive, contactReport, fabricActive, fabricCorrecting, fabricReport, skinActive } from './surface.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MotionBasis, axesPerBlock } from './pca.js';
+import { directBytes, samplePlan, SampleChunks } from './bake-samples.js';
 import { GLBWriter, shapeWriter } from './glb-writer.js';
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -163,7 +164,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
     modes = Math.min(modes, sketch);
     check(modes > 0, 'Not enough space for compression. Use fewer meshes or shorten this clip.');
   }
-  const cached = compressed && active * frames * 12 <= 48 * 1024 ** 2;
+  const cached = compressed && active * frames * 12 <= directBytes;
   const shapes = compressed ? modes + Math.ceil(modes / axesPerBlock) : frames;
   // A small local contact can disappear in a fit dominated by an entire
   // moving panel. Tighten the error target within the user's shape budget.
@@ -191,6 +192,7 @@ export function bakePlan(r, { motion, fps, loop, compression = 'auto' }, geometr
     intervals,
     shapes,
     affected,
+    active,
     expanded,
     samples,
     frames,
@@ -309,6 +311,7 @@ function prepareGroup(writer, r, id, plan) {
   };
   const group = {
     old,
+    saved,
     offset,
     fit,
     width: 0,
@@ -425,6 +428,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
   const takes = plans.map((p, i) => prepareTake(writer, p, plan.ranges?.[i].start || 0));
   const groups = new Map();
   for (const id of plan.affected) groups.set(id, prepareGroup(writer, r, id, plan));
+  const chunks = samplePlan(plan).mode === 'chunks' ? new SampleChunks(plan, groups) : null;
   const oldMotion = r.motion;
   const previewPercent = r.regions.animated?.percent ?? null;
   const local = new Float32Array(r.e.memory.buffer, r.e.ch_ptr(19), r.n * 3);
@@ -450,15 +454,47 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
     };
     let key = 0;
     if (plan.ranges) {
-      stage = 'Sampling ' + clipPlan.sourceName;
+      const reuse = options.recordings?.get(clipPlan);
+      stage = (reuse ? 'Reusing samples for ' : 'Sampling ') + clipPlan.sourceName;
       ratio = start;
       await pulse(true);
+      if (reuse) {
+        // A shared fit uses the same union of vertices in the same order.
+        // Feed the captured offsets to the new basis, once per unique key.
+        // No new solver pass means the original contact report stays valid.
+        take.clearance = reuse.clearance;
+        const pairs = Array.from(groups, ([id, group]) => {
+          const src = reuse.parts.get(id);
+          if (group.saved && !project)
+            group.saved.set(src.saved.subarray(0, group.old * clipPlan.frames), row * group.old);
+          return { fit:group.fit, offsets:src.offsets, width:group.fit.scratch.length };
+        });
+        for (let k=0; k<clipPlan.frames; ++k) {
+          for (const {fit, offsets, width} of pairs) {
+            const x=offsets.subarray(k*width, (k+1)*width);
+            if (project) fit.projectFrame(row+k, x);
+            else {
+              fit.recordFrame(row+k, x);
+              if (chunks) fit.scratch.set(x);
+            }
+          }
+          if (!project) chunks?.record(row+k);
+          if (performance.now() - last >= 16) {
+            ratio = start + (k+1)/clipPlan.frames*(end-start);
+            await pulse();
+          }
+        }
+        return;
+      }
     }
     r.changeMotion(clipPlan.kick ? 'rest' : motion);
     const logSweeps=!project && sweepActive(r.regions);
     const logFabric=!project && fabricActive(r.regions);
+    // A combined export can retry with a shared basis using the same plans.
+    // Count only the delivered attempt. Projection replay collects no stats.
+    if (!project) delete clipPlan.contact;
     if(logFabric) clipPlan.fabric={self:0,between:0,blocked:0,capped:0,peak:0,dragged:0,
-      refined:0,extra:0,danger:0,refineSkipped:false,detect:r.regions.surface.contact.fabric.mode==='detect',
+      refined:0,extra:0,danger:0,edges:0,guarded:0,refineSkipped:false,detect:r.regions.surface.contact.fabric.mode==='detect',
       detail:r.regions.surface.contact.fabric.detail || 'full'};
     if(logSweeps) clipPlan.sweep={ticks:0,crossings:0,capped:0};
     const capture=!project && options.verifyClothing ? captureClearance(r,take) : null;
@@ -489,8 +525,9 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
       }
       if(logFabric && tick>=0) {
         const q=fabricReport(r),stats=clipPlan.fabric;
-        for(const field of ['self','between','blocked','capped','dragged','refined','extra','danger']) if(q[field]) ++stats[field];
+        for(const field of ['self','between','blocked','capped','dragged','refined','extra','danger','edges','guarded']) if(q[field]) ++stats[field];
         stats.refineSkipped ||= q.refineSkipped;
+        if(q.guarded && stats.firstGuarded===undefined) stats.firstGuarded=tick/120;
         if(q.danger && stats.firstTight===undefined) stats.firstTight=tick/120;
         stats.peak=Math.max(stats.peak,q.peak);
         stats.faces=q.faces;stats.original=q.original;
@@ -522,6 +559,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
           if (!project) group.append(row + key, local);
           else if (key < clipPlan.frames) group.fit.project(row + key, local);
         }
+        if (!project && key < clipPlan.frames) chunks?.record(row + key);
         key++;
       }
       if (performance.now() - last >= 16) {
@@ -539,8 +577,24 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
     }
   }
   try {
-    const split = plan.cached ? 0.65 : 0.43;
+    const split = plan.cached || chunks ? 0.65 : 0.43;
     await simulate(false, 0, plan.compressed ? split : 0.96);
+    if (options.recordings && plan.cached && !plan.ranges) {
+      // Retain references only within this combined export. Never hold a
+      // rig, writer, GLB or mutable WASM view in the retry buffer.
+      const clearance=takes[0].clearance;
+      const parts=new Map();
+      let size=clearance?.byteLength || 0;
+      for (const [id,g] of groups) {
+        const offsets=g.fit.cache;
+        size+=offsets.byteLength+(g.saved?.byteLength || 0);
+        parts.set(id,{offsets,saved:g.saved});
+      }
+      if (size<=options.recordings.remaining) {
+        options.recordings.remaining-=size;
+        options.recordings.set(plan,{parts,clearance});
+      }
+    }
     if (plan.compressed) {
       stage = 'Finding reusable shapes';
       ratio = split;
@@ -548,15 +602,28 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
       for (const g of groups.values()) await g.fit.orthogonalize(pulse);
       if (plan.cached) {
         stage = 'Fitting motion';
+        plan.sampleMode = 'memory';
         for (let k = 0; k < plan.frames; ++k) {
           for (const g of groups.values()) g.fit.project(k);
           ratio = split + (0.22 * k) / plan.frames;
           if (performance.now() - last >= 16) await pulse();
         }
       } else {
-        // Long or dense recordings replay the deterministic simulation instead
-        // of retaining positions for every frame in browser memory.
-        await simulate(true, split, 0.87);
+        stage = 'Fitting temporary samples';
+        const complete = chunks && await chunks.project(async frames => {
+          ratio = split + (.87 - split) * frames / plan.frames;
+          if (performance.now() - last >= 16) await pulse();
+        }, checkAbort);
+        chunks?.clear();
+        plan.sampleMode = complete ? 'chunks' : 'replay';
+        if (!complete) {
+          // A missing or unreadable page falls back to a complete replay.
+          // Every score, including any partial projection, is overwritten.
+          checkAbort();
+          stage = 'Replaying simulation to fit motion';
+          await pulse(true);
+          await simulate(true, ratio, 0.87);
+        }
       }
       stage = 'Compressing blend shapes';
       ratio = 0.87;
@@ -573,6 +640,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
       }
     }
     stage = 'Writing GLB';
+    if (plan.sampleMode) for (const t of takes) t.plan.sampleMode = plan.sampleMode;
     ratio = 0.97;
     await pulse(true);
     // Keep the compact weights, not the simulation caches or primitive
@@ -589,6 +657,7 @@ export async function writeTakes(r, writer, plans, plan, options = {}) {
     }
     return takes;
   } finally {
+    chunks?.clear();
     r.changeMotion(oldMotion);
     r.poseAt(returnTime);
     r.e.ch_reset();

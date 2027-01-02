@@ -154,6 +154,7 @@ export class CharacterEditor {
       this.releaseBakes?.();
       this.rig?.dispose();
       this.rig = r;
+      this.followedRig = null;
       this.timing = null;
       this.lastError = null;
       showLocalState(r);
@@ -321,7 +322,7 @@ export class CharacterEditor {
       active = regions.current;
     $('brushSymmetry').checked = active.parameters.brushSymmetry;
     for (const id of sliders) $(id).value = active.parameters[id];
-    this.parameters();
+    this.parameters(undefined, true);
     $('characterApp').style.setProperty('--activeRegion', active.color);
     $('weightName').textContent = active.name;
     $('physicsName').textContent = active.name;
@@ -348,7 +349,7 @@ export class CharacterEditor {
       select.onclick = () => {
         if (chosen) return;
         this.view.finish();
-        regions.select(i);
+        regions.choose(i);
         if (!this.tuning && this.tool === 'test' && (!entry.enabled || !entry.count))
           this.selectTool('paint');
         this.showRegion();
@@ -504,7 +505,7 @@ export class CharacterEditor {
     this.presets.reflect();
     this.view.dirty = true;
   }
-  parameters(switchAs) {
+  parameters(switchAs, displayOnly = false) {
     for (const id of sliders) showSlider(id);
     const settings = Object.fromEntries(sliders.map((id) => [id, +$(id).value]));
     settings.brushSymmetry = $('brushSymmetry').checked;
@@ -520,7 +521,7 @@ export class CharacterEditor {
     const layer = this.regions.current;
     if (this.regions.animated && pairFor(layer))
       for (const id of physicsSliders) settings[id] = layer.parameters[id];
-    this.regions.setParameters(settings, switchAs);
+    if (!displayOnly) this.regions.setParameters(settings, switchAs);
     if (this.regions.animated) this.readPhysics();
     this.bonePaint.refreshBatch();
     this.presets.reflect();
@@ -595,6 +596,8 @@ export class CharacterEditor {
       this.timeline.position();
     }
     ++this.rig.shapeVersion;
+    if (!enabled) this.followedRig = this.rig.shapeVersion;
+    this.playback.liveAdvance(consumed);
     this.view.dirty = true;
     this.editBudget=Math.max(1,Math.min(12,Math.floor(8*consumed/Math.max(.1,performance.now()-started))));
     return consumed;
@@ -617,10 +620,9 @@ export class CharacterEditor {
       this.last = now;
       if (this.view.dirty) {
         const t = performance.now();
-        if (this.regions?.surface?.contact && !$('enableRig').checked) this.rig.e.ch_follow();
         this.view.draw();
         if(this.playing) {
-          const canvas=this.view.el;
+          const canvas=this.view.gpu ? this.view.glCanvas : this.view.layer;
           if(document.hidden) this.frameWindow?.reset();
           else this.frameWindow?.draw(now,this.comparison.active?2:1,canvas.width,canvas.height);
         }
@@ -829,10 +831,9 @@ export class CharacterEditor {
       this.view.finish();
       this.regions.notifyChange();
       this.rig.e.ch_reset();
-      if (!$('enableRig').checked) this.rig.e.ch_follow();
+      ++this.rig.shapeVersion;
       this.playback.resume();
       this.refreshCount();
-      ++this.rig.shapeVersion;
       this.view.dirty = true;
     };
     for (const id of sliders) $(id).oninput = () =>

@@ -247,7 +247,7 @@ void apply(bool measure) {
         world[i]+=push;
         if(measure && k>=panelLinks) {
             V direction={};
-            gaps[i].after=cloth::distance(world[i],direction);
+            gaps[i].after=cloth::sample(k-panelLinks,world[i],direction);
         }
         report.peak=max(report.peak,norm(push));
     }

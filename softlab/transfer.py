@@ -2,6 +2,7 @@
 """Read only the new morph deltas and curves from SoftLab's appended GLB data."""
 import json
 import struct
+import tempfile
 
 import numpy as np
 
@@ -70,25 +71,122 @@ class _GLB:
         return values
 
 
-def _coordinates(bake, mesh, link, prims, old, total):
+class BatchPlans:
+    """Private, bounded scratch space for already-validated plans in this operator only."""
+    limit = 512 * 1024 ** 2
+    memory = 16 * 1024 ** 2
+
+    def __init__(self):
+        self.mappings = {}
+        self.entries = {}
+        self.stream = tempfile.SpooledTemporaryFile(max_size=self.memory, mode='w+b')
+
+    def close(self):
+        if self.stream is not None:
+            self.stream.close()
+        self.entries.clear()
+        self.mappings.clear()
+
+    @staticmethod
+    def _stamp(path):
+        st = path.stat()
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+    def store(self, source, path, binding, plans):
+        if self.stream is None:
+            return
+        size = sum(a.nbytes for _, *arrays in plans for a in arrays)
+        if self.stream.tell() + size > self.limit:
+            return  # Re-plan overflow clips individually, still before each write.
+        nodes = {link.object_id: index for index, link in binding.nodes.items()}
+        try:
+            if self.stream.tell() + size > self.memory:
+                self.stream.rollover()
+            rows = []
+            for obj, *arrays in plans:
+                fields = []
+                for a in arrays:
+                    # A slice of a weight track can have leading expression columns.
+                    fields.append((self.stream.tell(), a.shape))
+                    self.stream.write(np.ascontiguousarray(a, dtype=np.float32).data)
+                rows.append((nodes[uid(obj)], fields))
+            self.entries[path] = self._stamp(source), self._stamp(path), rows
+        except OSError:
+            # Disk space is optional. Never keep or use a partial plan.
+            self.entries.clear()
+            try:
+                self.stream.close()
+            except OSError:
+                pass
+            self.stream = None
+
+    def read(self, source, path, binding, objects, rig):
+        if path not in self.entries:
+            return None
+        src, dst, rows = self.entries.pop(path)
+        _check(src == self._stamp(source) and dst == self._stamp(path),
+               'The file changed after preflight. Review the selection again.')
+        result = []
+        seen = set()
+        for index, fields in rows:
+            obj = _destination(objects, rig, binding.nodes[index], seen)
+            arrays = []
+            for offset, shape in fields:
+                self.stream.seek(offset)
+                a = np.empty(shape, dtype=np.float32)
+                _check(self.stream.readinto(a.data) == a.nbytes, 'Incomplete batch plan. Retry the bake.')
+                arrays.append(a)
+            result.append((obj, *arrays))
+        return result
+
+
+def _coordinates(bake, mesh, link, prims, old, total, mappings=None):
     # A Blender point may be split at UV, normal or material boundaries.
-    # Average only the exports of the very same point. Never weld by location.
+    # Preserve the original order and accumulate equal point IDs in double precision.
     base = points(mesh)
-    counts = np.bincount(np.concatenate(link.indices), minlength=len(base))
-    divisor = np.maximum(counts, 1)[:, None]
+    key = link.mesh_id if mappings is not None else None
+    mapping = mappings.get(key) if mappings is not None else None
+    if mapping is None:
+        ids = np.concatenate(link.indices).astype(np.intp, copy=False)
+        divisor = np.maximum(np.bincount(ids, minlength=len(base)), 1)[:, None]
+        if mappings is not None:
+            mappings[key] = (ids, divisor)
+    else:
+        ids, divisor = mapping
     coords = np.empty((total - old, *base.shape), dtype=np.float32)
     delta = np.empty_like(base, dtype=np.float64)
+    # Reuse one contiguous vector buffer across all targets of a multi-part mesh.
+    joined = np.empty((len(ids), 3), dtype=np.float32) if len(prims) > 1 else None
     for i in range(old, total):
-        delta.fill(0)
+        pos = 0
         for p, indices in zip(prims, link.indices):
-            vectors = bake.floats(p['targets'][i]['POSITION'], len(indices), 'VEC3')
-            np.add.at(delta, indices, vectors)
+            part = bake.floats(p['targets'][i]['POSITION'], len(indices), 'VEC3')
+            if joined is not None:
+                joined[pos:pos+len(indices)] = part
+                pos += len(indices)
+        vectors = joined if joined is not None else part
+        for col in range(3):
+            delta[:, col] = np.bincount(ids, vectors[:, col], minlength=len(base))
         coords[i - old] = base + (delta / divisor) @ link.inverse
     _check(np.isfinite(coords).all())
     return coords
 
 
-def _prepare(context, binding, original, bake, receipt):
+def _destination(objects, rig, link, seen):
+    obj = objects.get(link.object_id)
+    _check(obj and obj.type == 'MESH' and uid(obj.data) == link.mesh_id and _rig(obj) == rig,
+           'An original mesh was removed or rebound. Send the character again.')
+    mesh = obj.data
+    _check(link.mesh_id not in seen and mesh.users == 1 and not mesh.library
+           and getattr(mesh, 'is_editable', True) and getattr(obj, 'is_editable', True),
+           f'{obj.name} needs an editable, single-user mesh. Use Import as New Copy.')
+    seen.add(link.mesh_id)
+    _check(len(mesh.vertices) == link.vertex_count and signature(mesh) == link.signature,
+           f'{obj.name} geometry changed. Send the character again or use Import as New Copy.')
+    return obj
+
+
+def _scene(context, binding):
     scene = context.scene
     objects = {uid(obj): obj for obj in scene.objects}
     rig = objects.get(binding.rig_id)
@@ -96,6 +194,10 @@ def _prepare(context, binding, original, bake, receipt):
            and uid(rig.data) == binding.armature_id, 'Return to the original scene and rig or send it again.')
     _check(abs(scene.render.fps / scene.render.fps_base - binding.rate) < 1e-5,
            'Scene FPS changed since export. Restore it or send the character again.')
+    return objects, rig
+
+
+def _prepare(objects, rig, binding, original, bake, receipt, mappings):
     bake.match(original)
     src, dst = original.doc, bake.doc
     clip = dst['animations'][0]
@@ -125,16 +227,8 @@ def _prepare(context, binding, original, bake, receipt):
             continue
         link = binding.nodes.get(index)
         _check(link and index in samplers, 'No reliable vertex mapping for this mesh. Use Import as New Copy.')
-        obj = objects.get(link.object_id)
-        _check(obj and obj.type == 'MESH' and uid(obj.data) == link.mesh_id and _rig(obj) == rig,
-               'An original mesh was removed or rebound. Send the character again.')
+        obj = _destination(objects, rig, link, seen)
         mesh = obj.data
-        _check(link.mesh_id not in seen and mesh.users == 1 and not mesh.library
-               and getattr(mesh, 'is_editable', True) and getattr(obj, 'is_editable', True),
-               f'{obj.name} needs an editable, single-user mesh. Use Import as New Copy.')
-        seen.add(link.mesh_id)
-        _check(len(mesh.vertices) == link.vertex_count and signature(mesh) == link.signature,
-               f'{obj.name} geometry changed. Send the character again or use Import as New Copy.')
         _check(0 < total - old <= 360 and len(before) == len(after) == len(link.indices))
         for p, q, ids in zip(before, after, link.indices):
             _check(p['attributes']['POSITION'] == q['attributes']['POSITION']
@@ -152,15 +246,24 @@ def _prepare(context, binding, original, bake, receipt):
         _check(np.all(frames[1:] > frames[:-1]), 'Move the action closer to frame zero and resend.')
         values = bake.floats(sampler['output'], n * total).reshape(n, total)[:, old:]
         _check(values.min() >= -1e-5 and values.max() <= 1.00001)
-        coords = _coordinates(bake, mesh, link, after, old, total)
+        coords = _coordinates(bake, mesh, link, after, old, total, mappings)
         plans.append((obj, coords, frames, values))
     _check(plans, 'No new physics shapes were found in the bake.')
     return plans
 
 
-def prepare(context, binding, source, path, receipt):
+def prepare(context, binding, source, path, receipt, batch=None, preflight=False):
+    objects, rig = _scene(context, binding)
+    if batch and not preflight:
+        cached = batch.read(source, path, binding, objects, rig)
+        if cached is not None:
+            return cached
     with source.open('rb') as src, path.open('rb') as dst:
         try:
-            return _prepare(context, binding, _GLB(src), _GLB(dst), receipt)
+            plans = _prepare(objects, rig, binding, _GLB(src), _GLB(dst), receipt,
+                             batch.mappings if batch else None)
+            if batch and preflight:
+                batch.store(source, path, binding, plans)
+            return plans
         except (KeyError, IndexError, TypeError, struct.error) as exc:
             raise ValueError('This GLB does not match the sent character. Send it again.') from exc
