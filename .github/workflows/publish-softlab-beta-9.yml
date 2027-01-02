@@ -6,7 +6,7 @@ permissions:
   contents: write
 jobs:
   publish:
-    if: github.repository == 'Parchepper/softlab' && github.event.created
+    if: github.repository == 'Parchepper/softlab'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -16,7 +16,7 @@ jobs:
       - name: Verify and publish the Blender extension
         run: |
           set -eu
-          gh api -H 'Accept: application/vnd.github.raw+json' repos/Parchepper/softlab/contents/downloads/SoftLab-2.0.0-Beta-9.zip?ref=78d8fb1f230685c9689525be8e0674ed9122c7ad > SoftLab-2.0.0-Beta-9.zip
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/Parchepper/softlab/78d8fb1f230685c9689525be8e0674ed9122c7ad/downloads/SoftLab-2.0.0-Beta-9.zip > SoftLab-2.0.0-Beta-9.zip
           echo 'ccf50c763220b7291c399f6a0cbe99522f138d982732428bd5bca017847db40c  SoftLab-2.0.0-Beta-9.zip' | sha256sum -c -
           gh release create v2.0.0-beta.9 SoftLab-2.0.0-Beta-9.zip --target 78d8fb1f230685c9689525be8e0674ed9122c7ad --prerelease --latest=false --title 'SoftLab 2.0.0 Beta 9' --notes 'Install the attached Blender extension ZIP. In Timeline → Cache, choose Build loop cache to prepare a range for forward and reverse playback. Cancel and resume builds as needed. Beta 9 also improves layered garment collision checks. Dense outfits can still run below real time. Tested with Blender 5.3.'
           gh release view v2.0.0-beta.9 --json isPrerelease,assets,url
