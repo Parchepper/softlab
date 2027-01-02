@@ -1,0 +1,22 @@
+name: Publish SoftLab RC2
+on:
+  push:
+    branches: [publish-softlab-rc2]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Parchepper/softlab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Parchepper/softlab
+    steps:
+      - name: Verify and publish the Blender extension
+        run: |
+          set -eu
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/Parchepper/softlab/4570776d79b24e4a2a1b8c8ab3896e0db83fb60c/downloads/SoftLab-2.0.0-RC2.zip > SoftLab-2.0.0-RC2.zip
+          echo '689a5dfc2922b6dfecd7501e9d3dc3d5efedcb94e03767f07cb10f2e279a8776  SoftLab-2.0.0-RC2.zip' | sha256sum -c -
+          gh release create v2.0.0-rc.2 SoftLab-2.0.0-RC2.zip --target 4570776d79b24e4a2a1b8c8ab3896e0db83fb60c --prerelease --latest=false --title 'SoftLab 2.0.0 RC2' --notes 'Back up your scene and install SoftLab-2.0.0-RC2.zip using Install from Disk in Blender. RC2 checks action timing, keyframes and generated strips before replacing bakes. It improves nested garment shape keys, cancelled batches, expression timing and recovery after worker failures. Generated curve protection starts with bakes made in RC2. Tested with Blender 5.3 and Godot 4.8, including a 330-second clip at 30 fps. Review fast motion and clothing contacts before replacing production bakes.'
+          gh release view v2.0.0-rc.2 --json isPrerelease,assets,url
