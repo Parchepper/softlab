@@ -1,8 +1,23 @@
-# SoftLab editor · Engine 2.0.0 Beta 4
+# SoftLab editor · Engine 2.0.0 Beta 5
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
 This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
+
+## First-pass simulation in Beta 5
+
+Dense outfits benefit most when several pieces share a skeleton and collide with the same moving body. The editor now shares matching bone matrices between mesh parts, processes several coordinates at once and rejects distant triangle pairs before detailed contact tests. A garment can still switch to a closer body surface as a limb moves. The solver keeps its 120 Hz time step, selected collision detail, passes, pins and friction.
+
+**Try it on your character**
+
+1. Open a clip with layered clothing and select the preview range. Leave the camera and quality settings fixed.
+2. Open **Guide → Support report**. Enable **Clear cache first**, then click **Measure playback**. Compare **ms per fresh tick** and actual animation speed across builds. One tick at 120 Hz spans 8.33 ms. Displaying a frame also takes time.
+3. Run the test again with **Clear cache first** off to see how much of that motion replays from the cache. The report counts fresh simulation separately from exact hits and checkpoint restores.
+
+The report identifies the selected WebAssembly solver. **SIMD** processes several values together. **Four-way body search** checks four groups of moving body faces at once on eligible loose outfits. Its temporary tables use up to about 8 MiB of additional WASM memory per rig. Small outfits, very large hierarchies and memory-limited rigs can use the original search. Browsers without SIMD load the included scalar solver automatically.
+
+First-pass timing includes posing, solving and storing checkpoints during playback. It excludes drawing and cache-only restores. Dense interacting layers can still take longer than real time to compute. Previewing the range once before scrubbing helps. Saved projects and earlier bake records remain compatible.
+
 
 ## Performance in Beta 4
 
@@ -458,6 +473,12 @@ The compressor in `web/pca.js` fits a separate basis for each affected mesh usin
 A cache of up to 48 MiB holds selected offsets. Larger recordings can keep up to 192 MiB in temporary pages for projection. Above the device limit or if a page fails, SoftLab uses a second deterministic simulation pass. The spatial basis is limited to 192 MiB. The time-dependent coefficients have a separate cap. Compressed tracks use the selected sample rate with a final key at the source endpoint. The old **Exact** mode stores one new shape per unique sample with a limit of 360. Looping clips reuse the first set of weights at the endpoint.
 
 Use one embedded binary buffer, triangle geometry and up to four skin weights per vertex. Avoid zero-scale bones. The clip duration limit is one hour. Expanded shapes are limited to 18 million vertex samples across affected meshes, and the new playback tracks have a combined budget of 12 million weights. The binary payload is limited to 384 MiB. The return helper accepts up to 400 MiB in total with at most 16 MiB of JSON. The input GLB limit is 180 MiB. Individual limits can be reached first. Work with the original GLB for future adjustments.
+
+## Compare first-pass performance
+
+After building, run `npm run bench:first`. To check the previous solver too, run `npm run bench:first -- /path/to/previous/app/character.wasm --dense`. The dense fixture moves 165,888 skin triangles and four loose layers with 8,464 vertices. Each trial resets the simulation and checks eight fresh ticks. A warm-up runs before timing. The benchmark compares all world coordinates and the body, cloth and swept contact reports with the optional baseline. It times the WebAssembly step alone, excluding rendering, the timeline cache and JavaScript pose preparation.
+
+The build produces `dist/character.wasm` with SIMD and `dist/character-scalar.wasm` for compatibility. Keep both with the matching editor. The browser checks instruction support before requesting the solver. A previous skin contact supplies an initial upper bound after its barycentric point is reprojected onto the current pose. The new search still considers all closer surfaces and retries the full radius if the hint fails.
 
 ## Reproduce the layer benchmark
 

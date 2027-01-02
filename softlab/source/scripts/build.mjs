@@ -6,13 +6,15 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 mkdirSync('dist', { recursive: true });
 if (!process.argv.includes('--web-only')) {
   const cmd = process.env.EMXX || (process.platform === 'win32' ? 'em++.bat' : 'em++');
-  execFileSync(
+  // Use the same source and precision settings on both paths.
+  for (const simd of [true, false]) execFileSync(
     cmd,
     [
       'src/character.cpp',
       '-std=c++17',
       '-O3',
       '-flto',
+      ...(simd ? ['-msimd128'] : []),
       '-fno-exceptions',
       '-fno-rtti',
       '-Wall',
@@ -24,12 +26,14 @@ if (!process.argv.includes('--web-only')) {
       '-sINITIAL_MEMORY=2097152',
       '-sSTACK_SIZE=262144',
       '-o',
-      'dist/character.wasm',
+      simd ? 'dist/character.wasm' : 'dist/character-scalar.wasm',
     ],
     { stdio: 'inherit', shell: process.platform === 'win32' },
   );
 }
+const scalar = read('dist/character-scalar.wasm');
 const binary = read('dist/character.wasm');
+if (WebAssembly.Module.imports(new WebAssembly.Module(scalar)).length) throw Error('Unexpected scalar imports.');
 const module = new WebAssembly.Module(binary);
 if (WebAssembly.Module.imports(module).length)
   throw Error('Unexpected dependencies: ' + JSON.stringify(WebAssembly.Module.imports(module)));

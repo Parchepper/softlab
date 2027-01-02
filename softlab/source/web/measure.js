@@ -85,6 +85,9 @@ export function bindMeasurement(editor,publish) {
     if(now-run.first<5000) return;
     const q=summarize(run.times), totals=editor.playback.metrics;
     const delta=k=>totals[k]-run.base[k];
+    const measured=delta('timedTicks');
+    const path=['Scalar','SIMD','SIMD with four-way body search'][editor.rig.e.ch_acceleration()];
+    const work=measured>0 ? fmt(delta('tickTimeMs')/measured)+' ms per fresh tick' : 'No timed fresh ticks';
     last={rig:editor.rig,text:[
       '5 s playback · '+q.fps+' FPS · '+q.frames+' intervals over '+q.seconds+' s',
       q.median+' ms median · '+q.p95+' ms p95 · '+fmt(run.sim/q.frames)+' ms simulation · '+fmt(run.draw/q.frames)+' ms draw CPU',
@@ -92,6 +95,7 @@ export function bindMeasurement(editor,publish) {
         ' · '+$('rigRate').value+'× requested',
       'Physics · '+delta('steps')+' fresh ticks · '+delta('displayHits')+' exact display hits · '+
         delta('restores')+' checkpoint restores · '+delta('misses')+' misses',
+      path+' · '+work+' · '+editor.rig.nMatrices.toLocaleString('en-US')+' bone and mesh matrices',
       (editor.view.gpu?'WebGL 2':'Software')+' · '+(editor.comparison.active?'Compare':'Single')+
         ' · '+editor.view.quality+' preview · physics '+($('enableRig').checked?'on':'off'),
       ...run.segments.map(segmentSummary),

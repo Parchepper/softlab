@@ -1,6 +1,21 @@
-# SoftLab 2.0.0 Beta 4 for Blender
+# SoftLab 2.0.0 Beta 5 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
+
+## First-pass simulation in Beta 5
+
+Dense outfits benefit most when several pieces share a skeleton and collide with the same moving body. The editor now shares matching bone matrices between mesh parts, processes several coordinates at once and rejects distant triangle pairs before detailed contact tests. A garment can still switch to a closer body surface as a limb moves. The solver keeps its 120 Hz time step, selected collision detail, passes, pins and friction.
+
+**Try it on your character**
+
+1. Open a clip with layered clothing and select the preview range. Leave the camera and quality settings fixed.
+2. Open **Guide → Support report**. Enable **Clear cache first**, then click **Measure playback**. Compare **ms per fresh tick** and actual animation speed across builds. One tick at 120 Hz spans 8.33 ms. Displaying a frame also takes time.
+3. Run the test again with **Clear cache first** off to see how much of that motion replays from the cache. The report counts fresh simulation separately from exact hits and checkpoint restores.
+
+The report identifies the selected WebAssembly solver. **SIMD** processes several values together. **Four-way body search** checks four groups of moving body faces at once on eligible loose outfits. Its temporary tables use up to about 8 MiB of additional WASM memory per rig. Small outfits, very large hierarchies and memory-limited rigs can use the original search. Browsers without SIMD load the included scalar solver automatically.
+
+First-pass timing includes posing, solving and storing checkpoints during playback. It excludes drawing and cache-only restores. Dense interacting layers can still take longer than real time to compute. Previewing the range once before scrubbing helps. Saved projects and earlier bake records remain compatible.
+
 
 ## Performance in Beta 4
 

@@ -47,7 +47,17 @@ export function clipDigest(clip) {
 }
 
 export function bindingDigest(r) {
-  const parts = [r.indices, r.joints, r.weights, r.parents, r.fit.elements];
+  // Keep pre-compaction bake history valid. The rig stores shared palette
+  // slots, while the original digest used one slot range per primitive.
+  let joints = r.joints;
+  for (const p of r.parts) {
+    const offset = (p.originalSlot ?? p.slot) - p.slot;
+    if (!offset) continue;
+    if (joints === r.joints) joints = joints.slice();
+    const end = 4 * (p.begin + p.v);
+    for (let i = 4 * p.begin; i < end; i += p.skin ? 1 : 4) joints[i] += offset;
+  }
+  const parts = [r.indices, joints, r.weights, r.parents, r.fit.elements];
   const attribute = a => a.isInterleavedBufferAttribute ? a.data.array : a.array;
   for (const p of r.parts) {
     const geom = p.mesh.geometry;

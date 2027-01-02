@@ -14,6 +14,7 @@ import { pairFor } from './preset-pairs.js';
 import { showLocalState } from './blender.js';
 import { bindBake } from './bake-dialog.js';
 import { Rig } from './rig.js';
+import { solverFile } from './solver.js';
 import { bindMeshPanel } from './mesh-panel.js';
 import { Regions, maxRegions, physicsSliders, displayPhysics } from './regions.js';
 import { bindBonePaint } from './bone-paint-ui.js';
@@ -32,6 +33,7 @@ function showSlider(id) {
   r.closest('label').querySelector('output').textContent =
     id === 'brushSize' ? value + ' px' : displayPhysics(id, value);
 }
+const solver = solverFile();
 const getBytes = async (name) => {
   const response = await fetch(name);
   if (!response.ok) throw new Error('Missing ' + name + ' in the add-on. Reinstall SoftLab from the ZIP.');
@@ -119,7 +121,7 @@ export class CharacterEditor {
       this.status('Reading meshes and skin weights…');
       const [data, mod] = await Promise.all([
         file ? file.arrayBuffer() : getBytes(filename),
-        this.module || getBytes('character.wasm').then((b) => WebAssembly.compile(b)),
+        this.module || getBytes(solver).then((b) => WebAssembly.compile(b)),
       ]);
       this.module = mod;
       const r = await Rig.load(data, filename, mod);

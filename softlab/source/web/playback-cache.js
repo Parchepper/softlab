@@ -35,7 +35,7 @@ export class PlaybackCache {
   constructor(rig, limitMiB = 64) {
     this.rig = rig;
     const e = rig.e;
-    this.metrics = {displayHits:0,restores:0,steps:0,misses:0};
+    this.metrics = {displayHits:0,restores:0,steps:0,misses:0,timedTicks:0,tickTimeMs:0};
     this.views = true;
     this.capacity = e.ch_cache_capacity();
     this.page = new Float32Array(e.memory.buffer, e.ch_cache_buffer(), width * this.capacity);
@@ -242,6 +242,10 @@ export class PlaybackCache {
         this.cursor=tick;
         if (until!==Infinity) {
           const now=performance.now();
+          // Frame intervals can mix a restore, fresh simulation and
+          // drawing. Only measure newly simulated ticks here.
+          ++this.metrics.timedTicks;
+          this.metrics.tickTimeMs+=now-start;
           this.stepMs=this.stepMs ? .65*this.stepMs+.35*(now-start) : now-start;
           if (tick<goal && now>=until) {
             if (!rendered) e.ch_skin();

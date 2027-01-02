@@ -1,4 +1,4 @@
-import { AnimationMixer, LoadingManager, Matrix4, Color, SRGBColorSpace, Vector2 } from 'three';
+import { AttachedBindMode, AnimationMixer, LoadingManager, Matrix4, Color, SRGBColorSpace, Vector2 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshVisibility, syncMirrorVisibility } from './mesh-visibility.js';
 import { prepareSymmetry } from './symmetry.js';
@@ -143,6 +143,43 @@ function collect(scene, verification) {
   if (!n) fail('No visible triangle meshes were found in the default scene.');
   return { parts, bones, rigged, textures, skipped, n, f, nMatrices, texels };
 }
+// Several clothing meshes may share one skeleton. A shared WASM slot is
+// safe only for attached siblings whose complete transforms remain equal
+// in every clip. A moving parent is fine. A moving sibling gets its own
+// slot even if the rest pose happens to match. Keep the original slot
+// numbering for the portable bake-history fingerprint.
+function sharePalettes(model, gltf) {
+  const animated = new Set(), tracked = new Set(), first = new Map();
+  for (const clip of gltf.parser.json.animations || [])
+    for (const { target } of clip.channels) if (target.path !== 'weights') animated.add(target.node);
+  for (const clip of gltf.animations)
+    for (const track of clip.tracks)
+      if (!track.name.endsWith('.morphTargetInfluences')) tracked.add(track.name.slice(0, track.name.lastIndexOf('.')));
+  let count = 0;
+  for (const part of model.parts) {
+    const { mesh, skin, nodeIndex } = part;
+    part.originalSlot = part.slot;
+    if (skin && mesh.bindMode === AttachedBindMode && nodeIndex != null && !animated.has(nodeIndex) &&
+        !tracked.has(mesh.name) && !tracked.has(mesh.uuid)) {
+      let siblings = first.get(skin);
+      if (!siblings) first.set(skin, siblings = new Map());
+      const source = siblings.get(mesh.parent), ref = source?.mesh;
+      if (!source) siblings.set(mesh.parent, part);
+      else if (mesh.bindMatrix.equals(ref.bindMatrix) &&
+          mesh.position.equals(ref.position) && mesh.quaternion.equals(ref.quaternion) &&
+          mesh.scale.equals(ref.scale) && mesh.matrix.equals(ref.matrix) &&
+          mesh.matrixWorld.equals(ref.matrixWorld) && mesh.bindMatrixInverse.equals(ref.bindMatrixInverse)) {
+        part.slot = source.slot;
+        part.sharedPalette = source;
+        continue;
+      }
+    }
+    part.slot = count;
+    count += skin ? skin.bones.length : 1;
+  }
+  model.nMatrices = count;
+}
+
 function allocate(e, model, verification) {
   const { n, f, parts, nMatrices, texels } = model;
   const end = e.ch_layout(n, f, parts.length, nMatrices, texels, +verification);
@@ -320,6 +357,7 @@ export class Rig {
     }
     const e = new WebAssembly.Instance(wasm, {}).exports;
     e._initialize?.();
+    sharePalettes(model, gltf);
     const arrays = allocate(e, model, verification);
     fill(model, arrays);
     const self = new Rig();
@@ -340,7 +378,9 @@ export class Rig {
     // A GLB frequently reuses one skeleton across clothing, body and hair.
     // Reuse its palette only when both transforms match on this frame.
     const firstPalette = new Map();
-    for (const p of self.parts)
+    self.paletteParts = self.parts.filter(p => !p.sharedPalette);
+    self.morphParts = self.parts.filter(p => p.morphs);
+    for (const p of self.paletteParts)
       if (p.skin) {
         const first = firstPalette.get(p.skin);
         if (first) p.paletteSource = first;
@@ -400,7 +440,7 @@ export class Rig {
     }
     const left = (this.left ??= new Matrix4()),
       m = (this.matrix ??= new Matrix4());
-    for (const p of this.parts) {
+    for (const p of this.paletteParts) {
       const { mesh, skin, slot } = p;
       left.multiplyMatrices(this.base, mesh.matrixWorld);
       if (skin) {
@@ -418,32 +458,34 @@ export class Rig {
           }
         }
       } else left.toArray(this.matrices, slot * 16);
-      if (p.morphs) {
-        const weights = mesh.morphTargetInfluences;
-        if (!p.lastWeights || weights.some((w, k) => w !== p.lastWeights[k])) {
-          // Face rigs often have dozens of targets, with only a couple in use.
-          // Start from a cached neutral position and skip entire zero tracks.
-          const dst = (p.morphDest ??= this.input.subarray(p.begin * 3, (p.begin + p.v) * 3));
-          const base = (p.neutral ??= dst.slice());
-          dst.set(base);
-          const relative = mesh.geometry.morphTargetsRelative;
-          for (let q = 0; q < p.morphs.length; q++) {
-            const w = weights[q];
-            if (!w) continue;
-            const src = p.morphs[q];
-            if (!src.isInterleavedBufferAttribute && !src.normalized && src.itemSize === 3 && relative) {
-              const delta = src.array;
-              for (let j = 0; j < dst.length; ++j) dst[j] += w * delta[j];
-            } else {
-              for (let j = 0; j < p.v; ++j)
-                for (let k = 0; k < 3; k++) {
-                  const i = j * 3 + k;
-                  dst[i] += w * (src.getComponent(j, k) - (relative ? 0 : base[i]));
-                }
-            }
+    }
+    // Morph weights are per primitive, including those sharing a palette.
+    for (const p of this.morphParts) {
+      const mesh = p.mesh;
+      const weights = mesh.morphTargetInfluences;
+      if (!p.lastWeights || weights.some((w, k) => w !== p.lastWeights[k])) {
+        // Face rigs often have dozens of targets, with only a couple in use.
+        // Start from a cached neutral position and skip entire zero tracks.
+        const dst = (p.morphDest ??= this.input.subarray(p.begin * 3, (p.begin + p.v) * 3));
+        const base = (p.neutral ??= dst.slice());
+        dst.set(base);
+        const relative = mesh.geometry.morphTargetsRelative;
+        for (let q = 0; q < p.morphs.length; q++) {
+          const w = weights[q];
+          if (!w) continue;
+          const src = p.morphs[q];
+          if (!src.isInterleavedBufferAttribute && !src.normalized && src.itemSize === 3 && relative) {
+            const delta = src.array;
+            for (let j = 0; j < dst.length; ++j) dst[j] += w * delta[j];
+          } else {
+            for (let j = 0; j < p.v; ++j)
+              for (let k = 0; k < 3; k++) {
+                const i = j * 3 + k;
+                dst[i] += w * (src.getComponent(j, k) - (relative ? 0 : base[i]));
+              }
           }
-          p.lastWeights = [...weights];
         }
+        p.lastWeights = [...weights];
       }
     }
     if (!this.e.ch_pose_ok()) fail('The skeleton contains an invalid transform.');

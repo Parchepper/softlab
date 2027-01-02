@@ -132,12 +132,19 @@ bool buildEdges() {
     offsets[size]=count;
     return true;
 }
+namespace wide { void build(); }
+// The previous triangle supplies only a search radius. Reproject the
+// old barycentric point onto the new skin. Every face inside the new
+// bound remains eligible, including a limb that has just moved closer.
+surface::Link *seeds;
 void install(int n) {
+    if(seeds) for(int i=0;i<n;i++)seeds[i].face=-1;
     bodyReady=false;
     size=n;
     cached=false;
     if(!size) return;
     tree();
+    wide::build();
     for (int k=0;k<size;++k) points[k].rest=world[row(k).target];
     cached=buildEdges();
     reset();
@@ -159,6 +166,7 @@ inline V diagonal(V p) {
     const float t=2*(p.x+p.y+p.z);
     return {t-3*p.x,t-3*p.y,t-3*p.z};
 }
+#include "wide.h"
 // Bottom-up refit. The current body includes secondary motion and morphs.
 bool staleBounds;
 void refit(bool body=true) {
@@ -206,15 +214,27 @@ void refit(bool body=true) {
         }
         node.lo=lo;node.hi=hi;
     }
+    if(wide::enabled && usePatches) wide::update();
 }
 // Unlike fitted links, a loose point can come into contact with a different
 // body part at each tick. Bound the search to a shell around the skin.
-inline float distance(V pos,V &out,surface::Link *hit=nullptr) {
+inline float distance(V pos,V &out,surface::Link *hit=nullptr, surface::Link *seed=nullptr) {
     const float radius=contactCap+mm*45;
     float d2=radius*radius;
     surface::Link best={0,-1,0,0};
     if(!surface::used || surface::boxDistance(surface::nodes[0],pos)>d2) return 1.e20f;
-    if(useSlabs) {
+    const float full=d2;
+    if(wide::enabled && seed && seed->face>=0) {
+        const int *t=indexBuffer+3*seed->face;
+        const V a=world[t[0]];
+        const V diff=(pos-a)-(world[t[1]]-a)*seed->b-(world[t[2]]-a)*seed->c;
+        const float bound=dot(diff,diff)+1.e-6f*(1.f+d2);
+        if(bound<d2)d2=bound;
+    }
+    if(wide::enabled && usePatches) {
+        const float pad=2.e-6f*(1+std::abs(pos.x)+std::abs(pos.y)+std::abs(pos.z));
+        wide::find(pos,best,d2,pad,pad*(1+radius*36));
+    }else if(useSlabs) {
         const float pad=2.e-6f*(1+std::abs(pos.x)+std::abs(pos.y)+std::abs(pos.z));
         const V query=diagonal(pos);
         surface::nearest(0,pos,best,d2,[&](int id){
@@ -232,6 +252,9 @@ inline float distance(V pos,V &out,surface::Link *hit=nullptr) {
             return q<=0 || q*q<=d2;
         });
     } else surface::nearest(0,pos,best,d2);
+    // Degenerate or invalidated hints can only trigger a full retry.
+    if(best.face<0 && d2<full)return distance(pos,out,hit);
+    if(seed && best.face>=0)*seed=best;
     if(best.face<0) return 1.e20f;
     if(hit) *hit=best;
     const int *tri=indexBuffer+3*best.face;
@@ -262,6 +285,10 @@ void layoutProbes() {
     patches=nullptr;usePatches=false;
     if(capacity>=2048 && slabs && top+16+sizeof(Patch)*(nf/2+2)<=510u*1024*1024)
         patches=reserve<Patch>(75,nf/2+2);
+    seeds=nullptr;
+    if(capacity>=2048 && patches && !geometryOnly && wide::available && top+16+sizeof(surface::Link)*capacity<=510u*1024*1024)
+        seeds=reserve<surface::Link>(76,capacity);
+    wide::layout();
 }
 inline bool sameProbe(int k,V pos) {
     if(!probes || probes[k].gap< -1.e19f)return false;
@@ -280,7 +307,7 @@ inline float sample(int k,V pos,V &axis) {
         probes[k]=probes[owner];axis=probes[k].axis;return probes[k].gap;
     }
     axis={};
-    const float gap=distance(pos,axis);
+    const float gap=distance(pos,axis,nullptr,seeds?seeds+k:nullptr);
     if(probes)probes[k]={pos,axis,gap};
     return gap;
 }

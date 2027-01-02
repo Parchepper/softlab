@@ -1,5 +1,9 @@
 #pragma once
 namespace refine {
+// After the proxy pass only the feature masks must survive. Keep
+// original triangle boxes after the per-node projections when there
+// is enough spare space. Dense rigs can fall back to the leaf search.
+Face *boundaries;
 // Narrow-phase work is restricted to vertices inside another panel's
 // expanded bounds. Votes use the same layer, pin and push rules as the
 // primary solver. Do not apply tangential friction twice in one time step.
@@ -47,12 +51,23 @@ void refit(int id,int length,V axis,bool retry) {
             }
             if(!g.revisit) return;
         }
-        cloth::eachVertex(b,false,[&](int i){
-            const V v=world[i];
+        const auto include=[&](V v){
             lo=low(lo,v);hi=high(hi,v);
             const float h=dot(v,axis);
             bottom=min(bottom,h);top=max(top,h);
-        });
+        };
+        for(int j=b.first;j<b.first+b.size;++j) {
+            const int *t=indexBuffer+3*surface::order[j];
+            const V a=world[t[0]],b=world[t[1]],c=world[t[2]];
+            include(a);include(b);include(c);
+            if(boundaries) {
+                // Allow for cancellation in the projected barycentric sum
+                // even when the triangle itself spans the model origin.
+                const V l=low(a,low(b,c)),h=high(a,high(b,c));
+                const V pad=high(h,l*(-1.f))*2.e-6f;
+                boundaries[j].bounds={l-pad,h+pad};
+            }
+        }
         b.lo=lo;b.hi=hi;
         g.bounds.lo.x=bottom;g.bounds.hi.x=top;
     }
@@ -85,6 +100,7 @@ void run(bool moving,bool moved) {
         if(moved || pass) bounds(false);
         if(!shortlist(distance))break;
         swapTree();
+        boundaries=surface::used+original<=nf ? geometry+surface::used : nullptr;
         for(int j=0;j<count;++j) refit(panels[j].root,panels[j].length,{},pass!=0);
         bool found=false;
         for(int k=0;k<rows();++k) {
@@ -106,12 +122,20 @@ void run(bool moving,bool moved) {
                 surface::Link h={i,-1,0,0};
                 const bool local=pass && !(p.flags&128);
                 const float radiusPad=distance+2.e-6f*(1+std::abs(x.x)+std::abs(x.y)+std::abs(x.z));
+                const Padded range(surface::Node{x,x,0,0},radiusPad);
                 surface::nearest(panel.root,x,h,d2,[&](int id){
                     const auto &g=geometry[id];
                     if(local && !g.revisit) return false;
-                    if(!dot(g.normal,g.normal)) return true;
-                    const float s=dot(x,g.normal);
-                    return s>=g.bounds.lo.x-radiusPad && s<=g.bounds.hi.x+radiusPad;
+                    if(dot(g.normal,g.normal)) {
+                        const float s=dot(x,g.normal);
+                        if(s<g.bounds.lo.x-radiusPad || s>g.bounds.hi.x+radiusPad) return false;
+                    }
+                    const auto &q=surface::nodes[id];
+                    if(!boundaries || !q.size) return true;
+                    for(int k=q.first;k<q.first+q.size;++k) {
+                        if(range.touches(boundaries[k])) surface::candidate(surface::order[k],x,h,d2);
+                    }
+                    return false;
                 });
                 if(h.face<0) continue;
                 if(inspect) {p.flags|=256;break;}

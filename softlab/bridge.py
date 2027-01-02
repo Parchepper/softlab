@@ -21,6 +21,7 @@ STATIC = {
     '/style.css': ('style.css', 'text/css; charset=utf-8'),
     '/inter.woff2': ('inter.woff2', 'font/woff2'),
     '/character.wasm': ('character.wasm', 'application/wasm'),
+    '/character-scalar.wasm': ('character-scalar.wasm', 'application/wasm'),
     '/Mica.glb': ('Mica.glb', 'model/gltf-binary'),
     '/THIRD_PARTY.txt': ('THIRD_PARTY.txt', 'text/plain; charset=utf-8'),
 }

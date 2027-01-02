@@ -112,7 +112,7 @@ console.log('PASS  Compact split masks, normals, diagnostic and region colors st
 get('rigRate').value='1';get('cacheLimit').value='64';
 const editor={view,rig:r,regions:layers,comparison:{active:false},time:0,
   notify(){},setPlaying(v){this.playing=v;},
-  playback:{benchmark:()=>[0,2],target:null,metrics:{steps:10,restores:9,displayHits:8,misses:7},lastDelta:0,coverage:80}};
+  playback:{benchmark:()=>[0,2],target:null,metrics:{timedTicks:2,tickTimeMs:10,steps:10,restores:9,displayHits:8,misses:7},lastDelta:0,coverage:80}};
 view.glCanvas={width:1200,height:840};
 view.renderDetail='Full mesh';view.renderFaces=10000;view.quality='auto';
 const m=bindMeasurement(editor,()=>{});
@@ -121,11 +121,12 @@ get('runBenchmark').onclick();m.sample(now,0,0);
 for(let i=1;i<=50;i++){
   if(i===21){view.renderDetail='Fast mesh';view.renderFaces=3000;view.glCanvas={width:800,height:560};}
   editor.playback.lastDelta=3;
-  if(i%2) {++editor.playback.metrics.misses;editor.playback.metrics.steps+=3;}
+  if(i%2) {++editor.playback.metrics.misses;editor.playback.metrics.steps+=3;editor.playback.metrics.timedTicks+=3;editor.playback.metrics.tickTimeMs+=12;}
   else {++editor.playback.metrics.restores;++editor.playback.metrics.displayHits;}
   m.sample(now+i*100,20,3);
 }
 assert.match(m.result,/10 FPS/);
+assert.match(m.result,/SIMD · 4 ms per fresh tick · 16 bone and mesh matrices/);
 assert.match(m.result,/1.25 s in 5 s · 0.25× actual/);
 assert.match(m.result,/75 fresh ticks · 25 exact display hits · 25 checkpoint restores · 25 misses/);
 assert.match(m.result,/Full mesh · 1200 × 840 · 10,000 triangles · 20 intervals/);

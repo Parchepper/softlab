@@ -85,8 +85,8 @@ for (const obsolete of [
   assert.ok(!(page + js + style).includes(obsolete), 'Unused feature in editor build: ' + obsolete);
 }
 assert.deepEqual(
-  readdirSync(new URL('../dist', import.meta.url)).filter((f) => f.endsWith('.wasm')),
-  ['character.wasm'],
+  readdirSync(new URL('../dist', import.meta.url)).filter((f) => f.endsWith('.wasm')).sort(),
+  ['character-scalar.wasm', 'character.wasm'],
 );
 const assets = readdirSync(new URL('../dist', import.meta.url));
 assert.deepEqual(assets.filter(f => f.endsWith('.glb')), ['Mica.glb']);

@@ -1,16 +1,16 @@
-# SoftLab 2.0.0 Beta 4 for Blender
+# SoftLab 2.0.0 Beta 5 for Blender
 
-**[Download the Beta 4 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-4.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.4) · [Source and tests](../softlab/source/README.md#rebuild)
+**[Download the Beta 5 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-5.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.5) · [Source and tests](../softlab/source/README.md#rebuild)
 
-Install **SoftLab-2.0.0-Beta-4.zip** from the link above or under **Assets** on the release page. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
+Install **SoftLab-2.0.0-Beta-5.zip** from the link above or under **Assets** on the release page. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
 
-**ZIP SHA-256** `f0b770d3151f59badb510693f30231744c989cc1269408b41c9121a16efeca6d`
+**ZIP SHA-256** `8115a82b7ccef2e4cb808ed46620b42f52af8c812065478783ef69e64316c406`
 
-Earlier builds · [Beta 2.1 (.zip)](./SoftLab-2.0.0-Beta-2.1.zip?raw=true) · [Beta 1 (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true) · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
+Earlier builds · [Beta 4 (.zip)](./SoftLab-2.0.0-Beta-4.zip?raw=true) · [Beta 2.1 (.zip)](./SoftLab-2.0.0-Beta-2.1.zip?raw=true) · [Beta 1 (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true) · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
 ## Install or update
 
-1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 4 uses the existing extension ID. Keep the ZIP intact.
+1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 5 uses the existing extension ID. Keep the ZIP intact.
 2. In Blender 5.3, open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica · Layered Cape** to test clothing or **Mica** for the original Wave and Hop exercises.
 
@@ -383,6 +383,19 @@ Choose **Needs bake** to select new clips, changed clips and results SoftLab can
 
 Choose **GLB file** for numbered exports. Each GLB keeps the original rig and clips and adds one animation ending in `_Baked`. Use **Save GLB** or **Download ZIP** for sets up to 128 MiB. If a larger queue pauses, verify the downloads before choosing **Saved · Continue**. Save files before changing characters or closing the page. **Save setup** keeps editable settings and batch history separately.
 
+## Beta 5 verification
+
+The ZIP installed and launched in Blender 5.3. The 30 fps Mica Cape Twist GLB matched Beta 4 byte for byte.
+
+The four-layer benchmark measured eight fresh simulation ticks per trial. Median solver times across three trials exclude rendering, cache playback and JavaScript pose preparation.
+
+| Moving body triangles | Loose vertices | Beta 4 | Beta 5 |
+| ---: | ---: | ---: | ---: |
+| 61,952 | 2,304 | 126.144 ms | 88.434 ms |
+| 165,888 | 8,464 | 222.934 ms | 212.870 ms |
+
+World positions and contact reports matched on these fixtures. Gains vary with geometry and hardware. After the [source build](../softlab/source/README.md#rebuild), run `npm run bench:first -- /path/to/previous/app/character.wasm --dense` to compare against a previous solver.
+
 ## Beta 4 verification
 
 - **Blender 5.3.** The packaged extension installed, enabled and opened its local editor. [Blender tests](../softlab/source/tests/blender-performance.py) cover split vertices, batch plans, action lookup with up to 100 results, changed masks, painted pins and stale saves.
@@ -421,6 +434,8 @@ The sleeve still crossed the body at 109 keys and 115 midpoints in Beta 1, with 
 The dense cape had 14,848 source triangles. Its first pass still exceeded the 33.3 ms budget for 30 fps. Results depend on mesh density, which poses fit in the cache and the playback pattern. Use **Measure playback** on your own character.
 
 ## Measure playback
+
+In **Guide → Support report**, enable **Clear cache first**, then click **Measure playback**. Check **ms per fresh tick** against the 8.33 ms available per 120 Hz tick. Rendering and editor work also need time.
 
 Open **Guide → Support report → Measure playback**. Keep the tab visible while SoftLab plays five seconds from the start of the preview range, then pauses. Compare matching view sizes, preview speeds, physics settings and camera layouts. Leave **Clear cache first** on for a fresh run. Turn it off to reuse cached poses. The report includes actual animation time per second, the requested speed, FPS, median and 95th-percentile frame intervals, and CPU time spent simulating and drawing.
 

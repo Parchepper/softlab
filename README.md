@@ -2,17 +2,17 @@
 
 Paint soft-body regions, bind clothing and compare the simulation with the original animation. Bake shape keys onto your Blender rig or export several clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 Beta 4 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-4.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 Beta 5 for Blender (.zip)](./downloads/SoftLab-2.0.0-Beta-5.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.4) · [Source](./softlab/source/) · [Beta 2.1](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.2.1) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.5) · [Source](./softlab/source/) · [Beta 4](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.4) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## What’s new in Beta 4
+## What’s new in Beta 5
 
-**Scrub back to a tricky fold and play it again.** With **Fast clothing replay** enabled, SoftLab keeps the cloth pose and contact maps alongside the physics state. You can check a collision, rewind and continue from that frame. The first visit still runs the simulation.
+The first playthrough of a layered outfit now takes less work. Meshes on the same rig can reuse matching bone matrices. The solver processes coordinates in parallel where supported and skips distant triangles before detailed collision checks. Older browsers automatically use the scalar solver. Your pins, friction, collision detail and 120 Hz simulation rate stay the same.
 
-1. Open **Mica · Layered Cape**, choose **Twist** and press **C** to compare the original and simulated motion.
-2. Play through a turn, then scrub back. Open [Cache](./downloads/README.md#manage-the-playback-cache) to see memory use. Fast replay is on by default. Switch it off to fit more checkpoints into the same limit on long clips.
-3. Choose [Guide → Support report → Measure playback](./downloads/README.md#measure-playback). Run once with **Clear cache first** checked, then again with it unchecked. Compare actual animation speed alongside FPS.
+**Try it on a demanding clip.** Open **Guide → Support report**, enable **Clear cache first** and click **Measure playback**. Compare **ms per fresh tick** at the same preview quality. Dense outfits can still run below real time.
+
+[Beta 5 verification](./downloads/README.md#beta-5-verification) · [First-pass simulation](./softlab/README.md#first-pass-simulation-in-beta-5)
 
 ### Other changes since Beta 2.1
 
@@ -20,8 +20,6 @@ Paint soft-body regions, bind clothing and compare the simulation with the origi
 - **Editing.** Orbiting a paused comparison reuses geometry on each side. Selecting an existing region keeps its simulation intact. Linked saves send changed masks and check for conflicting edits.
 - **Baking.** Long compressed clips can reuse recorded samples. [Combined GLB exports](./downloads/README.md#choose-a-shape-budget) avoid unnecessary simulation passes and no longer double-count contacts after a retry. Clothing verification still checks keys and midpoints.
 - **Blender.** Applying multiple bakes reuses mesh mappings and refreshes playback once. The sidebar shares action lookups across returned clips.
-
-[Beta 4 verification](./downloads/README.md#beta-4-verification) · [Performance and memory limits](./softlab/README.md#performance-in-beta-4)
 
 ## Paint beneath clothing
 
@@ -120,6 +118,6 @@ Both views share one camera and playhead.
 
 ## Source and documentation
 
-The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md) or the [full user guide](./softlab/README.md). For development, open the [source folder](./softlab/source/) and follow the [Beta 2.1 build and test instructions](./softlab/source/README.md#rebuild).
+The [Blender add-on](./softlab/) includes the compiled editor and WebAssembly solver. See the [installation, playback and baking guide](./downloads/README.md) or the [full user guide](./softlab/README.md). For development, open the [source folder](./softlab/source/) and follow the [Beta 5 build and test instructions](./softlab/source/README.md#rebuild).
 
 [License](./LICENSE) · [Third-party notices](./softlab/app/THIRD_PARTY.txt)

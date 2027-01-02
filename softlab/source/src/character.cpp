@@ -3,6 +3,9 @@
 // creating the views listed in the public layout below.
 #include <emscripten/emscripten.h>
 #include "vec3.h"
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#endif
 #include <cstdint>
 #include <algorithm>
 #include <cstring>
@@ -50,7 +53,7 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[76], top;
+uintptr_t buffers[80], top;
 // Separate from the body paint layer. A full pin follows the original rig,
 // including morphs. An inactive mask keeps the older bake path unchanged.
 float *fabricPins;
@@ -79,7 +82,7 @@ template <class T> T *reserve(int slot, int size) {
     top += sizeof(T) * size;
     return reinterpret_cast<T *>(buffers[slot]);
 }
-inline V transform(const float *m, V p) {
+[[maybe_unused]] inline V transform(const float *m, V p) {
     return {p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12], p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13],
             p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14]};
 }
@@ -474,6 +477,32 @@ EMSCRIPTEN_KEEPALIVE float ch_contact_info(int field) {
         default: return 0;
     }
 }
+#if defined(__wasm_simd128__)
+// Each matrix column holds four contiguous floats. Transform X, Y and Z
+// in parallel while retaining the scalar accumulation order. The final
+// lane is homogeneous and must not overwrite the next packed vertex.
+static inline v128_t skinVector(const float *m,V p) {
+    const auto scale=[](const float *v,float x) {
+        return wasm_f32x4_mul(wasm_v128_load(v),wasm_f32x4_splat(x));
+    };
+    const auto xy=wasm_f32x4_add(scale(m,p.x),scale(m+4,p.y));
+    return wasm_f32x4_add(wasm_f32x4_add(xy,scale(m+8,p.z)),wasm_v128_load(m+12));
+}
+static inline void skinPoint(int i) {
+    const int j=4*i;
+    const V p=input[i];
+    auto q=skinVector(pal+16*joints[j],p);
+    if(influence[j]!=1.f){
+        q=wasm_f32x4_mul(q,wasm_f32x4_splat(influence[j]));
+        for(int s=j+1;s<j+4;++s) if(influence[s]>0) {
+            const auto v=skinVector(pal+16*joints[s],p);
+            q=wasm_f32x4_add(q,wasm_f32x4_mul(v,wasm_f32x4_splat(influence[s])));
+        }
+    }
+    wasm_v128_store64_lane(&pose[i],q,0);
+    wasm_v128_store32_lane(&pose[i].z,q,2);
+}
+#else
 static inline void skinPoint(int i) {
     const int j = i * 4;
     const V p = input[i];
@@ -486,7 +515,15 @@ static inline void skinPoint(int i) {
     }
     pose[i] = q;
 }
-// Do the same finite check for every matrix, before either skinning path.
+#endif
+EMSCRIPTEN_KEEPALIVE int ch_acceleration() {
+#if defined(__wasm_simd128__)
+    return cloth::wide::enabled && cloth::size>=2048 && contactMode ? 2 : 1;
+#else
+    return 0;
+#endif
+}
+// Check every matrix before either skinning path.
 EMSCRIPTEN_KEEPALIVE int ch_pose_ok() {
     for(int i=0;i<matrixFloats;i++) if(!std::isfinite(pal[i])) return 0;
     return 1;
