@@ -947,10 +947,10 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
 #surfacePanel .contactMode .selectbox { width:135px; min-width:0; max-width:55%; }
 #surfacePanel .contactMode select { width:100%; font-size:12px; }
 #contactPanel, #fabricContactPanel { display:grid; gap:6px; }
-#contactStatus,#contactNote,#fabricStatus,#fabricNote { font-size:11.5px; line-height:1.4; font-variant-numeric:tabular-nums; }
+#crossingReadout,#contactStatus,#contactNote,#fabricStatus,#fabricNote { font-size:11.5px; line-height:1.4; font-variant-numeric:tabular-nums; }
 #contactStatus,#fabricStatus { color:var(--fg); }
 #contactNote,#fabricNote { color:var(--dim); margin-top:-4px; }
-#contactNote.warning,#fabricNote.warning { color:#ffc68c; }
+#crossingReadout.warning,#contactNote.warning,#fabricNote.warning { color:#ffc68c; }
 #contactLegend { display:flex; flex-wrap:wrap; gap:6px 12px; font-size:11.5px; color:var(--dim); }
 #contactLegend span::before { content:""; display:inline-block; width:8px; height:8px; background:#ffcc54; margin-right:4px; border-radius:50%; }
 #contactLegend span:nth-child(2)::before { background:#ff524e; }
@@ -1185,4 +1185,78 @@ body:has(#importBox[open]) #switchView { visibility: hidden; }
   #surfacePanel #clothingToggle, #surfacePanel #openSurface, #surfacePanel #foldClothing {min-height:32px;}
   #surfaceControls :is(summary,input,select,button) {scroll-margin-top:12px;}
 }
+
+
+/* Collapsed by default, with an outfit switch always available while painting. */
+#meshVisibility {
+  --mesh-row: #ffffff09; --mesh-selected:#23473f; --mesh-field:#10151c;
+  padding:0 0 8px; margin-bottom:9px; border-bottom:1px solid var(--line);
+  max-width:100%; min-width:0; container-type:inline-size;
+}
+[data-layout="blender"] #meshVisibility {
+  --mesh-selected:#38577d; --mesh-field:#252525;
+}
+#meshVisibility button {min-height:26px; font-size:12px; white-space:nowrap; padding:0 6px; gap:5px;}
+#meshVisibility button svg, #meshVisibility i {width:15px;height:15px;flex-shrink:0;}
+.meshBar, .meshSearchRow, .meshFoot, #meshTip {display:flex;align-items:center;gap:5px;}
+.meshBar {flex-wrap:wrap;}
+#meshVisibility #meshToggle {
+  padding:0; justify-content:flex-start; color:var(--fg); flex:1;
+  font-size:13px; font-weight:600; background:transparent;
+}
+#meshToggle i {transform:rotate(-90deg);transition:transform .12s ease;}
+#meshToggle[aria-expanded=true] i {transform:none;}
+#meshCount {font-variant-numeric:tabular-nums;font-size:11px;color:var(--dim);font-weight:450;}
+#meshVisibility #outfitToggle {padding-inline:8px;}
+#meshVisibility #outfitToggle[aria-pressed=true] {background:var(--mesh-selected);color:var(--accent);}
+#meshRestore,#meshGroupReset {color:var(--accent);background:transparent;}
+#meshRestore:hover,#meshGroupReset:enabled:hover {background:#ffffff10;}
+#meshDrawer {margin-top:7px;}
+.meshSearchRow {margin:0 0 5px;}
+#meshSearch, #meshFilter {
+  border-radius:4px; background:var(--mesh-field); color:var(--fg); border:1px solid var(--line);
+  font-size:12px; height:29px; min-width:0; padding:0 8px;
+}
+#meshSearch {flex:1;cursor:text;width:0;}
+#meshSearch::placeholder {color:var(--dim);}
+#meshFilter {width:100%;padding-right:21px;appearance:none;}
+#meshVisibility .selectbox {width:88px;position:relative;}
+#meshVisibility .selectbox i {right:5px;}
+#meshRows {
+  max-height:clamp(128px,26vh,260px); overflow:auto; overscroll-behavior:contain;
+  scrollbar-width:thin; background:var(--mesh-field);border-radius:4px;
+}
+.meshItem {display:grid;grid-template-columns:27px minmax(0,1fr) 27px 27px;align-items:center;}
+.meshItem:nth-child(2n) {background:var(--mesh-row);}
+.meshItem:hover {background:#ffffff13;}
+.meshItem.current {background:var(--mesh-selected);}
+#meshRows button {background:transparent;border-radius:3px;min-width:0;min-height:28px;padding:0;color:var(--fg);}
+#meshRows button:hover {background:#ffffff18;}
+#meshRows button:focus-visible {outline-offset:-2px;}
+#meshRows [data-action=name] {
+  display:block;text-overflow:ellipsis;overflow:hidden;text-align:left;
+  color:inherit;line-height:28px;font-size:12px;font-weight:450;padding:0 3px;
+}
+#meshRows .concealed [data-action=name],#meshRows .concealed [data-action=eye] {color:var(--muted);}
+#meshRows [data-action=member],#meshRows [data-action=only] {color:var(--muted);}
+#meshRows [data-action=member][aria-pressed=true] {color:var(--orange,#62e2c3);}
+#meshRows [data-action=only][aria-pressed=true] {background:var(--blue,#276557);color:white;}
+#meshEmpty,.meshFoot,#meshTip {margin:5px 0 0;font-size:11.5px;line-height:1.4;color:var(--dim);}
+.meshFoot {justify-content:space-between;}
+#meshTip {margin:2px 0;gap:4px;flex-wrap:wrap;font-size:11px;}
+#meshTip span {margin-left:auto;}
+#meshTip i:not(:first-child) {margin-left:5px;}
+#meshTip i {width:13px;height:13px;}
+@container (max-width:285px) {
+  #meshVisibility button {font-size:11px;gap:3px;}
+  #meshVisibility #outfitToggle {padding-inline:5px;}
+  #meshCount {font-size:10.5px;}
+  #meshToggle i {width:13px;}
+  #meshTip span {width:100%;}
+}
+@container (max-width:260px) {
+  #meshVisibility #outfitToggle i {display:none;}
+  #meshToggle:has(~ #meshRestore:not([hidden])) #meshCount {display:none;}
+}
+@media(pointer:coarse) {#meshVisibility button,#meshRows button {min-height:34px;}.meshItem {grid-template-columns:34px minmax(0,1fr) 34px 34px;}}
 

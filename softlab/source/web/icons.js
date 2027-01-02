@@ -8,6 +8,8 @@ const icons = {
   library: '<path d="M3 4h4v16H3zM10 4h3v16h-3zM15 5l3-1 4 15-3 1z"/>',
   layout: '<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 8h20M15 8v13"/>',
   split: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 2v20M5 12h4m-2-2-2 2 2 2m12-2h-4m2-2 2 2-2 2"/>',
+  eyeOff: '<path d="m3 3 18 18M4.4 7.4 2 12q5.4 8.2 12.4 6M9 5.8Q16 4 22 12l-3 3.7"/>',
+  shirt: '<path d="M8 3 2 6l2 5 3-1v11h10V10l3 1 2-5-6-3a4 4 0 0 1-8 0Z"/>',
   eye: '<path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/>',
   grid: '<path d="M2 5h20M2 12h20M2 19h20M5 2v20M12 2v20M19 2v20"/>',
   layers: '<path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>',

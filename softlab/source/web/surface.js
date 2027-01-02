@@ -125,9 +125,9 @@ export function surfaceRecipe(layers) {
     const {binding,...surface}=opts;
     return ['binding-1',binding,...surfaceRecipe({...layers,surface})];
   }
-  if (clothActive(layers)) return [correcting(layers)?'cloth-3':'cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
+  if (clothActive(layers)) return [correcting(layers) ? (opts.contact.swept?'cloth-4':'cloth-3') : 'cloth-1',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,
     correcting(layers) ? opts.contact : null];
-  if (correcting(layers)) return ['contact-3',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
+  if (correcting(layers)) return [opts.contact.swept?'contact-4':'contact-3',opts.enabled ? opts.strength : 0,opts.gap,opts.parts,opts.contact];
   if (!activeSurface(layers)) return [];
   const {contact,...legacy}=opts;
   return ['follow-1',legacy];

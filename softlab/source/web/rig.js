@@ -1,5 +1,6 @@
 import { AnimationMixer, LoadingManager, Matrix4, Color, SRGBColorSpace, Vector2 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshVisibility, syncMirrorVisibility } from './mesh-visibility.js';
 import { prepareSymmetry } from './symmetry.js';
 import { preparePreview } from './preview.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -308,6 +309,7 @@ export class Rig {
       let o = part.mesh;
       while (o && !byObject.has(o)) o = o.parent;
       part.nodeIndex = byObject.get(o);
+      part.nodeName = parser.json.nodes[part.nodeIndex]?.name;
       part.primitiveIndex = parser.associations.get(part.mesh)?.primitives ?? 0;
     }
     const e = new WebAssembly.Instance(wasm, {}).exports;
@@ -362,6 +364,10 @@ export class Rig {
     await preparePreview(self);
     self.totalSelected = 0;
     self.soloIndex = -1;
+    self.visibility = new MeshVisibility(self.parts);
+    self.visibleCount = self.parts.length;
+    self.visibleFaces = self.f;
+    self.visiblePreview = self.previewFaces;
     self.symmetry = false;
     self.maskVersion = 0;
     self.shapeVersion = 0;
@@ -468,9 +474,12 @@ export class Rig {
   partWeights(key, operation) {
     const [kind, index] = key.split(':');
     const bone = Number(index);
-    if (operation === 'replace') this.mask.fill(0);
+    if (kind === 'mesh' && !this.isVisible(bone)) return;
+    if (kind === 'bone' && !this.parts.some((p,i) => this.isVisible(i) && p.localBones.includes(bone))) return;
+    if (operation === 'replace') this.clearVisible();
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i];
+      if (!this.isVisible(i)) continue;
       if (kind === 'mesh' && i !== bone) continue;
       if (kind === 'bone' && !p.localBones.includes(bone)) continue;
       for (let j = p.begin; j < p.begin + p.v; j++) {
@@ -490,13 +499,33 @@ export class Rig {
     if (this.symmetry === enabled) return;
     if (enabled) this.mirrorPairs ??= prepareSymmetry(this);
     this.symmetry = enabled;
-    this.e.ch_symmetry(+enabled, this.soloIndex);
+    syncMirrorVisibility(this);
+  }
+  isVisible(index) { return this.meta[index * 10 + 6] === 1; }
+  clearVisible() {
+    for (const [i,p] of this.parts.entries())
+      if (this.isVisible(i)) this.mask.fill(0,p.begin,p.begin+p.v);
+  }
+  keepHidden(target,previous) {
+    if (this.visibleCount === this.parts.length) return;
+    for (const [i,p] of this.parts.entries())
+      if (!this.isVisible(i)) target.set(previous.subarray(p.begin,p.begin+p.v),p.begin);
   }
   isolate(index) {
+    // Solo temporarily overrides the visibility layers. Leaving Solo restores them.
     this.soloIndex = index;
-    if (this.symmetry) this.e.ch_symmetry(1, index);
+    ++this.visibility.version;
+    this.visibleCount = this.visibleFaces = this.visiblePreview = 0;
+    for (const [i,p] of this.parts.entries()) {
+      const show = index < 0 ? this.visibility.visible(i) : index === i;
+      this.meta[i * 10 + 6] = +show;
+      if (!show) continue;
+      ++this.visibleCount;
+      this.visibleFaces += p.faces;
+      this.visiblePreview += this.previewRanges?.[2*i+1] || 0;
+    }
+    syncMirrorVisibility(this);
     ++this.shapeVersion;
-    for (let i = 0; i < this.parts.length; i++) this.meta[i * 10 + 6] = +(index < 0 || index === i);
   }
   boneAt(index, vec) {
     return vec.setFromMatrixPosition(this.bones[index].matrixWorld).applyMatrix4(this.base);

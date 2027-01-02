@@ -1,6 +1,7 @@
 // Portable, fully local project. Do not serialize the editor object, its
 // Blender client, source paths, cached results or solver memory.
 import { crcStep, zipStored } from './bake-zip.js';
+import { validVisibility } from './mesh-visibility.js';
 import { motionSpec } from './blend-keys.js';
 import { Regions, regionsFormat } from './regions.js';
 import pkg from '../package.json' with { type: 'json' };
@@ -53,9 +54,11 @@ export function validateSettings(project) {
     between(v.zoom, .3, 22) && between(v.yaw, -1e8, 1e8) && between(v.pitch, -1.58, 1.58) &&
     Array.isArray(v.camera) && v.camera.length === 3 && v.camera.every(x => between(x,-1e7,1e7)) &&
     typeof v.part === 'string' && /^(mesh|bone):\d+$/.test(v.part), 'Invalid project view settings.');
+  if (v.visibility !== undefined)
+    check(validVisibility(v.visibility,setup.vertices), 'Invalid mesh visibility settings.');
   const cv=v.clothingView;
   if(cv!==undefined) check(setup.surface && cv && Number.isInteger(cv.part) && cv.part>=0 &&
-    bool(cv.map) && bool(cv.only) && ['before','after','points','pins','sweeps','fabric'].includes(cv.display),'Invalid clothing view.');
+    bool(cv.map) && bool(cv.only) && ['before','after','points','pins','sweeps','crossings','fabric'].includes(cv.display),'Invalid clothing view.');
   check(bake && bool(bake.batchTab) && (bake.verifyClothing===undefined || bool(bake.verifyClothing)));
   const { single, batch } = bake;
   if (single !== null) check(single && (motionOK(single.motion, n) || single.motion === 'nudge') &&
@@ -95,6 +98,9 @@ export function snapshotProject(r, view, bake) {
   if (saved.bakeRecords) saved.bakeRecords = saved.bakeRecords.filter(t => portable.has(t.id))
     .map(t => ({ ...t, id: portable.get(t.id), result: t.result.endsWith('.glb') ? t.result : 'previous-bake.glb' }));
   const { enabled, rate, ...viewport } = view;
+  const visibility = r.visibility?.snapshot();
+  if (visibility && (visibility.hideOutfit || visibility.hidden.length || visibility.include.length || visibility.exclude.length))
+    viewport.visibility = visibility;
   saved.file = validName(r.fileName) ? r.fileName : 'Character.glb';
   const setup = { ...saved, motion: r.motion, rate, enabled };
   return validateSettings({ format, version, createdWith: pkg.version, setup, clips, view: viewport, bake });
@@ -164,6 +170,9 @@ export function restoreProject(r, project) {
   r.projectIds = clips.map(c => c.id);
   const regions = new Regions(r);
   regions.load(setup);
+  if (view.visibility) r.visibility.restore(view.visibility, regions.surfaceStats?.roles);
+  else r.visibility.refresh(regions.surfaceStats?.roles);
+  r.isolate(view.solo && kind === 'mesh' ? +num : -1);
   if(view.clothingView) {
     const i=view.clothingView.part,stats=regions.surfaceStats;
     check(stats?.matched[i] && stats.roles[i]!=='detail','The selected fabric is missing.');

@@ -85,6 +85,27 @@ for(const detail of ['fast','balanced']) {
   transfer(false);advance();const after=world.slice();
   pose.set(p);e.ch_reset();transfer(true);assert.deepEqual(world,before);assert.deepEqual(fabricReport(r),stats);
   advance();assert.deepEqual(world,after);
+  // A diagonal pair of flat layers can overlap many AABBs while the
+  // actual surfaces are separated. Move one layer back into contact,
+  // then repeat with the same axes after rebuilding a different pose.
+  const co=Math.cos(.73),si=Math.sin(.73);
+  const rotated=separation=>{
+    for(let j=0;j<n;j++) {
+      const i=3*j,x=r.restPose[i],z=r.restPose[i+2]+(j>=outer?separation:0);
+      pose[i]=co*x-si*z;
+      pose[i+1]=r.restPose[i+1];
+      pose[i+2]=si*x+co*z;
+    }
+    e.ch_reset();
+    return fabricReport(r);
+  };
+  assert.equal(rotated(.016).between,0);
+  const tilted=rotated(0),bent=world.slice();
+  assert(tilted.between>0 && tilted.refined>0 && !tilted.refineSkipped);
+  assert.deepEqual(bent.slice(0,(outer+width)*3),pose.slice(0,(outer+width)*3));
+  assert.equal(rotated(.016).moved,0);
+  rotated(0);assert.deepEqual(world,bent);
+  assert.deepEqual(indices,original);
   saved.push(JSON.stringify(surfaceRecipe(layers)));
   console.log('PASS ',detail,q.faces,'of',q.original,'faces, full vertex transfer, pins, cache rewind and exact replay');
 }

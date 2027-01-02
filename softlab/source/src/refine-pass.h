@@ -3,23 +3,61 @@ namespace refine {
 // Narrow-phase work is restricted to vertices inside another panel's
 // expanded bounds. Votes use the same layer, pin and push rules as the
 // primary solver. Do not apply tangential friction twice in one time step.
-// A retry cannot introduce contact between a stationary point and a
-// stationary face that were already separated. Mark changed branches
-// bottom-up, including neighbouring triangles at every welded split.
-// Each panel tree has at most one node per full-resolution triangle.
-// Proxy broad-phase work is finished, so its spare flag is available.
-void changedBranches() {
-    for(int id=surface::used-1;id>=0;--id) {
-        const auto &node=surface::nodes[id];
-        if(!node.size) {
-            geometry[id].revisit=geometry[node.first].revisit || geometry[node.first+1].revisit;
-            continue;
+// Flat patches of two parallel layers overlap many axis-aligned boxes,
+// especially on a diagonal. Project each small subtree onto a shared
+// face normal and bound *all* its vertices there. The normal only
+// affects pruning. It need not match the contact or vertex normals.
+// The last proxy pass has finished, so these temporary projections can
+// reuse the bounds and normals in geometry without changing features.
+void refit(int id,int length,V axis,bool retry) {
+    auto &b=surface::nodes[id];
+    auto &g=geometry[id];
+    // Within one solve all children keep the first pass's axis. A leaf
+    // with no displaced vertices can reuse both bounds on a retry.
+    if(retry) axis=g.normal;
+    else if(length<=64 && !dot(axis,axis)) {
+        int leaf=id;
+        while(!surface::nodes[leaf].size) leaf=surface::nodes[leaf].first;
+        const int *t=indexBuffer+3*surface::order[surface::nodes[leaf].first];
+        const V a=world[t[0]];
+        axis=normalized(cross(world[t[1]]-a,world[t[2]]-a));
+    }
+    g.normal=axis;
+    if(!b.size) {
+        const int a=b.first,c=a+1;
+        refit(a,length/2,axis,retry);
+        refit(c,length-length/2,axis,retry);
+        g.revisit=geometry[a].revisit||geometry[c].revisit;
+        if(retry && !g.revisit) return;
+        b.lo=low(surface::nodes[a].lo,surface::nodes[c].lo);
+        b.hi=high(surface::nodes[a].hi,surface::nodes[c].hi);
+        g.bounds.lo.x=min(geometry[a].bounds.lo.x,geometry[c].bounds.lo.x);
+        g.bounds.hi.x=max(geometry[a].bounds.hi.x,geometry[c].bounds.hi.x);
+    } else {
+        V lo={1.e30f,1.e30f,1.e30f},hi=lo*(-1);
+        float bottom=1.e30f,top=-1.e30f;
+        g.revisit=false;
+        if(retry) {
+            for(int j=b.first;j<b.first+b.size;++j) {
+                const int *t=indexBuffer+3*surface::order[j];
+                if((points[rep[t[0]]].flags|points[rep[t[1]]].flags|points[rep[t[2]]].flags)&128) {
+                    g.revisit=true;
+                    break;
+                }
+            }
+            if(!g.revisit) return;
         }
-        bool touched=false;
-        cloth::eachVertex(node,false,[&](int i){ touched|=(points[rep[i]].flags & 128)!=0; });
-        geometry[id].revisit=touched;
+        cloth::eachVertex(b,false,[&](int i){
+            const V v=world[i];
+            lo=low(lo,v);hi=high(hi,v);
+            const float h=dot(v,axis);
+            bottom=min(bottom,h);top=max(top,h);
+        });
+        b.lo=lo;b.hi=hi;
+        g.bounds.lo.x=bottom;g.bounds.hi.x=top;
     }
 }
+
 void run(bool moving) {
     const float radius=gap*.80f,alarm=gap*.40f;
     sliding=false;
@@ -27,8 +65,7 @@ void run(bool moving) {
         const bool inspect=pass==2;
         const float distance=inspect ? alarm : radius;
         swapTree();
-        cloth::refit(false);
-        if(pass) changedBranches();
+        for(int j=0;j<count;++j) refit(panels[j].root,panels[j].length,{},pass!=0);
         bool found=false;
         for(int k=0;k<rows();++k) {
             auto &p=points[target(k)];
@@ -45,9 +82,15 @@ void run(bool moving) {
                 float d2=distance*distance;
                 if(surface::boxDistance(surface::nodes[panel.root],x)>d2) continue;
                 surface::Link h={i,-1,0,0};
-                if(pass && !(p.flags & 128))
-                    surface::nearest(panel.root,x,h,d2,[](int id){return geometry[id].revisit;});
-                else surface::nearest(panel.root,x,h,d2);
+                const bool local=pass && !(p.flags&128);
+                const float radiusPad=distance+2.e-6f*(1+std::abs(x.x)+std::abs(x.y)+std::abs(x.z));
+                surface::nearest(panel.root,x,h,d2,[&](int id){
+                    const auto &g=geometry[id];
+                    if(local && !g.revisit) return false;
+                    if(!dot(g.normal,g.normal)) return true;
+                    const float s=dot(x,g.normal);
+                    return s>=g.bounds.lo.x-radiusPad && s<=g.bounds.hi.x+radiusPad;
+                });
                 if(h.face<0) continue;
                 if(inspect) {p.flags|=256;break;}
                 const int *t=indexBuffer+3*h.face;

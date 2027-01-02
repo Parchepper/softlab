@@ -1,6 +1,17 @@
-# SoftLab 2.0.0 Beta 1 for Blender
+# SoftLab 2.0.0 Beta 2.1 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
+
+## Paint beneath clothing
+
+Click **Hide outfit** beside **Meshes** above the Clothing panel. Switch to **Paint** to work on the exposed body. **Show outfit** brings the layers back and preserves parts you hid manually.
+
+- Expand **Meshes**, then search by mesh or material. Click a name to select it, the eye to change visibility or the focus icon to solo that part. Leaving Solo restores the previous view.
+- Use the shirt icon to include or exclude any layer in the outfit. **Reset grouping** returns to automatic detection using names, materials and clothing bindings.
+- In the viewport, **Alt-click** selects a mesh, **H** hides the selection and **Shift+Alt-click** hides a mesh directly. **Alt+H** or **Show all** restores everything.
+- Save a `.softlab` project to keep your visibility and grouping choices. Hidden meshes stay in the simulation, bake and export. The brush skips them, including mirrored strokes.
+
+SoftLab can hide each exported mesh primitive. If clothing and skin share one primitive, separate them into different objects or material slots in Blender before sending the character again.
 
 ## Install
 
@@ -8,7 +19,16 @@ Select a character already in your Blender scene or open a GLB from disk. Paint 
 2. Open the down-arrow menu at the upper right and choose **Install from Disk**. Select the ZIP, install it and confirm **SoftLab** is enabled in **Add-ons**.
 3. Hover over the 3D Viewport and press **N** for the sidebar. Pick the **SoftLab** tab. You can also press **F3** and search for **Send Selected Character** or **Open GLB in SoftLab**.
 
-## Clothing in 2.0.0 Beta 1
+## Clothing in 2.0.0 Beta 2
+
+### New in Beta 2
+
+- **Check a problem frame.** Open **Clothing → Visualization**, switch on **Show visualization** and choose **Body crossings**. Red marks the corners of garment faces that cut through the body. The counter shows intersecting triangle pairs at the current pose. Turn on **Selected fabric only** to narrow the check to one piece. This view needs body collisions enabled. Turn it off for normal playback.
+- **Fitted sleeves and tight folds.** With **Body collisions → Auto correct** and **Swept collisions** enabled, a trapped corner can slide along the fold. SoftLab checks its neighboring faces and rejects moves that flip a face or fail to reduce crossings. The extra search has a fixed work limit.
+- **Skirts, dresses and capes.** The same settings now catch a narrow limb crossing the interior of a fully linked loose panel even when the corners are clear. The correction respects painted pins and the body push limit. It runs on the displayed or baked pose without adding velocity on each redraw.
+- **Dense layers.** Fast and Balanced skip patches outside the contact range during adaptive refinement. Dense loose meshes reuse structural edge lengths. Start with **Fast**, keep **Adaptive refinement** enabled for overlapping layers, then compare with **Balanced** before baking.
+
+Existing projects keep their settings. Rebuild affected bakes to use the new solver. Use **Check baked clothing** to inspect the actual GLB at animation keys and midpoints. The live map checks fully linked faces against the selected body. It excludes trim, coplanar overlap and grazing edges. Deep folds, tight pins and motion between samples can still clip.
 
 ### New in Beta 1
 

@@ -34,6 +34,7 @@ export function clothingTools(editor,refresh) {
   function choose(tool) {
     if(busy() || !editor.regions.surface || editor.regions.surface.muted) return;
     if(!$('enableRig').checked) return editor.notify('Turn on All physics to paint clothing pins.');
+    if(!editor.rig.isVisible(+part.value)) return editor.notify('Show this fabric in Meshes before painting its pins.');
     editor.view.finish();
     editor.setPlaying(false);
     if(!editor.pinTool) visual=snapshot();

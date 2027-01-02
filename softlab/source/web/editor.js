@@ -14,6 +14,7 @@ import { pairFor } from './preset-pairs.js';
 import { showLocalState } from './blender.js';
 import { bindBake } from './bake-dialog.js';
 import { Rig } from './rig.js';
+import { bindMeshPanel } from './mesh-panel.js';
 import { Regions, maxRegions, physicsSliders, displayPhysics } from './regions.js';
 import { bindBonePaint } from './bone-paint-ui.js';
 import { bindPresets } from './preset-ui.js';
@@ -64,6 +65,7 @@ export class CharacterEditor {
     this.timeline = bindTimeline(this);
     this.playback = bindPlayback(this);
     this.overrides = bindOverrides(this);
+    this.meshes = bindMeshPanel(this);
     this.clothing = bindClothing(this);
     this.presets = bindPresets(this);
     this.projects = bindProjects(this);
@@ -161,6 +163,7 @@ export class CharacterEditor {
         $(id).hidden = false;
       this.regions = regions;
       this.tool = 'paint';
+      this.meshes.attach(r);
       this.view.attach(r);
       this.time = 0;
       this.playback.attach();
@@ -458,7 +461,10 @@ export class CharacterEditor {
       before = r.mask.slice(),
       version = r.maskVersion;
     fn();
-    if (version === r.maskVersion) r.updateWeights();
+    if (version === r.maskVersion) {
+      r.keepHidden(r.mask,before);
+      r.updateWeights();
+    }
     if (before.some((x, i) => x !== r.mask[i])) this.commit(before);
     if (this.tool === 'test') this.selectTool('paint');
     this.refreshCount();
@@ -477,7 +483,10 @@ export class CharacterEditor {
     $('soloPart').disabled = type !== 'mesh';
     if (type !== 'mesh') $('soloPart').checked = false;
     this.rig.isolate($('soloPart').checked ? Number(num) : -1);
+    this.view.pickKey = this.view.overlayKey = null;
+    this.view.cursor.hidden = true;
     this.view.dirty = true;
+    this.meshes.render();
   }
   readPhysics() {
     // Preserve the solver's precision. Only snap for the five UI sliders.
@@ -802,7 +811,7 @@ export class CharacterEditor {
     click('frameMask', () => this.view.focus());
     click('undoMask', () => this.history(false));
     click('redoMask', () => this.history(true));
-    click('clearMask', () => this.modify(() => this.rig.mask.fill(0)));
+    click('clearMask', () => this.modify(() => this.rig.clearVisible()));
     click('smoothMask', () => this.modify(() => this.rig.e.ch_smooth()));
     for (const [id, action] of [
       ['replacePart', 'replace'],
@@ -879,7 +888,13 @@ export class CharacterEditor {
       this.load(f);
     });
     window.addEventListener('keydown', (e) => {
-      if (!this.rig || document.querySelector('dialog[open]') || e.altKey ||
+      if (!this.rig || document.querySelector('dialog[open]') || e.target === $('meshSearch')) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        if (!e.repeat) this.meshes.showAll();
+        return;
+      }
+      if (e.altKey ||
           e.target === $('keySeconds') || e.target === $('previewTime') ||
           e.target === $('frameNumber') || e.target === $('previewFps')) return;
       const key = e.key.toLowerCase();
@@ -909,6 +924,7 @@ export class CharacterEditor {
       }
       if (['1','2','3'].includes(key)) this.comparison.chooseMode();
       const fn = {
+        h: () => { if (!e.repeat) this.meshes.hideSelected(); },
         b: () => this.selectTool('paint'),
         e: () => this.selectTool('erase'),
         s: () => this.selectTool('smooth'),

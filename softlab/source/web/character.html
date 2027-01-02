@@ -106,6 +106,23 @@
       </div>
     </section>
     <section class="rigGroup regionPanel" aria-labelledby="regionsTitle">
+      <div id="meshVisibility">
+        <div class="meshBar">
+          <button type="button" id="meshToggle" aria-expanded="false" aria-controls="meshDrawer"><i data-i="chev"></i>Meshes <span id="meshCount"></span></button>
+          <button type="button" id="outfitToggle" aria-pressed="false" class="secondary"><i data-i="shirt"></i><span id="meshGroupLabel">Hide outfit</span></button>
+          <button type="button" id="meshRestore" aria-keyshortcuts="Alt+H" title="Show all meshes and exit Solo (Alt+H)" hidden>Show all</button>
+        </div>
+        <div id="meshDrawer" hidden>
+          <div class="meshSearchRow">
+            <input id="meshSearch" type="search" aria-label="Search meshes and materials" placeholder="Find mesh or material" autocomplete="off" spellcheck="false">
+            <label class="selectbox"><select id="meshFilter" aria-label="Filter mesh list"><option value="all">All</option><option value="outfit">Outfit</option><option value="other">Other</option><option value="hidden">Hidden</option></select><i data-i="chev"></i></label>
+          </div>
+          <div id="meshRows" role="group" aria-label="Mesh visibility"></div>
+          <p id="meshEmpty" hidden>No matching meshes</p>
+          <div class="meshFoot"><span id="meshGroupCount"></span><button type="button" class="plain" id="meshGroupReset" title="Use binding roles and names again">Reset grouping</button></div>
+          <p id="meshTip"><i data-i="eye"></i> View <i data-i="shirt"></i> Outfit <i data-i="focus"></i> Solo <span>Hidden meshes still bake.</span></p>
+        </div>
+      </div>
       <div id="surfacePanel">
         <div id="clothingHeader">
           <h3 id="clothingEmpty"><i data-i="layers"></i>Clothing</h3>
@@ -297,10 +314,12 @@
                     <option value="before">Clearance · Before</option>
                     <option value="after">Clearance · After</option>
                     <option value="fabric">Fabric contacts</option>
+                    <option value="crossings">Body crossings</option>
                     <option value="sweeps">Swept contacts · Last 50 ms</option>
                     <option value="pins">Pins and free fabric</option>
                   </select><i data-i="chev"></i></div>
                   <div id="contactLegend" hidden></div>
+                  <div id="crossingReadout" role="status" hidden></div>
                   <label class="toggle" id="fabricOnlyRow"><input type="checkbox" role="switch" id="fabricOnly"><span class="track"></span>Selected fabric only</label>
                 </div>
               </div>
@@ -395,7 +414,7 @@
         <div class="historyTools">
           <button title="Undo (Ctrl + Z)" aria-label="Undo" id="undoMask"><i data-i="undo"></i></button>
           <button title="Redo (Ctrl + Y)" aria-label="Redo" id="redoMask"><i data-i="redo"></i></button>
-          <button id="clearMask">Clear</button>
+          <button id="clearMask" title="Clear paint on visible meshes in the active region">Clear</button>
         </div>
       </div>
       <div class="segments" id="rigTools" role="group" aria-label="Interaction">
@@ -429,7 +448,7 @@
         <button class="secondary" id="replacePart" title="Replace the selection with this mesh or bone">Select</button>
         <button class="secondary" id="addPart" title="Include a mesh or bone">Add</button>
         <button class="secondary" id="removePart" title="Remove its influence">Remove</button>
-        <button class="secondary" id="smoothMask" title="Smooth the entire selected region once">Smooth region</button>
+        <button class="secondary" id="smoothMask" title="Smooth this region on visible meshes once">Smooth region</button>
       </div>
     </section>
     </div>
@@ -672,7 +691,7 @@
 <dialog id="surfaceDialog" aria-labelledby="surfaceTitle">
   <div class="row">
     <h2 id="surfaceTitle">Bind clothing</h2>
-    <span class="surfaceTag">2.0.0 · Beta 1</span>
+    <span class="surfaceTag">2.0.0 · Beta 2.1</span>
   </div>
   <div id="guideSteps">
     <button type="button" id="guidedStart" class="secondary">Guided setup</button>
@@ -753,6 +772,7 @@
   <p>Turn on <strong>Show visualization</strong>. Compare <strong>Clearance · Before</strong> and <strong>Clearance · After</strong> on the physics side. Red is inside the skin, yellow is below target, green meets it and blue is farther away. Contact points show through the mesh. Violet dots have reached the push limit. Global counts include pre-correction samples inside fitted triangles. The selected part reports the remaining gap.</p>
   <p>For a kick or fast arm swing, include the limb as Body and enable <strong>Swept collisions</strong> on that clip. Play or scrub into the movement. <strong>Min. travel per tick</strong> filters relative motion over 1/120 second. Lower it to catch slower crossings. Testing every tick costs more on dense meshes.</p>
   <p>With <strong>Auto correct</strong> and <strong>Swept collisions</strong>, SoftLab also checks the interiors of fully linked fitted triangles. It can push a sleeve away from another limb even when its original anchors are clear. Full pins and the push limit can leave a crossing unresolved.</p>
+  <p>Pause on a suspect frame and choose <strong>Body crossings</strong> to see where the body still cuts through fully linked garment triangles. Red marks the corners of intersecting faces. The count includes multiple hits on one face. Use <strong>Selected fabric only</strong> to isolate a piece. This extra check runs while the map is visible. A zero count can still miss gaps in the binding, grazing surfaces and clipping between frames.</p>
   <p>Choose <strong>Show visualization → Swept contacts</strong> for the last 50 ms. Turquoise marks crossings, orange marks capped pushes and yellow marks full pins. The bake counts individual crossing events. A brief impact can fall between exported samples. Inspect playback and try 60 fps for fast shots.</p>
   <h3>Fabric collisions</h3>
   <p>Start with <strong>Detect only</strong> and turn on <strong>Show visualization → Fabric contacts</strong>. Violet marks a fold within one part. Turquoise marks different parts touching. Yellow means motion was blocked by pins or skin. Orange marks the push limit. Counts refer to vertices contacted during the current solver tick.</p>
@@ -772,10 +792,13 @@
   <p>Select one of up to 16 regions and use Paint, or choose a mesh or bone. Use Add region for each area that needs its own settings. Click a name to switch regions, the pencil to rename one, or its switch to mute it. A muted region keeps its weights.</p>
   <p><strong>Falloff</strong> controls how much of the brush radius fades. At 0% the edge is hard. At 100% the fade starts at the centre. The dashed circle shows where the fade begins. Try 80% for a soft transition. Paint, Erase and Smooth share this setting for each region. It affects new strokes only.</p>
   <p><strong>X Symmetry</strong> mirrors new Paint, Erase and Smooth strokes between the left and right sides of this region. Press <kbd>X</kbd> to toggle it. The dashed outer circle previews the opposite brush position. One undo reverses both sides. SoftLab uses the unposed mesh, so you can orbit or pose the character. Unmatched vertices keep one-sided editing. Turn off Solo mesh to reach a separate matching part.</p>
-  <p>Press <kbd>S</kbd> for <strong>Smooth</strong>. Click or drag over a rough edge to blend nearby weights under the brush. Lower Smooth strength for fine adjustments or brush again for a softer edge. Undo reverses one stroke. <strong>Smooth region</strong> applies one pass to the entire selected region.</p>
+  <p>Press <kbd>S</kbd> for <strong>Smooth</strong>. Click or drag over a rough edge to blend nearby weights under the brush. Lower Smooth strength for fine adjustments or brush again for a softer edge. Undo reverses one stroke. <strong>Smooth region</strong> applies one pass to the selected region on visible meshes.</p>
   <p>Open Physics to change just the selected region. All enabled regions move together. Where regions overlap, their settings blend by weight. The strongest weight controls how far the surface responds. Turning off All physics lets you compare the original animation.</p>
   <p>In Weights view, the selected region runs from blue at low weight to its own color at full weight. Other enabled regions use dimmer colors. Erase, Clear, Smooth, Undo and Redo affect the selected region only.</p>
-  <p>Choose a mesh or bone under Select by part. Alt-click a visible mesh to find it in the list. Select replaces this region’s mask, Add extends it and Remove subtracts influence. A bone uses its skin weights. Solo mesh lets you reach a layer under clothing.</p>
+  <h3>Paint under clothing</h3>
+  <p><strong>Hide outfit</strong> hides clothing and accessories together, including hair. <strong>Show outfit</strong> restores the previous view. Use <strong>Meshes</strong> to search parts, select a name, toggle an eye or Solo a mesh. The shirt button changes what belongs to the outfit. Suggestions use the clothing binding, mesh names and materials. Check them on each new character.</p>
+  <p>Alt-click a mesh, then press <kbd>H</kbd> to hide it. Alt-Shift-click hides directly. Press <kbd>Alt+H</kbd> to reveal everything. The project remembers visibility. Hidden meshes keep their paint during brush strokes, symmetry, Clear, Smooth and bone fills. Simulation and baking still include the full model. A single fused mesh needs separate parts in the source to hide clothing this way.</p>
+  <p>Choose a mesh or bone under Select by part. Alt-click a visible mesh to find it in the list. Select replaces this region’s visible weights, Add extends it and Remove subtracts influence. A bone uses its skin weights. Solo mesh lets you reach a layer under clothing.</p>
   <h3>Paint from the rig</h3>
   <p>Click <strong>Create exaggerated regions</strong> in Regions to paint a separate region for each matching part. This works even with Auto-paint off. Solo mesh limits the search to that mesh. Inspect the results and choose <strong>Undo</strong> before your first edit to restore the previous setup. Click any region to tune its Physics or choose <strong>Refine</strong> to brush its weights. Running the button again keeps your edits and adds only missing regions.</p>
   <h3>Compare regular and exaggerated motion</h3>

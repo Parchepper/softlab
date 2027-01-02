@@ -1,20 +1,40 @@
-# SoftLab 2.0.0 Beta 1 for Blender
+# SoftLab 2.0.0 Beta 2.1 for Blender
 
-**[Download the Beta 1 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.1) · [Source and tests](../softlab/source/README.md#rebuild)
+**[Download the Beta 2.1 Blender add-on (.zip)](./SoftLab-2.0.0-Beta-2.1.zip?raw=true)** · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.2.1) · [Source and tests](../softlab/source/README.md#rebuild)
 
-Install **SoftLab-2.0.0-Beta-1.zip**. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
+Install **SoftLab-2.0.0-Beta-2.1.zip** from the link above or under **Assets** on the release page. This ZIP includes the Blender integration, local editor, WebAssembly solver, both Mica samples, guides and source. The editor launches from an active Blender session. GitHub’s automatic source archives contain the entire repository.
 
-**ZIP SHA-256** `f2917079c5054ceb790a191626b9c2b728bf09e3fb518fb024eca845f7f38a51`
+**ZIP SHA-256** `7b79d3fa87dca3c8d763ad45b67663542a62c9da4377d15c878bbcb6c260519a`
 
-Earlier builds · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
+Earlier builds · [Beta 1 (.zip)](./SoftLab-2.0.0-Beta-1.zip?raw=true) · [Alpha 8 (.zip)](./SoftLab-2.0.0-Alpha-8.zip?raw=true) · [Alpha 7 (.zip)](./SoftLab-2.0.0-Alpha-7.zip?raw=true) · [Alpha 6 (.zip)](./SoftLab-2.0.0-Alpha-6.zip?raw=true) · [Alpha 5 (.zip)](./SoftLab-2.0.0-Alpha-5.zip?raw=true) · [Alpha 4 (.zip)](./SoftLab-2.0.0-Alpha-4.zip?raw=true) · [Alpha 3 (.zip)](./SoftLab-2.0.0-Alpha-3.zip?raw=true) · [Alpha 2 (.zip)](./SoftLab-2.0.0-Alpha-2.zip?raw=true) · [Alpha 1 (.zip)](./SoftLab-2.0.0-Alpha-1.zip?raw=true) · [1.22.1 beta (.zip)](./SoftLab-1.22.1.zip?raw=true)
 
 ## Install or update
 
-1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 1 uses the existing extension ID. Keep the ZIP intact.
+1. Back up your .blend and .softlab projects and end any active SoftLab session. Beta 2.1 uses the existing extension ID. Keep the ZIP intact.
 2. In Blender 5.3, open **Edit → Preferences → Get Extensions**. Open the top-right menu, choose **Install from Disk** and select the ZIP. Confirm that **SoftLab** is enabled in **Add-ons**.
 3. In the 3D Viewport, press **N** and open the **SoftLab** tab. Choose **Mica · Layered Cape** to test clothing or **Mica** for the original Wave and Hop exercises.
 
+**Upgrading from Beta 1.** Reopen an existing project and use **Hide outfit** to try the new visibility controls. Rebuild affected bakes for the new collision corrections. Keep earlier bakes until you have reviewed the result.
+
 **Upgrading from an alpha.** Existing projects retain their bindings, painted pins and saved friction and detail choices. If a project predates those controls, it defaults to 0% friction and Full mesh. [Adaptive refinement](#adaptive-refinement) starts on when the setting is absent. Existing shape keys stay intact. Review the motion before rebaking. Save a fresh project copy to keep your old file compatible with earlier versions.
+
+## Paint beneath clothing
+
+1. Open a character with separate skin and clothing. Above **Clothing**, click **Hide outfit** to hide clothing, accessories and hair together. SoftLab suggests members using mesh names, materials and the clothing binding.
+2. Expand **Meshes** to review the list. Filter by **Outfit**, **Other** or **Hidden**, or type a name or material. Click the shirt icon to add a missed accessory or remove a body part from the outfit. **Reset grouping** restores automatic detection.
+3. Switch to **Paint** and **Weights**. Click a mesh name to select it, the eye to change its visibility or the focus icon to solo it. Leave Solo to return to the previous view. SoftLab keeps at least one mesh visible.
+4. Click **Show outfit** to bring the group back. Manually hidden parts stay hidden. **Show all** restores all parts and exits Solo. Choose **Save project** to preserve these choices in a `.softlab` file.
+
+| Viewport shortcut | Action |
+| --- | --- |
+| **Alt-click** | Select a visible mesh. |
+| **H** | Hide the selected mesh. |
+| **Shift+Alt-click** | Hide the mesh under the pointer. |
+| **Alt+H** | Reveal all meshes and leave Solo. |
+
+Hidden meshes stay in the simulation, bake and export. Brush strokes, symmetry, Clear, Smooth and bone fills leave their weights untouched. To suspend garment physics, use **Clothing → Mute**.
+
+**If the outfit and body disappear together**, check the shirt icons first. SoftLab can hide individual mesh primitives. If the skin and clothing share a single primitive, separate them into objects or assign distinct materials in Blender, then send the character again.
 
 ## Try the layered cape
 
@@ -98,6 +118,12 @@ Keep **All physics** on. Press **C** to compare the original and simulated poses
 
 The **Body collisions** readout shows the counts remaining after correction when **Auto correct** is active. **Below clearance** includes **Inside**. Several samples can refer to one vertex, including projections inside fitted triangles. Check the selected part’s remaining gap and any warnings about capped or skipped checks.
 
+## Inspect body crossings
+
+Pause at a frame where skin appears to cut through clothing. With body collisions enabled, open **Clothing → Visualization**, enable **Show visualization** and choose **Body crossings**. The counter shows intersecting triangle pairs at this pose. Red highlights mark the corners of affected garment faces. For a busy outfit, choose a **Fabric part** and enable **Selected fabric only**.
+
+Use **Clearance · After** to inspect the gap as well. The crossing check covers fully linked faces against the selected body. It can miss trim, grazing contacts and coplanar overlaps. Turn off visualization for normal playback. Use [Check baked clothing](#check-baked-clothing) to inspect the exported animation at keys and midpoints.
+
 ## Check fast motion
 
 A hand or knee can move through fabric between poses. Swept collisions test the path of each fabric point against the moving triangles of the selected body. The setting starts off.
@@ -108,7 +134,7 @@ A hand or knee can move through fabric between poses. Swept collisions test the 
 4. Choose **Show visualization → Swept contacts**. Turquoise marks crossings in the last 50 ms. Orange indicates a limited push and yellow indicates a full painted pin. Compare **Clearance · After** with **Clearance · Before** to inspect the final gap.
 5. Switch to **Auto correct** and repeat the motion. A fast hit carries into the next loose-fabric step. Fitted contact and swept correction share the push limit. A full painted pin stays on the rig.
 
-With **Auto correct** and **Swept collisions** on, Beta 1 also checks for skin passing through the middle of a fully linked fitted triangle, even if its corners have cleared the skin. Local retries respect **Max push** and pin weights. Include every moving body part beneath the garment. Check the rest fit if the fabric starts inside the skin.
+With **Auto correct** and **Swept collisions** on, SoftLab checks for limbs passing through the interior of fully linked fitted and loose panels. At a tight fold, a trapped corner can slide along the fold. SoftLab checks neighboring faces and rejects moves that flip a face or fail to reduce crossings. Corrections respect **Max push** and pin weights. Include every moving body part beneath the garment. Check the rest fit if the fabric starts inside the skin.
 
 The preview counts recent vertices. A bake counts crossing events across the clip, so one vertex can contribute several times. **Check baked clothing** measures the resulting geometry. It does not rerun the sweep. Inspect tight areas at the final frame rate, especially around partially linked faces and fast motion between samples.
 
@@ -169,6 +195,8 @@ Reduced detail can miss contact or bridge a gap. Preview and bake use the select
 
 ## Adaptive refinement
 
+In Beta 2.1, **Fast** and **Balanced** skip patches outside the contact range during refinement. Dense loose garments also reuse structural edge lengths. For a detailed outfit, start with **Fast** and keep **Adaptive refinement** on. Compare the most demanding frames in **Balanced** before baking.
+
 With **Fabric collisions → Auto correct** active, leave **Adaptive refinement** on for close layers. Deep contacts can trigger up to two extra solver passes. With **Fast** or **Balanced**, SoftLab also checks the original vertices against nearby garments after transferring the corrections. Very close vertices can receive up to two local adjustments. This work can increase frame time.
 
 In **Show visualization → Fabric contacts**, blue marks local adjustments and red marks severe remaining shortfalls in the layer gap. Inspect these areas in motion. Check the order of the shell and lining, locked pins, skin clearance and **Max fabric push**. Turn refinement off to compare against a fixed number of passes. If memory or the number of active panel groups prevents the dense layer check, review the warning and test the problem area at **Full mesh**.
@@ -224,7 +252,7 @@ Review the time and part in each warning. If only midpoints lose clearance, try 
 
 Single bakes, batches and **One GLB · Godot** include driven fabric, attached trim and enabled correction. Turn on **Check baked clothing** for an optional full-resolution pass. It can take considerably longer on dense garments, even when you baked with **Fast**. SoftLab loads the exported GLB in a separate preview and measures the baked geometry at each physics key and the midpoint of every interval, with no extra correction.
 
-**Inspect body crossings first.** Beta 1 checks the exported triangles of fully linked garment faces against the selected body. It can find a crossing between the sampled points used for clearance. Trim, partially linked faces, edge-only contact, coplanar overlap and motion between test poses can escape this check. If you see **Triangle check incomplete**, review the binding and available memory.
+**Inspect body crossings first.** SoftLab checks the exported triangles of fully linked garment faces against the selected body. It can find a crossing between the sampled points used for clearance. Trim, partially linked faces, edge-only contact, coplanar overlap and motion between test poses can escape this check. If you see **Triangle check incomplete**, review the binding and available memory.
 
 | Report | How to use it |
 | --- | --- |
@@ -305,7 +333,7 @@ SoftLab tries separate shape ranges first. If they exceed the budget, eligible c
 3. In Blender, choose **Open SoftLab Project** in the sidebar or **File → Import → SoftLab · Open Project (.softlab)**. Select the saved file. Playback starts paused at the saved pose.
 4. Press **Play** to continue from the saved time. Open **Bake GLB** to review the saved clip selection, sample rate, quality, loop options and combined export settings.
 
-The project contains the source GLB with its rig, textures and animations, plus the painted regions, clothing bindings, painted pins, selected fabric, visualization, bake check preference, fabric settings, brush settings, body and clothing overrides, preset links, blend keys, preview rate, view and batch history. **Save completed GLBs separately** before switching sessions. Use **Save setup** to share a smaller JSON file without the model. **Load setup** requires the same GLB.
+The project contains the source GLB with its rig, textures and animations, plus the painted regions, mesh visibility, outfit grouping, clothing bindings, painted pins, selected fabric, visualization, bake check preference, fabric settings, brush settings, body and clothing overrides, preset links, blend keys, preview rate, view and batch history. **Save completed GLBs separately** before switching sessions. Use **Save setup** to share a smaller JSON file without the model. **Load setup** requires the same GLB.
 
 A reopened project is independent of the scene that created it. Choose **Import as New Copy** to bring the bake into Blender. To apply physics to the original rig, use **Send Selected Character** on the rig in your saved .blend.
 
@@ -347,6 +375,12 @@ SoftLab checks all selected targets before writing shape keys. You can still cho
 Choose **Needs bake** to select new clips, changed clips and results SoftLab cannot verify. An override or blend curve edit affects one animation. Changing the shared paint, pins or binding can affect several clips. Changing clothing defaults affects clips that inherit them. If an older setup has duplicate clip names, choose the matching source number when prompted.
 
 Choose **GLB file** for numbered exports. Each GLB keeps the original rig and clips and adds one animation ending in `_Baked`. Use **Save GLB** or **Download ZIP** for sets up to 128 MiB. If a larger queue pauses, verify the downloads before choosing **Saved · Continue**. Save files before changing characters or closing the page. **Save setup** keeps editable settings and batch history separately.
+
+## Beta 2.1 verification
+
+The Blender 5.3 extension was installed and opened with Mica. The [visibility tests](../softlab/source/tests/visibility.mjs) check that a hidden glove receives no mirrored paint, Solo preserves manual hides and a saved project restores custom grouping. They also bake a hidden painted mesh and check its shape keys in the exported GLB.
+
+The [fast motion tests](../softlab/source/tests/fast-limbs.mjs) check a skinned sleeve, a moving knee, saved crossing visualization and replay after scrubbing. The [dense garment tests](../softlab/source/tests/dense.mjs) cover reduced collision detail, pins and restoration of the full mesh. Use [Measure playback](#measure-playback) for your own rig.
 
 ## Beta 1 test results
 

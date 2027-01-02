@@ -4,6 +4,7 @@ import {garments,preset,recommend} from './garment-presets.js';
 const $=id=>document.getElementById(id);
 const legends={
   fabric:[['Self','#b87cff'],['Between','#2aeee0'],['Blocked','#ffc541'],['At limit','#ff642e'],['Refined','#559dff'],['Tight','#ff435c']],
+  crossings:[['Crossing','#ff435c'],['Other fabric','#356893']],
   sweeps:[['Crossed','#2aeee0'],['At limit','#ff562e'],['Pinned','#ffc541']],
   points:[['Close','#ffcc54'],['Inside','#ff524e'],['At limit','#cc85ff']],
   clearance:[['Inside','#ff593f'],['Close','#ffcb48'],['Clear','#44e49d'],['Far','#2793cb']],
@@ -116,6 +117,7 @@ export function fabricUI(editor,refresh) {
     if(display.selectedOptions[0]?.disabled) display.value=enabled?'fabric':checking?'points':'pins';
     $('contactMapRow').hidden=(!stats.loose && !enabled && !checking && !editor.pinTool && !editor.regions.pins) || !editor.rig.e.ch_ptr(43);
     $('mapSettings').hidden=$('contactLegend').hidden=!map.checked || $('contactMapRow').hidden;
+    $('crossingReadout').hidden=$('mapSettings').hidden || display.value!=='crossings';
     $('mapPanel').hidden=$('contactMapRow').hidden;
     $('mapSummary').textContent=map.checked ? display.selectedOptions[0]?.textContent : 'Off';
     $('fabricOnlyRow').hidden=select.options.length<2;

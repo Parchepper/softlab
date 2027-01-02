@@ -152,7 +152,7 @@ function restrict(target, f, p) {
 }
 
 function bodyParts(rig, target, scope) {
-  const parts = rig.parts.filter((p, i) => p.skin && (rig.soloIndex < 0 || rig.soloIndex === i));
+  const parts = rig.parts.filter((p, i) => p.skin && (rig.isVisible ? rig.isVisible(i) : rig.soloIndex < 0 || rig.soloIndex === i));
   if (rig.soloIndex >= 0 || scope === 'all') return parts;
   if (scope.startsWith('mesh:')) return parts.filter(p => p === rig.parts[Number(scope.slice(5))]);
   // A material can be shared between a face and the eyes. Test the mesh

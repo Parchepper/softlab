@@ -2,7 +2,7 @@
 // A forest of real garment triangles for resolving close contacts after
 // proxy interpolation. Leaves, order and pin identities never change in play.
 namespace refine {
-struct Panel {int part,root;};
+struct Panel {int part,root,length;};
 int *order,used,count;
 surface::Node *tree;
 Panel *panels;
@@ -36,7 +36,7 @@ void build() {
         // Bound the per-vertex search on rigs made of many small panels.
         if(count==np || count==64) {skipped=true;count=0;break;}
         const int root=surface::used++;
-        panels[count++]={part,root};
+        panels[count++]={part,root,end-start};
         surface::build(root,start,end);
         start=end;
     }

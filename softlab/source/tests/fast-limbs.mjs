@@ -166,9 +166,16 @@ import { inspectClips } from '../web/bake-queue.js';
     {single:{motion:'clip-2',fps:30,compression:'exact',loop:false},batchTab:false,
       batch:{fps:30,quality:'auto',rows:[]}});
   const parsed=await unpackProject(await packProject(src,state)),other=await load(parsed.source);
-  const restored=restoreProject(other,parsed.project);
+  const withMap=structuredClone(state);
+  withMap.view.clothingView.display='crossings';
+  const checked=await unpackProject(await packProject(src,withMap));
+  assert.equal(checked.project.view.clothingView.display,'crossings');
+  const restored=restoreProject(other,checked.project);
   assert.deepEqual(restored.surface,l.surface);
   new PlaybackCache(other).move(52);assert.deepEqual(other.world,swept);other.dispose();
+  const livePairs=r.e.ch_panel_map(0,r.n);
+  assert.equal(livePairs,r.e.ch_panel_crossings());
+  assert.deepEqual(r.world,swept);
   const data=l.save();data.clothingOverrides[0].contact.threshold=-1;
   assert.throws(()=>l.load(data),/threshold/);
   assert.equal(l.surface.contact.threshold,4);

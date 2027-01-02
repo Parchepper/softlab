@@ -52,6 +52,7 @@ export function bindBonePaint(editor) {
     // concealed pieces when the editor is in Solo mode.
     const part = rig.parts[index];
     const start = part?.begin ?? 0, end = part ? start + part.v : rig.n;
+    if (!part) rig.keepHidden(result.values,rig.mask);
     const next = result.values.subarray(start, end);
     const changed = next.some((v, i) => rig.mask[start + i] !== v);
     if (changed) {
@@ -176,9 +177,9 @@ export function bindBonePaint(editor) {
       (partKey.startsWith('bone:') ? partKey : '');
     scope.replaceChildren();
     const solo = rig.soloIndex >= 0;
-    if (!solo) scope.append(new Option('Body meshes (auto)', 'body'), new Option('All skinned meshes', 'all'));
+    if (!solo) scope.append(new Option('Body meshes (auto)', 'body'), new Option('Visible skinned meshes', 'all'));
     rig.parts.forEach((p, i) => {
-      if (solo ? rig.soloIndex === i : p.skin)
+      if (rig.isVisible(i) && (solo || p.skin))
         scope.append(new Option((solo ? 'Solo · ' : '') + p.label, 'mesh:' + i));
     });
     scope.disabled = solo;

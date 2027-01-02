@@ -101,12 +101,45 @@ void tree() {
     }
     std::fill_n(temp,nv,0);
 }
+// Preserve the welded edge order (including boundary multiplicity).
+// A loose garment uses the same rest lengths four times per solver tick.
+// The compact list is optional for very large or non-manifold meshes.
+struct Edge { int row; float rest; };
+Edge *edges;
+int *offsets,edgeCapacity;
+bool cached;
+void layoutEdges() {
+    cached=false;edges=nullptr;
+    edgeCapacity=min(6*nf,8*capacity);
+    if(!capacity || top+32+(capacity+1)*sizeof(int)+edgeCapacity*sizeof(Edge)>510u*1024*1024) return;
+    offsets=reserve<int>(73,capacity+1);
+    edges=reserve<Edge>(74,edgeCapacity);
+}
+bool buildEdges() {
+    if(!edges || size<512) return false;
+    int count=0;
+    for(int k=0;k<size;++k){
+        offsets[k]=count;
+        if(root(k)!=k) continue;
+        const int i=row(k).target;
+        for(int h=start[i];h<start[i+1];h++){
+            const int j=link[h],other=k+(j-i);
+            if(other<0 || other>=size || row(other).target!=j) continue;
+            if(count==edgeCapacity) return false;
+            edges[count++]={other,norm(points[other].rest-points[k].rest)};
+        }
+    }
+    offsets[size]=count;
+    return true;
+}
 void install(int n) {
     bodyReady=false;
     size=n;
+    cached=false;
     if(!size) return;
     tree();
     for (int k=0;k<size;++k) points[k].rest=world[row(k).target];
+    cached=buildEdges();
     reset();
 }
 // Bottom-up refit. The current body includes secondary motion and morphs.
@@ -229,16 +262,18 @@ void step(int steps,bool combine) {
             const Style &s=style(k);
             V bend={};
             int degree=0;
-            for(int h=start[i];h<start[i+1];++h) {
-                const int j=link[h],other=k+(j-i);
-                if(other<0 || other>=size || row(other).target!=j) continue;
+            const int end=cached ? offsets[k+1] : start[i+1];
+            for(int h=cached ? offsets[k] : start[i];h<end;++h) {
+                const int other=cached ? edges[h].row : k+(link[h]-i);
+                if(!cached && (other<0 || other>=size || row(other).target!=link[h])) continue;
+                const int j=row(other).target;
                 auto &q=points[other];
                 bend+=q.next-pose[j];++degree;
                 if(j<i || p.free+q.free<1.e-7f) continue;
                 const V diff=q.next-p.next;
                 const float len=norm(diff);
                 if(len<1.e-8f) continue;
-                const float rest=norm(q.rest-p.rest);
+                const float rest=cached ? edges[h].rest : norm(q.rest-p.rest);
                 const V correction=diff*((.3f+.66f*s.bend)*(len-rest)/(len*(p.free+q.free)));
                 p.next+=correction*p.free;
                 q.next-=correction*q.free;

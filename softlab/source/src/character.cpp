@@ -48,7 +48,7 @@ Material *material;
 float *strength, *sumWeights;
 U *otherColor, activeColor;
 bool regional;
-uintptr_t buffers[71], top;
+uintptr_t buffers[75], top;
 // Separate from the body paint layer. A full pin follows the original rig,
 // including morphs. An inactive mask keeps the older bake path unchanged.
 float *fabricPins;
@@ -134,6 +134,7 @@ void output(bool tick=false,bool measure=true) {
     } else cloth::collide(true,tick && fabric::active(),measure);
     sweep::apply(measure);
     panel::resolve();
+    panel::loose();
     fabric::apply(tick,measure);
     if(!measure) return;
     for (int k=panelLinks+cloth::size;k<totalLinks;++k) {
@@ -367,6 +368,8 @@ EMSCRIPTEN_KEEPALIVE int ch_layout(int n, int f, int p, int matrices, int texels
     fabric::refine::layout();
     panel::layout();
     cloth::layoutCorners();
+    panel::neighbours();
+    cloth::layoutEdges();
     mirrorBegin = mirrorEnd = mirrorHits = 0;
     activeColor = 0xb5f93d;
     regional = false;
@@ -379,6 +382,15 @@ EMSCRIPTEN_KEEPALIVE int ch_ptr(int slot) {
 EMSCRIPTEN_KEEPALIVE void ch_pins(int active) { pinned=fabricPins && active; }
 // A separate, display-only RGBA buffer is shared by the software renderer
 // and WebGL. The user's mask and region colors never need to be restored.
+EMSCRIPTEN_KEEPALIVE int ch_panel_map(int first,int end) {
+    if(!heat) return -1;
+    std::fill_n(heat,nv,0u);
+    for(int k=0;k<panelLinks+cloth::size;k++) {
+        const int i=surfaceLinks[k].target;
+        if(i>=first && i<end) heat[i]=pack({53,104,147});
+    }
+    return panel::audit(first,end,pack({255,67,92}));
+}
 EMSCRIPTEN_KEEPALIVE void ch_heatmap(int kind,int first,int end) {
     if (!heat) return;
     std::fill_n(heat,nv,0u);
@@ -469,8 +481,12 @@ EMSCRIPTEN_KEEPALIVE void ch_skin() {
 // While recording, only the moving attachments feed the integrator.
 // Seam duplicates use the same representative as the full solver.
 EMSCRIPTEN_KEEPALIVE void ch_bake_skin() {
-    if(sweep::active || fabric::active()) {
+    if(sweep::active || (fabric::active() && contactMode)) {
         for(int i=0;i<nv;++i) if(cloth::tags[i]) skinPoint(i);
+    } else if(fabric::active()) {
+        // With body tests off, fabric contacts depend only on linked
+        // garment poses and painted offsets. Full output still skins all.
+        for(int k=0;k<panelLinks+cloth::size;k++) skinPoint(surfaceLinks[k].target);
     } else if(cloth::size) {
         for (int i=0;i<nv;++i)
             if (cloth::tags[i]==4 || (contactMode==2 && (cloth::tags[i]&1))) skinPoint(i);

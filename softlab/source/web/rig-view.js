@@ -33,6 +33,9 @@ export class RigView extends Viewer {
   }
   attach(rig) {
     this.rig = rig;
+    this.crossingKey=null;
+    this.markerVersion = -1;
+    this.markerVisible = null;
     this.pointers.clear();
     this.drag = null;
     this.image = this.originalImage = null;
@@ -63,14 +66,17 @@ export class RigView extends Viewer {
     if (!r.totalSelected) return;
     const lo = [Infinity, Infinity, Infinity],
       hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < r.n; ++i)
-      if (r.mask[i] > 0.001) {
+    for (const [j,part] of r.parts.entries()) {
+      if (!r.isVisible(j)) continue;
+      for (let i=part.begin, end=i+part.v; i<end; ++i) if (r.mask[i] > 0.001) {
         for (let j = 0; j < 3; j++) {
           const v = r.world[i * 3 + j];
           lo[j] = Math.min(lo[j], v);
           hi[j] = Math.max(hi[j], v);
         }
       }
+    }
+    if (!Number.isFinite(lo[0])) return this.owner.notify('Show a painted mesh to frame its weights.');
     this.camera = lo.map((x, i) => (x + hi[i]) * 0.5);
     const span = Math.max(0.1, ...hi.map((x, i) => x - lo[i]));
     this.zoom = clamp((Math.min(this.fitWidth, this.h) * 0.59) / (span * this.baseScale), 0.35, 16);
@@ -167,9 +173,25 @@ export class RigView extends Viewer {
     const checking=opts?.contact && opts.contact.mode!=='off';
     const channel=inspect && $('contactDisplay').value;
     this.fabricHeat=null;
+    const readout=$('crossingReadout');
+    readout.hidden=channel!=='crossings' || !checking;
+    if(readout.hidden) this.crossingKey=null;
     if (channel && channel!=='points' && (channel==='pins' ? r.e.ch_ptr(51) || r.regions.surfaceStats.loose : channel==='fabric' || checking) && r.e.ch_ptr(50)) {
       const part=$('fabricOnly').checked && r.parts[+$('fabricPart').value];
-      r.e.ch_heatmap(channel==='fabric'?5:channel==='sweeps'?4:channel==='pins'?3:channel==='after'?2:1,part?part.begin:0,part?part.begin+part.v:r.n);
+      const begin=part?part.begin:0, end=part?part.begin+part.v:r.n;
+      if(channel==='crossings') {
+        // Orbiting a paused, dense garment leaves the heat buffer intact.
+        const key=[r.shapeVersion,begin,end].join(',');
+        if(key!==this.crossingKey) {
+          this.crossingPairs=r.e.ch_panel_map(begin,end);
+          this.crossingKey=key;
+        }
+        const count=this.crossingPairs;
+        const message=count<0 ? 'No fully linked faces to check' :
+          count.toLocaleString()+' intersecting triangle '+(count===1?'pair':'pairs');
+        if(readout.textContent!==message) readout.textContent=message;
+        readout.classList.toggle('warning',count>0);
+      } else r.e.ch_heatmap(channel==='fabric'?5:channel==='sweeps'?4:channel==='pins'?3:channel==='after'?2:1,begin,end);
       this.fabricHeat=new Uint32Array(r.e.memory.buffer,r.e.ch_ptr(50),r.n);
     }
     const screenPixels = w * h;
@@ -232,14 +254,7 @@ export class RigView extends Viewer {
       if (this.bones) this.eachPane(g, () => this.skeleton());
       if (this.blender || w > 740) this.axes();
     }
-    const faces =
-      r.soloIndex >= 0
-        ? preview
-          ? r.previewRanges[2 * r.soloIndex + 1]
-          : r.parts[r.soloIndex].faces
-        : preview
-          ? r.previewFaces
-          : r.f;
+    const faces = preview ? r.visiblePreview : r.visibleFaces;
     const info = (this.gpu ? faces : -faces) * (this.splitX ? 2 : 1);
     if (this.info !== info) {
       this.info = info;
@@ -259,7 +274,15 @@ export class RigView extends Viewer {
     const r=this.rig, g=this.g, {panels}=r.regions.surfaceStats;
     const levels=new Uint8Array(r.e.memory.buffer,ptr,r.n);
     const links=new Int32Array(r.e.memory.buffer,r.e.ch_ptr(42),panels*4);
-    const solo=r.parts[r.soloIndex], source=r.world;
+    const source=r.world;
+    // Diagnostic dots are drawn over the canvas, outside the depth pass.
+    const filtered = r.visibleCount !== r.parts.length;
+    if (filtered && this.markerVersion !== r.visibility.version) {
+      this.markerVersion = r.visibility.version;
+      this.markerVisible = new Uint8Array(r.n);
+      for (const [index,p] of r.parts.entries()) if (r.isVisible(index))
+        this.markerVisible.fill(1,p.begin,p.begin+p.v);
+    }
     const part=$('fabricOnly').checked && r.parts[+$('fabricPart').value];
     const size=4, cols=Math.ceil(pane.width/size), rows=Math.ceil(this.h/size);
     if (this.dots?.length!==cols*rows) this.dots=new Uint8Array(cols*rows);
@@ -267,7 +290,7 @@ export class RigView extends Viewer {
     const [a,b,c]=this.camera, [rx,,rz]=this.right, [ux,uy,uz]=this.up;
     for(let k=0;k<panels;k++){
       const i=links[k*4], level=levels[i];
-      if (!level || (solo && (i<solo.begin || i>=solo.begin+solo.v)) ||
+      if (!level || (filtered && !this.markerVisible[i]) ||
           (part && (i<part.begin || i>=part.begin+part.v))) continue;
       const x=source[i*3]-a,y=source[i*3+1]-b,z=source[i*3+2]-c;
       const u=Math.floor((pane.width*.5+this.scale*(x*rx+z*rz))/size);
@@ -427,9 +450,11 @@ export class RigView extends Viewer {
         const hit = this.hitFace(x, y);
         const index = this.rig.parts.findIndex((p) => hit >= p.first && hit < p.first + p.faces);
         if (index !== -1) {
-          $('rigPart').value = 'mesh:' + index;
-          this.owner.solo();
-          this.owner.notify(this.rig.parts[index].label + ' · Use Select, Add or Remove.');
+          if (e.shiftKey) this.owner.meshes.hide(index);
+          else {
+            this.owner.meshes.pick(index);
+            this.owner.notify(this.rig.parts[index].label + ' · H hides this mesh. Alt+H shows all.');
+          }
         }
         return;
       }

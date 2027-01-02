@@ -1,8 +1,19 @@
-# SoftLab editor · Engine 2.0.0 Beta 1
+# SoftLab editor · Engine 2.0.0 Beta 2.1
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
 This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
+
+## Paint beneath clothing
+
+Click **Hide outfit** beside **Meshes** above the Clothing panel. Switch to **Paint** to work on the exposed body. **Show outfit** brings the layers back and preserves parts you hid manually.
+
+- Expand **Meshes**, then search by mesh or material. Click a name to select it, the eye to change visibility or the focus icon to solo that part. Leaving Solo restores the previous view.
+- Use the shirt icon to include or exclude any layer in the outfit. **Reset grouping** returns to automatic detection using names, materials and clothing bindings.
+- In the viewport, **Alt-click** selects a mesh, **H** hides the selection and **Shift+Alt-click** hides a mesh directly. **Alt+H** or **Show all** restores everything.
+- Save a `.softlab` project to keep your visibility and grouping choices. Hidden meshes stay in the simulation, bake and export. The brush skips them, including mirrored strokes.
+
+SoftLab can hide each exported mesh primitive. If clothing and skin share one primitive, separate them into different objects or material slots in Blender before sending the character again.
 
 ## Compare an animation in one minute
 
@@ -16,7 +27,16 @@ Launch the editor from Blender to return a bake. The sidebar checks the destinat
 
 For help, open **Character guide → Support report**, review the text and choose **Copy report**. It contains SoftLab’s version, renderer, counts, recent frame timing and the last error category. Nothing is sent automatically.
 
-## Clothing in 2.0.0 Beta 1
+## Clothing in 2.0.0 Beta 2
+
+### New in Beta 2
+
+- **Check a problem frame.** Open **Clothing → Visualization**, switch on **Show visualization** and choose **Body crossings**. Red marks the corners of garment faces that cut through the body. The counter shows intersecting triangle pairs at the current pose. Turn on **Selected fabric only** to narrow the check to one piece. This view needs body collisions enabled. Turn it off for normal playback.
+- **Fitted sleeves and tight folds.** With **Body collisions → Auto correct** and **Swept collisions** enabled, a trapped corner can slide along the fold. SoftLab checks its neighboring faces and rejects moves that flip a face or fail to reduce crossings. The extra search has a fixed work limit.
+- **Skirts, dresses and capes.** The same settings now catch a narrow limb crossing the interior of a fully linked loose panel even when the corners are clear. The correction respects painted pins and the body push limit. It runs on the displayed or baked pose without adding velocity on each redraw.
+- **Dense layers.** Fast and Balanced skip patches outside the contact range during adaptive refinement. Dense loose meshes reuse structural edge lengths. Start with **Fast**, keep **Adaptive refinement** enabled for overlapping layers, then compare with **Balanced** before baking.
+
+Existing projects keep their settings. Rebuild affected bakes to use the new solver. Use **Check baked clothing** to inspect the actual GLB at animation keys and midpoints. The live map checks fully linked faces against the selected body. It excludes trim, coplanar overlap and grazing edges. Deep folds, tight pins and motion between samples can still clip.
 
 ### New in Beta 1
 

@@ -61,6 +61,7 @@ export function bindClothing(editor) {
   let rig, roles, rows = [], proposal = null, running = false;
   function render() {
     const { surface: opts, surfaceStats: stats } = editor.regions;
+    editor.meshes.refreshRoles(stats?.roles);
     $('openSurface').textContent = opts ? 'Edit binding' : 'Bind clothing';
     if (!opts) {
       tools.render(editor.regions);
