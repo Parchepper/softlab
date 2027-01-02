@@ -93,6 +93,37 @@ helper.sync.check({sync:{revision:2,error:'Mesh changed'}});
 assert.equal(await helper.sync.settle(5),false);
 helper.sync.dispose();
 console.log('PASS  Character changes wait for queued edits and Blender acknowledgements');
+for (const initial of [true, false]) {
+  let posts = 0;
+  const offline = {async saveRegions() { ++posts; }};
+  bindRegionSync({regions:l}, offline, {revision:0}, {detached:initial});
+  if (!initial) offline.sync.check({sync:{revision:4}});
+  assert(!offline.sync.pending());
+  l.rename(initial ? 'Local only' : 'Stale tab');
+  assert(offline.sync.pending());
+  assert.equal(await offline.sync.settle(),false);
+  assert.equal(posts,0);
+  assert.match(controls.get('syncStatus').textContent,/Save project/);
+  assert(controls.get('syncNow').hidden);
+  offline.sync.dispose();
+}
+console.log('PASS  Detached and stale tabs protect local edits without sending them');
+let attempts = 0;
+const during = {async saveRegions(doc) {
+  if (++attempts === 1) return {revision:doc.revision,maskPatches:1};
+  assert.equal(doc.baseRevision,1);
+  during.sync.check({detached:true});
+  return {full:true};
+}};
+bindRegionSync({regions:l},during,{revision:0},{});
+l.rename('Connected');
+await during.sync.flush();
+during.sync.check({sync:{revision:1}});
+l.rename('Detached during patch');
+await during.sync.flush();
+assert.equal(attempts,2);
+assert(!await during.sync.settle());
+during.sync.dispose();
 rig.dispose();
 console.log('PASS  Blender mask deltas, pins, UTF-8 size preflight, stale writers and full retry');
 

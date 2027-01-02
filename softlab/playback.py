@@ -34,6 +34,8 @@ def source_for(origin, actions=None):
               next((a for a in bpy.data.actions if uid(a) == origin.action_id), None))
     if source is None or (origin.slot and not any(s.handle == origin.slot for s in source.slots)):
         raise ValueError('The original action or slot was removed. Resend the character.')
+    if origin.end is not None and tuple(source.frame_range) != (origin.start, origin.end):
+        raise ValueError('The action range changed. Resend the character or import a copy.')
     return source
 
 
@@ -97,11 +99,13 @@ def tracks(rig):
             yield obj, track, action, names
 
 
-def choices(rig):
+def choices(rig, receipts=None):
     # Multiple skinned objects can have one physics action each for a clip.
     by_key = {}
     for _, _, action, _ in tracks(rig):
         by_key.setdefault(identity(action), action)
+        if receipts is not None and action.get('softlab_bake_id'):
+            receipts.add(action['softlab_bake_id'])
     return by_key
 
 

@@ -19,7 +19,7 @@ export function bindRegionSync(editor, link, saved, info) {
   const button = $('syncNow');
   row.hidden = false;
   let revision = saved.revision || 0;
-  let timer, poll, prior = null;
+  let timer, poll, prior = null, reason = '';
   let dirty = false, sending = false, disposed = false, stopped = false, failed = false;
   let confirmed = info.sync?.revision || 0;
   let writing, ackError = !!info.sync?.error;
@@ -30,24 +30,21 @@ export function bindRegionSync(editor, link, saved, info) {
   }
   function protect(message) {
     stopped = true;
+    reason = message;
     clearTimeout(timer);
     clearTimeout(poll);
-    regions.onChange = null;
     status(message, true);
     button.hidden = true;
   }
   if (saved.warning || info.detached) {
     protect(saved.warning || 'Send the character again to reconnect.');
-    return;
-  }
-  if (saved.setup) {
+  } else if (saved.setup) {
     try {
       regions.loadLinked(saved);
       editor.showSetup(saved.setup);
       editor.notify('Regions restored from Blender.');
     } catch (err) {
       protect('Unable to restore regions. Previous setup protected. ' + err.message);
-      return;
     }
   }
   const synced = () => status('Regions synced · Save .blend');
@@ -102,6 +99,7 @@ export function bindRegionSync(editor, link, saved, info) {
       const next = revision + 1;
       let change = regions.linkedUpdate(next, $('enableRig').checked, prior);
       let response = await link.saveRegions(change.doc, regionPayload(change.doc));
+      if (stopped || disposed) { failed = true; return; }
       // Only an explicit request from the bridge can retry an uncommitted
       // patch. A stale tab, lost response or another revision never retries.
       if (response.full === true && change.doc.baseRevision === revision) {
@@ -136,6 +134,12 @@ export function bindRegionSync(editor, link, saved, info) {
   }
   function changed() {
     dirty = true;
+    // A stale editor must never post to Blender. Keep tracking local edits
+    // so changing characters or closing the tab still warns about them.
+    if (stopped) {
+      status(reason + ' Edits are local. Use Save project to keep them.', true);
+      return;
+    }
     status('Syncing regions…');
     clearTimeout(timer);
     timer = setTimeout(flush, 380);
@@ -150,7 +154,7 @@ export function bindRegionSync(editor, link, saved, info) {
       event.returnValue = '';
     }
   }
-  button.hidden = false;
+  button.hidden = stopped;
   button.onclick = () => {
     editor.view.finish();
     dirty = true;
@@ -175,6 +179,7 @@ export function bindRegionSync(editor, link, saved, info) {
       button.onclick = null;
     },
   };
+  if (stopped) return;
   if (revision > confirmed) {
     status('Syncing regions…');
     waitForBlender();

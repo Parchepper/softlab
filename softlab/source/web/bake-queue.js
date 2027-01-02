@@ -66,13 +66,24 @@ export function inspectClips(r, enabled) {
       }
       layout = masks.get(key);
     }
-    const signature = fingerprint([shared, id, clipDigest(clip), blendTrack || null]);
+    // An all-muted override still writes neutral tracks to its painted
+    // meshes. Editing their membership changes which weights get reset.
+    const resetNodes = !layers.length && layout && r.regions.profiles.entries.size
+      ? [[...layout.affected]] : [];
+    const signature = fingerprint([shared, id, clipDigest(clip), blendTrack || null, ...resetNodes]);
     return { index: i, motion, id, unknown, label, duration: clip.duration, mismatch, previous, signature,
       clothing:surface ? (surface.muted?'Clothing muted':r.regions.garments.get(id)?.enabled?'Clothing override':'Clothing') : '',
       overridden: !!override, activeRegions: layers.length, geometry: layout,
       keys: blendTrack?.keys.length || 0, filename: batchName(r.fileName, i, label), dest, unassigned };
   });
   return { geometry, error, clips };
+}
+
+// Only Apply to Original needs fixed-rate linear physics columns. A
+// detached rig or ambiguous action can still be imported as a new copy,
+// where the GLB is the only source of the original expression curves.
+export function canApplyClip(link, index) {
+  return !!link?.canApply && !link.detached && link.target?.clips?.[index]?.kind !== 'AMBIGUOUS';
 }
 
 export function makeJob(r, info, clip, fps, compression, loop, linearReturn = false) {
@@ -130,12 +141,18 @@ export async function runBatch(r, selection, {
   async function run(job, number) {
     const progress = (value, stage) => event({ job, number, type: 'progress', value, stage });
     progress(0, 'Preparing');
-    const { blob, plan, clipName } = await bake(r, { ...job.options, linearReturn: send && link?.canApply, returnTime, signal, onProgress: progress, verifyClothing });
+    if (signal?.aborted) return;
+    const { blob, plan, clipName } = await bake(r, { ...job.options,
+      linearReturn: send && canApplyClip(link, job.index), returnTime, signal, onProgress: progress, verifyClothing });
+    if (signal?.aborted) return;
     const result = { job, size: blob.size, name: clipName, shapes: plan.totalShapes ??
       plan.meshStats.reduce((n,m) => n + m.added, 0), rms: plan.error, blob, fit:plan.fit, ...(plan.contact && {contact:plan.contact}), ...(plan.sweep && {sweep:plan.sweep}), ...(plan.fabric && {fabric:plan.fabric}) };
     let reference = job.filename;
-    if (send && !signal?.aborted) {
+    if (send) {
       progress(1, 'Sending to Blender');
+      if (signal?.aborted) return;
+      // Once Blender has accepted the file its receipt must be retained,
+      // even if Stop was pressed while the request was in flight.
       try {
         const receipt = await link.send(blob, plan.fps, plan.closed, plan.idx);
         reference = receipt.id;

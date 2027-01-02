@@ -17,6 +17,7 @@ const nodes = new Map();
 class Element {
   set id(id) { nodes.set(id, this); }
   addEventListener() {}
+  removeEventListener() {}
   after() {}
   setAttribute() {}
   replaceChildren() { this.value=''; }
@@ -57,6 +58,13 @@ await save();
 assert.equal(saves,2);
 assert.equal(get('recoveryVersion').hidden,false);
 get('importBox').open=true;
+controls.edited();
+window.confirm = () => false;
+await get('restoreRecovery').onclick();
+assert(controls.unsaved && toggle.checked);
+assert(await controls.settle());
+assert.equal(saves, 2);
+window.confirm = () => true;
 await get('restoreRecovery').onclick();
 assert.match(get('recoveryHelp').textContent,/previous/);
 assert.equal(toggle.checked,false);

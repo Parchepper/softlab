@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 
 from . import playback
-from .binding import _OWNER, managed_tracks, uid
+from .binding import _OWNER, curve_digest, managed_tracks, uid
 from .transfer import prepare
 
 
@@ -25,6 +25,16 @@ def _digest(keys, names):
     return digest.hexdigest()
 
 
+def _animation_digest(action, strip):
+    # Track mute is controlled by automatic action switching. Strip retiming,
+    # blending and edits to the generated animation belong to the artist.
+    return repr((curve_digest(action), strip.frame_start, strip.frame_end,
+                 strip.action_frame_start, strip.action_frame_end, strip.scale, strip.repeat,
+                 strip.blend_type, strip.extrapolation, strip.use_reverse, strip.mute,
+                 strip.use_auto_blend, strip.blend_in, strip.blend_out,
+                 strip.use_animated_influence, strip.use_animated_time, len(strip.modifiers)))
+
+
 def _validate(obj, match):
     mesh = obj.data
     keys = mesh.shape_keys
@@ -36,7 +46,16 @@ def _validate(obj, match):
     if ad and (ad.use_tweak_mode or not ad.use_nla or any(t.is_solo for t in ad.nla_tracks)):
         raise ValueError(f'Enable NLA playback on {obj.name} and exit Solo or Tweak Mode first.')
     previous = [item for item in managed_tracks(mesh) if playback.identity(item[1]) == match]
+    # A second strip on the same track removes it from managed_tracks().
+    # Stacking another bake would then evaluate both sets of shape keys.
+    if len(previous) > 1 or (ad and any(
+            strip.action and strip.action.get(_OWNER) and playback.identity(strip.action) == match
+            for track in ad.nla_tracks if len(track.strips) > 1 for strip in track.strips)):
+        raise ValueError(f'Previous SoftLab strips on {obj.name} were rearranged. Use Import as New Copy.')
     for track, action, names in previous:
+        recorded = action.get('softlab_animation')
+        if recorded and recorded != _animation_digest(action, track.strips[0]):
+            raise ValueError(f'Previous SoftLab animation on {obj.name} was edited. Use Import as New Copy.')
         if (action.get('softlab_geometry') != _digest(keys, names) or
                 any(k.name not in names and k.relative_key.name in names for k in keys.key_blocks)):
             raise ValueError(f'Previous SoftLab keys on {obj.name} were edited or referenced. Use Import as New Copy.')
@@ -132,6 +151,7 @@ class _Update:
         strip.scale = 1.0
         if abs(strip.frame_start - start) > .001 or abs(strip.frame_end - end) > .001:
             raise ValueError('Blender could not fit the animation strip to the source range.')
+        self.action['softlab_animation'] = _animation_digest(self.action, strip)
 
     def rollback(self):
         obj = self.obj
@@ -154,9 +174,11 @@ class _Update:
 
 def _plan_bake(context, binding, source, path, receipt, batch=None, preflight=False):
     # Resolve and validate every destination before adding even a Basis key.
-    plans = prepare(context, binding, source, path, receipt, batch, preflight)
     origin = binding.origin(receipt)
     action = playback.source_for(origin)
+    if action and origin.curves and curve_digest(action, origin.slot) != origin.curves:
+        raise ValueError('The original action keys changed. Resend the character or import a copy.')
+    plans = prepare(context, binding, source, path, receipt, batch, preflight)
     rig = next(o for o in context.scene.objects if uid(o) == binding.rig_id)
     updates = [_Update(*plan, origin.key) for plan in plans]
     updated = {uid(u.obj) for u in updates}

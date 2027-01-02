@@ -103,11 +103,83 @@ suit.hide_set(False)
 
 # Once the suit is included again, intentionally clearing its paint below
 # should still retire its previous track without touching other clips.
+source_curve = hop.layers[0].strips[0].channelbags[0].fcurves[0]
+point = source_curve.keyframe_points[0]
+point.interpolation = 'BEZIER'
+point.handle_right_type = 'FREE'
+source_curve.update()
 session = send()
 results = bake(False)
+# A still-open editor may return an old clip after the source action was
+# retimed, or after an artist adjusted the last bake in the Graph Editor.
+# A rejected second clip must also leave the clean first one untouched.
+hop_track, hop_bake, _ = entries(belly)[hop]
+batch = results['Wave_Baked'] + ',' + results['Hop_Baked']
+
+
+def blocked():
+    assert ops.apply_selected(result_ids=batch) == {'CANCELLED'}
+    assert set(entries(belly)) == {hop} and entries(belly)[hop][1] == hop_bake
+    assert entries(suit)[hop][1] == saved and not session.applied_ids
+
+
+hop.use_frame_range = True
+hop.frame_start += 3
+blocked()
+hop.use_frame_range = False
+point = source_curve.keyframe_points[0]
+tangent = point.handle_right.copy()
+point.handle_right.y += .15
+source_curve.update()
+blocked()
+source_curve.keyframe_points[0].handle_right = tangent
+source_curve.update()
+for action in (hop, hop_bake):
+    curve = action.layers[0].strips[0].channelbags[0].fcurves[0]
+    value = curve.keyframe_points[0].co[1]
+    curve.keyframe_points[0].co[1] = value + .123
+    curve.update()
+    blocked()
+    curve.keyframe_points[0].co[1] = value
+    curve.update()
+strip = hop_track.strips[0]
+fade = strip.blend_in
+strip.blend_in = 1.0
+blocked()
+strip.blend_in = fade
+strip.use_reverse = True
+blocked()
+strip.use_reverse = False
+extra = hop_track.strips.new('Artist copy', 100, hop_bake)
+assert ops.apply_selected(result_ids=batch) == {'CANCELLED'}
+assert len(hop_track.strips) == 2 and not session.applied_ids
+hop_track.strips.remove(extra)
 apply(results['Hop_Baked'])
 assert ad.action == wave and entries(belly)[hop][0].mute
+assert bpy.ops.ed.undo_push(message='Before Wave bake') == {'FINISHED'}
 apply(results['Wave_Baked'])
+check(wave)
+assert bpy.ops.ed.undo_push(message='After Wave bake') == {'FINISHED'}
+
+
+# Undo does not rewind the editor session. The sidebar must use live data.
+def wave_applied():
+    index = addon._DrawIndex()
+    index.choices(ctx.scene.objects['Belly'].find_armature())
+    return index.applied(session, results['Wave_Baked'])
+
+
+assert wave_applied()
+assert bpy.ops.ed.undo() == {'FINISHED'}
+assert not wave_applied()
+assert bpy.ops.ed.redo() == {'FINISHED'}
+assert wave_applied()
+s = ctx.scene
+belly, suit = s.objects['Belly'], s.objects['Suit']
+rig = belly.find_armature()
+ad = rig.animation_data
+hop, wave = [bpy.data.actions[n] for n in ('Hop', 'Wave')]
+face = belly.data.shape_keys.animation_data.action
 check(wave)
 assert len(belly.data.shape_keys.animation_data.nla_tracks) == 2
 unbaked = wave.copy()
@@ -152,6 +224,8 @@ with tempfile.TemporaryDirectory() as folder:
     ad.action = wave
     s.frame_set(15)
     check(wave, False)
+    for _, (track, action, _) in entries(belly).items():
+        assert action['softlab_animation'] == addon.apply._animation_digest(action, track.strips[0])
     assert ops.send_selected() == {'FINISHED'}
     with addon._session.source.open('rb') as stream:
         length, = struct.unpack_from('<I', stream.read(20), 12)

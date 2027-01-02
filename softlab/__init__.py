@@ -576,12 +576,19 @@ class _DrawIndex:
     def __init__(self):
         self.scene = self.actions = None
         self.bakes = {}
+        self.receipts = {}
 
     def choices(self, rig):
         key = uid(rig)
         if key not in self.bakes:
-            self.bakes[key] = playback.choices(rig)
+            self.receipts[key] = set()
+            self.bakes[key] = playback.choices(rig, self.receipts[key])
         return self.bakes[key]
+
+    def applied(self, session, result_id):
+        # Undo restores Blender data, but cannot rewind the editor session.
+        return (result_id in session.applied_ids and
+                result_id in self.receipts.get(session.binding.rig_id, ()))
 
     def target(self, context, rig_id):
         if self.scene is None:
@@ -926,7 +933,7 @@ class SOFTLAB_PT_main(bpy.types.Panel):
                                           icon='CHECKBOX_HLT' if checked else 'CHECKBOX_DEHLT').result_id = key
                         row.operator('softlab.choose_result', text=label,
                                      depress=key == result['id']).result_id = key
-                        row.label(text='Applied' if key in s.applied_ids and state == 'Replace' and not checked else state)
+                        row.label(text='Applied' if state == 'Replace' and not checked and index.applied(s, key) else state)
                         count += int(checked)
                     row = box.row()
                     row.enabled = count > 0
@@ -957,7 +964,7 @@ class SOFTLAB_PT_main(bpy.types.Panel):
                 row.scale_y = 1.45
                 op = row.operator('softlab.apply_bake', icon='SHAPEKEY_DATA')
                 op.result_id = result['id']
-                if result['id'] in s.applied_ids:
+                if valid and replaces and index.applied(s, result['id']):
                     box.label(text='Applied to original', icon='CHECKMARK')
                 elif valid and not replaces:
                     box.label(text='Creates a new bake for this clip.')

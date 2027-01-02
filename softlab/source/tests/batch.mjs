@@ -106,3 +106,33 @@ assert.equal(rig.motion,'clip-1');
 assert.deepEqual(rig.pose, pose);
 assert.deepEqual(rig.mask, mask);
 console.log('PASS  Three clips, duplicate names, forced middle failure, retry, ZIP, edit detection and cancellation');
+
+// A late cancellation during verification or just before the upload must
+// leave the previous receipt alone. An acknowledged upload still counts.
+const late = { blob: new Blob(['test']), plan: { idx: 0, fps: 30, totalShapes: 1 }, clipName: 'Test' };
+for (const stage of ['Preparing', 'Verification', 'Sending to Blender', 'Acknowledged']) {
+  const abort = new AbortController(), history = layers.bakeRecords;
+  let sent = 0, started = 0;
+  rig.blenderLink = { canApply: true, async send() {
+    sent++;
+    if (stage === 'Acknowledged') abort.abort();
+    return { id: 'receipt' };
+  }};
+  const summary = await runBatch(rig, jobs, { send: true, returnTime: .75, signal: abort.signal,
+    event(e) { if (e.stage === stage) abort.abort(); },
+    bake: async () => {
+      started++;
+      if (stage === 'Verification') abort.abort();
+      return late;
+    }
+  });
+  const done = Number(stage === 'Acknowledged');
+  assert.equal(started, Number(stage !== 'Preparing'));
+  assert.equal(sent, done);
+  assert.deepEqual(summary, { done, failed: 0, stopped: jobs.length - done });
+  if (!done) assert.equal(layers.bakeRecords, history);
+  else assert.equal(layers.bakeRecords.at(-1).result, 'receipt');
+  assert.equal(rig.regions, layers);
+  assert.deepEqual(rig.pose, pose);
+}
+console.log('PASS  Stopping a batch preserves previous history and completed Blender receipts');

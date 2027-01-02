@@ -1,8 +1,26 @@
-# SoftLab editor · Engine 2.0.0 RC1
+# SoftLab editor · Engine 2.0.0 RC2
 
 SoftLab is a real-time 3D soft-body simulator written in C++17 and compiled to WebAssembly with Emscripten. The character editor applies secondary motion to painted regions of an imported rigged GLB. Everything runs on the client.
 
 This folder contains the editor source for the SoftLab Blender extension. For normal use, install the extension ZIP as described in the top-level README. The built application lives in `../app/`.
+
+## Release Candidate 2
+
+Before installing, keep copies of your `.blend` and `.softlab` files. Install the intact ZIP from **Edit → Preferences → Get Extensions → Install from Disk** and reopen SoftLab from Blender. If you have a tab open from an earlier build, use **Save project** in that tab first.
+
+### Safer rebakes in Blender
+
+- **Apply to Original** checks the source action again before writing. If you retimed the clip, edited its keys or changed a Bézier handle, send the character again and rebake. SoftLab checks the selected batch before applying its first clip.
+- If you changed the generated animation, fades or strip arrangement, use **Import as New Copy** to inspect the result without replacing your work. The additional curve and strip checks apply to bakes created in RC2 or later. Older bakes do not have the stored comparison data.
+- The sidebar follows undo and redo. If Blender disconnects or another tab takes over, SoftLab warns about local region edits. Use **Save project** to keep them before reopening the character.
+- These checks cover the exported action slot and generated bake data. Resend the rig after editing constraints, drivers or other parts of the scene that change the motion.
+
+### Playback, baking and recovery
+
+- Nested clothing meshes retain their own shape key animation. SoftLab checks inactive shape keys and animation channel sizes while opening a character.
+- A failed background worker releases the loop cache so that you can continue scrubbing. Stopping a batch keeps earlier results and allows failed jobs to be retried.
+- Exports for **Import as New Copy** preserve the timing of expression curves even when a different clip can be applied directly. The bake list also tracks changes to the meshes reset by a fully muted clip.
+- Restoring a revision asks before discarding edits waiting for local recovery. Cancel the prompt to finish saving those changes first.
 
 ## Release Candidate 1
 
@@ -32,7 +50,9 @@ Every bake checks shape counts and weight tracks on the affected meshes, includi
 
 If subtle motion disappears in Godot 4.8, open Advanced Import Settings, select AnimationPlayer, disable **Optimizer → Enabled** and reimport. This can increase animation size. On the bundled robot with a simulated cape and trim, the largest sampled local vertex difference against the exported GLB was 0.194 mm with default Godot import and under 0.001 mm with optimization off. Blender 5.3 was also under 0.001 mm. These figures measure import playback before skinning on a test fixture. Compression and fitting errors are separate.
 
-## RC1 verification
+## RC2 verification
+
+The regular suite exercises nested expression tracks, loop startup failure, muted actions, late cancellation and recovery. Run `tests/actions.py` inside a clean Blender profile with this extension installed to exercise retiming, tangent edits, strip edits, undo, redo and reopening a saved scene. Keep the installed Three.js version pinned when rebuilding. The node-local shape animation adapter uses the loader’s track creation hook, which is covered by `tests/mixed-targets.mjs`.
 
 Run `npm run test:long` to exercise a 330-second repeated Hop at 30 fps with two simulated meshes. It checks the replay path, cancellation and rebaking. Run `tests/long-scene.py` in an empty background Blender instance with the extension enabled and Node on PATH to check a 3,609-sample round trip, including the preview range and fractional current frame. The regular suite also checks malformed late keys, expression timing, mixed shape targets, queued edits and a million-weight mask.
 

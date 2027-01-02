@@ -37,3 +37,42 @@ try {
   }
   console.log('PASS  Normal-only targets preserve vertices and adjacent position targets through forward and reverse seeks');
 } finally { rig.dispose(); }
+
+// An attached piece can have independent keys with a different channel width.
+// Give it two material sections so its own animation must reach both primitives.
+const child=doc.nodes.findIndex(n=>n.mesh===3);
+const childMesh=doc.meshes[3], section=childMesh.primitives[0];
+const vertices=doc.accessors[section.attributes.POSITION].count;
+section.targets=[{POSITION:writer.floats(new Float32Array(vertices*3).fill(.02),3)}];
+childMesh.primitives.push(structuredClone(section));
+childMesh.weights=[.25];
+for (const n of doc.nodes) if (n.children) n.children=n.children.filter(i=>i!==child);
+for (const s of doc.scenes) s.nodes=s.nodes.filter(i=>i!==child);
+(doc.nodes[node].children??=[]).push(child);
+const other=doc.animations[0];
+other.channels.push({
+  sampler:other.samplers.push({input:writer.floats(Float32Array.of(0,.5)),
+    output:writer.floats(Float32Array.of(0,0,0, 0,1,0)),interpolation:'CUBICSPLINE'})-1,
+  target:{node:child,path:'weights'}
+});
+const nested=await Rig.load(await writer.finish().arrayBuffer(),'Nested.glb',wasm);
+try {
+  const sections=nested.parts.filter(p=>p.nodeIndex===child);
+  assert.equal(sections.length,2);
+  for (const id of ['clip-1','clip-0','clip-1']) {
+    nested.changeMotion(id);
+    nested.poseAt(.25);
+    for (const p of sections)
+      assert.deepEqual(p.mesh.morphTargetInfluences,[id==='clip-1' ? .25 : .5]);
+  }
+  console.log('PASS  Nested mesh keys remain independent across clips and animate all material sections');
+} finally { nested.dispose(); }
+
+const load=async()=>Rig.load(await writer.finish().arrayBuffer(),'Damaged.glb',wasm);
+const weights=doc.accessors[clip.samplers[sampler].output];
+weights.count/=2;
+await assert.rejects(load(), /shape key count mismatch/);
+weights.count*=2;
+dz[dz.length-1]=NaN;
+await assert.rejects(load(), /Shape key 2.*non-finite/);
+console.log('PASS  Import rejects truncated expression tracks and non-finite deltas on inactive targets');

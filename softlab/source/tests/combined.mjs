@@ -4,7 +4,7 @@ import { Rig } from '../web/rig.js';
 import { Regions } from '../web/regions.js';
 import { mergeExpressions } from '../web/merge-expressions.js';
 import { bakeGLB, bakePlan } from '../web/bake.js';
-import { inspectClips, makeJob } from '../web/bake-queue.js';
+import { inspectClips, makeJob, runBatch } from '../web/bake-queue.js';
 import { bakeCombined, combinedEstimate } from '../web/combined.js';
 import { GLBWriter } from '../web/glb-writer.js';
 
@@ -184,6 +184,22 @@ const direct = directDoc.animations[0];
 const sampler = direct.samplers[direct.channels.find(c => c.target.path === 'weights' && c.target.node === id).sampler];
 assert.equal(sampler.interpolation, 'LINEAR');
 assert.equal(directDoc.accessors[sampler.input].count, linked.plan.samples);
+
+// Import-only Blender jobs must keep the subframe facial curves just like
+// a download, even when other actions in this session allow direct apply.
+for (const detached of [false, true]) {
+  let uploaded;
+  multi.blenderLink = { canApply: true, detached,
+    target: { clips: [null, null, { kind: detached ? 'ACTION' : 'AMBIGUOUS' }] },
+    async send(blob) { uploaded = blob; return { id: 'copy' }; } };
+  const stats = await runBatch(multi, [list[2]], { send: true });
+  assert.equal(stats.done, 1);
+  const copy = new GLBWriter(await uploaded.arrayBuffer()).doc.animations[0];
+  const weight = copy.channels.find(c => c.target.path === 'weights' && c.target.node === id);
+  assert.equal(copy.samplers[weight.sampler].interpolation, 'CUBICSPLINE');
+}
+multi.blenderLink = null;
+console.log('PASS  Import-only Blender clips preserve authored expression curves');
 
 // The previous key of a late STEP must be representably earlier than the jump.
 const accessor = a => ({ itemSize: 1, count: a.length, getX: i => a[i] });

@@ -4,7 +4,7 @@ import { samplePlan, sampleText } from './bake-samples.js';
 import { bindBatch } from './batch-dialog.js';
 import { motionSpec } from './blend-keys.js';
 import { clearFit,showFit,advice } from './fit-ui.js';
-import { inspectClips,makeJob } from './bake-queue.js';
+import { canApplyClip, inspectClips, makeJob } from './bake-queue.js';
 import { remember } from './bake-history.js';
 
 const $ = (id) => document.getElementById(id);
@@ -137,6 +137,8 @@ export function bindBake(editor) {
   let controller = null,
     playing = false,
     url = null;
+  const linearReturn = () => send && canApplyClip(editor.rig.blenderLink,
+    motion.value.startsWith('clip-') ? Number(motion.value.slice(5)) : -1);
   const opts = () => ({
     motion: motion.value,
     fps: Number(rate.value),
@@ -182,7 +184,7 @@ export function bindBake(editor) {
     $('bakeChecks').hidden = true;
     try {
       if (!$('enableRig').checked) throw Error('Turn on All physics in the Regions panel before baking.');
-      const plan = bakePlan(r, { ...opts(), linearReturn: send && r.blenderLink?.canApply });
+      const plan = bakePlan(r, { ...opts(), linearReturn: linearReturn() });
       $('bakeTarget').textContent = targetText(r, send, plan);
       showChecks(plan);
       const regions = plan.regionCount;
@@ -309,9 +311,10 @@ export function bindBake(editor) {
     progress.hidden = false;
     try {
       await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const direct = linearReturn();
       const { blob, clipName, plan } = await bakeGLB(editor.rig, {
         ...opts(),
-        linearReturn: send && editor.rig.blenderLink?.canApply,
+        linearReturn: direct,
         verifyClothing:$('verifyClothing').checked,
         returnTime: editor.time,
         signal: controller.signal,
@@ -331,7 +334,7 @@ export function bindBake(editor) {
         // optional for unlinked actions and clips outside the batch limits.
         try {
           const info=inspectClips(editor.rig,true),clip=info.clips[plan.idx];
-          const job=makeJob(editor.rig,info,clip,plan.fps,compression.value,plan.closed,send && editor.rig.blenderLink?.canApply);
+          const job=makeJob(editor.rig,info,clip,plan.fps,compression.value,plan.closed,direct);
           remember(editor.regions,{id:job.id,recipe:job.recipe,loop:job.closed,fps:plan.fps,
             quality:compression.value,result:reference || job.filename});
         } catch { /* The GLB still belongs to the user. */ }
@@ -372,7 +375,7 @@ export function bindBake(editor) {
           completed(receipt.id);
           if (plan.idx >= 0) link.receipts = { ...link.receipts, [plan.idx]: receipt.id };
           link.staged = [...new Set([...(link.staged || []), plan.idx < 0 ? clipName : plan.idx])];
-          const choice = link.canApply && !link.detached && link.target?.clips[plan.idx]?.kind !== 'AMBIGUOUS'
+          const choice = canApplyClip(link, plan.idx)
             ? 'Apply to Original or Import as New Copy'
             : 'Import as New Copy';
           message.textContent = '“' + clipName + '” is ready. In Blender, choose SoftLab → ' + choice + '.';

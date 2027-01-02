@@ -378,7 +378,13 @@ export function bindPlayback(editor) {
           draw(true);
         } else draw();
       } catch(error) {
-        stopBuild();
+        // A failed build cannot be resumed like a user pause. Release
+        // the pinned slots and retain the preview's main-thread fallback.
+        building=null;
+        background.dispose();
+        background.capture=null;
+        cache.setLoop(null);
+        draw(true);
         editor.notify('Cache build stopped. '+error.message);
       }
       return true;

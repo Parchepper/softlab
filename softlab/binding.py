@@ -80,6 +80,49 @@ def slot_handle(owner):
     return getattr(getattr(owner, 'action_slot', None), 'handle', 0)
 
 
+def curve_digest(action, slot=0):
+    """Snapshot only animation data, never names, UI selection or current values."""
+    modes = bpy.types.Keyframe.bl_rna.properties['interpolation'].enum_items
+    bezier = modes['BEZIER'].value
+    if hasattr(action, 'slots'):
+        curves = (curve for layer in action.layers for strip in layer.strips
+                  for bag in strip.channelbags if not slot or bag.slot_handle == slot
+                  for curve in bag.fcurves)
+    else:
+        curves = action.fcurves
+    digest = hashlib.blake2b(digest_size=16)
+    for curve in curves:
+        keys = curve.keyframe_points
+        samples = curve.sampled_points
+        digest.update(repr((curve.data_path, curve.array_index, curve.mute, curve.extrapolation,
+                            tuple(m.type for m in curve.modifiers), len(keys), len(samples))).encode())
+        if keys:
+            co = np.empty(len(keys) * 2, dtype=np.float32)
+            keys.foreach_get('co', co)
+            digest.update(co)
+            interp = np.empty(len(keys), dtype=np.int32)
+            keys.foreach_get('interpolation', interp)
+            digest.update(interp)
+            # A change in the Graph Editor can alter the motion between
+            # unmodified keys. Only include handles used by a Bézier segment.
+            segments = interp[:-1] == bezier
+            if segments.any():
+                for name, span in (('handle_right', slice(None, -1)), ('handle_left', slice(1, None))):
+                    keys.foreach_get(name, co)
+                    digest.update(co.reshape(-1, 2)[span][segments])
+            if np.any((interp != bezier) & (interp != modes['CONSTANT'].value) &
+                      (interp != modes['LINEAR'].value)):
+                for name in ('easing', 'amplitude', 'back', 'period'):
+                    values = np.empty(len(keys), dtype=np.int32 if name == 'easing' else np.float32)
+                    keys.foreach_get(name, values)
+                    digest.update(values)
+        if samples:
+            co = np.empty(len(samples) * 2, dtype=np.float32)
+            samples.foreach_get('co', co)
+            digest.update(co)
+    return digest.hexdigest()
+
+
 @dataclass(frozen=True)
 class Origin:
     kind: str
@@ -87,6 +130,8 @@ class Origin:
     start: float
     action_id: int = 0
     slot: int = 0
+    end: float = None
+    curves: str = ''
 
     @property
     def key(self):
@@ -168,12 +213,13 @@ class SceneBinding:
             action = owner.action
             if not action or action.get(_OWNER):
                 return
-            start = float(action.frame_range[0])
+            start, end = action.frame_range
             for label in (action.name, *labels):
                 self.actions.setdefault(label, start)
             if uid(obj) != self.rig_id:
                 return
-            item = Origin('ACTION', action.name, start, uid(action), slot_handle(owner))
+            slot = slot_handle(owner)
+            item = Origin('ACTION', action.name, start, uid(action), slot, end, curve_digest(action, slot))
             self.rig_actions.setdefault(action.name, set()).add(item)
             for label in labels:
                 self.aliases.setdefault(label, set()).add(item)

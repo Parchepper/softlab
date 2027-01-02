@@ -91,7 +91,10 @@ export class LoopBuild {
       this.plan.ready=true;
       return true;
     }
-    p.fill(this.at,this.end,time);
+    // Treat synchronous startup or transfer failures like asynchronous
+    // worker errors. Retry serially once if a parallel helper was in use.
+    try { p.fill(this.at,this.end,time); }
+    catch(error) { p.fail(error.message); }
     return false;
   }
 }

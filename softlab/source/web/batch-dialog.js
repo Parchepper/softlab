@@ -1,5 +1,5 @@
 import { trackSummary } from './export-check.js';
-import { inspectClips, makeJob, runBatch, batchName, statusOf } from './bake-queue.js';
+import { canApplyClip, inspectClips, makeJob, runBatch, batchName, statusOf } from './bake-queue.js';
 import { sampleText } from './bake-samples.js';
 import { canZip, zipBakes, ZIP_LIMIT } from './bake-zip.js';
 import { bakeCombined, combinedDefaults, combinedEstimate, combinedName } from './combined.js';
@@ -196,7 +196,7 @@ export function bindBatch(editor, sending) {
       row.job = null;
       let problem = '';
       try {
-        row.job = makeJob(r, info, clip, Number(rate.value), setting, loop.checked, !combined && sending() && link?.canApply);
+        row.job = makeJob(r, info, clip, Number(rate.value), setting, loop.checked, !combined && sending() && canApplyClip(link, index));
         const job = row.job;
         meta.push(job.samples + ' samples', job.compressed ? 'Compressed' : 'Exact');
         if (!combined) meta.push(sampleText(job.recording));
@@ -380,8 +380,6 @@ export function bindBatch(editor, sending) {
     controller = new AbortController();
     for (const job of jobs) {
       const row = rows[job.index];
-      row.failure = null;
-      failuresByClip.delete(job.index);
       row.state.dataset.kind = row.error.textContent = '';
       row.state.textContent = 'Queued';
       row.retry.hidden = true;
@@ -411,6 +409,12 @@ export function bindBatch(editor, sending) {
           }
           row.state.textContent = type === 'done' ? 'Complete' : 'Failed';
           row.state.dataset.kind = type === 'done' ? 'ok' : 'blocked';
+          // Queuing a retry does not resolve a failed job. Keep it available
+          // if the batch stops before this clip has produced a new result.
+          if (type === 'done') {
+            row.failure = null;
+            failuresByClip.delete(job.index);
+          }
           if (message) {
             row.error.textContent = row.failure = message;
             failuresByClip.set(job.index, message);

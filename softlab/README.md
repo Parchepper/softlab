@@ -1,6 +1,24 @@
-# SoftLab 2.0.0 RC1 for Blender
+# SoftLab 2.0.0 RC2 for Blender
 
 Select a character already in your Blender scene or open a GLB from disk. Paint regions, preview secondary motion in a local browser tab and apply the baked shape keys to the original character or import a separate copy. The ZIP includes the editor, compiled WebAssembly solver and a local helper. It works with Blender’s bundled Python. No external service, API key, extra Python installation or separate web server setup is needed.
+
+## Release Candidate 2
+
+Before installing, keep copies of your `.blend` and `.softlab` files. Install the intact ZIP from **Edit → Preferences → Get Extensions → Install from Disk** and reopen SoftLab from Blender. If you have a tab open from an earlier build, use **Save project** in that tab first.
+
+### Safer rebakes in Blender
+
+- **Apply to Original** checks the source action again before writing. If you retimed the clip, edited its keys or changed a Bézier handle, send the character again and rebake. SoftLab checks the selected batch before applying its first clip.
+- If you changed the generated animation, fades or strip arrangement, use **Import as New Copy** to inspect the result without replacing your work. The additional curve and strip checks apply to bakes created in RC2 or later. Older bakes do not have the stored comparison data.
+- The sidebar follows undo and redo. If Blender disconnects or another tab takes over, SoftLab warns about local region edits. Use **Save project** to keep them before reopening the character.
+- These checks cover the exported action slot and generated bake data. Resend the rig after editing constraints, drivers or other parts of the scene that change the motion.
+
+### Playback, baking and recovery
+
+- Nested clothing meshes retain their own shape key animation. SoftLab checks inactive shape keys and animation channel sizes while opening a character.
+- A failed background worker releases the loop cache so that you can continue scrubbing. Stopping a batch keeps earlier results and allows failed jobs to be retried.
+- Exports for **Import as New Copy** preserve the timing of expression curves even when a different clip can be applied directly. The bake list also tracks changes to the meshes reset by a fully muted clip.
+- Restoring a revision asks before discarding edits waiting for local recovery. Cancel the prompt to finish saving those changes first.
 
 ## Release Candidate 1
 

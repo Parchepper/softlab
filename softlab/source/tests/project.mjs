@@ -5,7 +5,7 @@ import { Regions } from '../web/regions.js';
 import { GLBWriter } from '../web/glb-writer.js';
 import { bakeGLB } from '../web/bake.js';
 import { motionSpec, trackFor } from '../web/blend-keys.js';
-import { snapshotProject, packProject, unpackProject, restoreProject, projectName } from '../web/project.js';
+import { snapshotProject, packProject, unpackProject, restoreProject, projectName, intactProject } from '../web/project.js';
 import { zipStored } from '../web/bake-zip.js';
 import { previewRefresh } from '../web/project-refresh.js';
 
@@ -33,6 +33,10 @@ const bake = { batchTab: true, single: { motion: 'clip-1', loop: true, fps: 30, 
   ] } };
 const settings = snapshotProject(r, view, bake);
 const file = await packProject(src, settings);
+assert(await intactProject(file));
+const multi = await packProject(new Blob([src, src, src, src]), settings);
+assert(await intactProject(multi));
+assert(!await intactProject(new Blob([multi.slice(0, -350), 'x', multi.slice(-349)])));
 const opened = await unpackProject(file);
 assert.deepEqual(opened.project, settings);
 assert.deepEqual(new Uint8Array(opened.source), new Uint8Array(src));
@@ -55,6 +59,7 @@ console.log('PASS  Project archives preserve paint, keyframes and byte-identical
 const buf = Buffer.from(await file.arrayBuffer());
 for (const index of [0, 41, 65, buf.length - 300, buf.length - 100, buf.length - 1]) {
   const damaged = Buffer.from(buf); damaged[index] ^= 1;
+  assert(!await intactProject(new Blob([damaged])));
   await assert.rejects(unpackProject(new Blob([damaged])));
 }
 await assert.rejects(unpackProject(file.slice(0, -1)));

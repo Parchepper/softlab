@@ -16,8 +16,8 @@ export function recoveryAdvice(error) {
   return 'Could not update recovery. Download a backup and turn Local recovery on to retry.';
 }
 
-export function browserRecovery() {
-  let opening;
+export function browserRecovery(verify) {
+  let opening, trusted;
   function database() {
     if (!opening) opening = new Promise((resolve, reject) => {
       const request = window.indexedDB.open('SoftLabRecovery', 1);
@@ -32,7 +32,7 @@ export function browserRecovery() {
     }).catch(error => { opening = null; throw error; });
     return opening;
   }
-  async function run(action, previous, blob) {
+  async function run(action, previous, blob, rotate = true) {
     const db = await database();
     return new Promise((resolve, reject) => {
       let result, error;
@@ -64,11 +64,11 @@ export function browserRecovery() {
                 const at = Date.now();
                 const stamp = at + '-' + Math.random().toString(36).slice(2);
                 result = { at, stamp, size: blob.size };
-                if (old && latest.result?.size && (!old.size || old.size === latest.result.size)) {
+                if (rotate && old && latest.result?.size && (!old.size || old.size === latest.result.size)) {
                   result.previous = { at: old.at, stamp: stamp + ':' + old.stamp, size: latest.result.size };
                   store.put(latest.result, 'previous');
                 } else if (old?.previous) {
-                  // If the latest blob is missing, keep the earlier backup.
+                  // Preserve the last backup if the latest is missing or damaged.
                   result.previous = { ...old.previous, stamp: stamp + ':' + old.previous.stamp.split(':').pop() };
                 } else store.delete('previous');
                 store.put(blob, 'archive');
@@ -80,7 +80,20 @@ export function browserRecovery() {
       };
     });
   }
-  return run;
+  return async (action, previous, blob) => {
+    if (action === 'read' || action === 'discard') trusted = null;
+    let rotate = true;
+    if (verify && action === 'save' && previous && previous !== trusted) {
+      // A checksum cannot run inside an idle IndexedDB transaction. The
+      // write rechecks the stamp so a concurrent save always wins safely.
+      const latest = await run('read', previous);
+      rotate = !!latest?.size && await verify(latest);
+    }
+    const result = await run(action, previous, blob, rotate);
+    // Avoid rereading a large GLB on every brush stroke in the same session.
+    if (action === 'save') trusted = result.stamp;
+    return result;
+  };
 }
 
 // The first stored ZIP entry is always project.json. Its checksum and size
@@ -252,7 +265,14 @@ export function bindRecovery(editor, { archive, consent, download, saveFile }) {
     const older = version.value === 'previous' && info.previous;
     const selected = older || info;
     if (action === 'discard' && !window.confirm('Discard all local recovery copies? Your open work and downloaded files will stay unchanged.')) return;
-    if (action !== 'download') pause();
+    if (action === 'restore' && unsaved() && !window.confirm(
+      'Restore this revision and discard pending edits? Cancel to let local recovery finish saving first.')) return;
+    if (action === 'discard') pause();
+    const original = editor.rig, token = editor.token;
+    let closed = false;
+    const cancel = () => { closed = true; };
+    const dialog = $('importBox');
+    dialog.addEventListener('close', cancel);
     loading = true;
     hint();
     render();
@@ -264,6 +284,10 @@ export function bindRecovery(editor, { archive, consent, download, saveFile }) {
         editor.status('Recovery discarded.');
       } else {
         const blob = await store('read', selected.stamp);
+        if (action === 'restore') {
+          if (closed || !dialog.open || editor.busy || editor.rig !== original || editor.token !== token) return;
+          pause();
+        }
         if (!blob?.size || (selected.size && selected.size !== blob.size)) throw Error('Recovery file is missing or incomplete.');
         const name = older ? 'SoftLab-previous.softlab' : 'SoftLab-recovery.softlab';
         if (action === 'download') download(blob, name);
@@ -283,7 +307,11 @@ export function bindRecovery(editor, { archive, consent, download, saveFile }) {
       render();
       editor.status(error.message || 'Recovery copy unavailable.', true);
       if (info?.previous && !older) hint('Choose Previous to try the earlier save.');
-    } finally { loading = false; render(); }
+    } finally {
+      dialog.removeEventListener('close', cancel);
+      loading = false;
+      render();
+    }
   }
   $('restoreRecovery').onclick = () => act('restore');
   $('downloadRecovery').onclick = () => act('download');

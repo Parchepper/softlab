@@ -13,6 +13,7 @@ import { PlaybackCache, tickTime } from '../web/playback-cache.js';
 import { unpackProject, restoreProject } from '../web/project.js';
 import { loopPlan, LoopBuild } from '../web/loop-cache.js';
 import { WorkerPreview } from '../web/worker-preview.js';
+import { bindPlayback } from '../web/playback.js';
 
 // Exercise the release worker bundle, including Blob startup, structured
 // cloning of the compiled module and real ArrayBuffer ownership transfers.
@@ -50,6 +51,55 @@ globalThis.Worker = class {
   }
   terminate() { this.thread.terminate(); }
 };
+
+// Exercise the transport's error path, including the disabled/enabled state
+// of Build and Release. Simulate a browser that blocks worker startup.
+async function blockedBuild() {
+  const saved = globalThis.Worker, warn = console.warn;
+  const rig = await fixture(false,false);
+  const controls = new Map();
+  let launches = 0, notice;
+  function element(id) {
+    if (!controls.has(id)) controls.set(id, {
+      dataset:{}, classList:{toggle(){}}, style:{setProperty(){}}, setAttribute(){}
+    });
+    return controls.get(id);
+  }
+  globalThis.document = {getElementById:element,addEventListener(){}};
+  try {
+    globalThis.Worker = class {
+      constructor() { ++launches; throw Error('Blocked worker startup'); }
+    };
+    console.warn = () => {};
+    element('enableRig').checked = true;
+    element('solverMode').value = 'worker';
+    element('collisionMode').value = 'single';
+    element('cacheLimit').value = '16';
+    const editor = {
+      rig, regions:rig.regions, time:0, view:{finish(){}}, presets:{finishBlend(){}},
+      showPhysics(){}, timeline:{position(){}}, notify(message){ notice = message; },
+      setPlaying(on) { this.playing = on; transport.playing(on); }
+    };
+    const transport = bindPlayback(editor);
+    transport.attach();
+    element('buildLoop').onclick();
+    for (let n=0;n<4 && !notice;n++) transport.pump();
+    assert.match(notice,/Cache build stopped/);
+    assert.equal(element('buildLoop').textContent,'Build loop cache');
+    assert.equal(element('buildLoop').disabled,true);
+    assert.match(transport.solverStatus,/Main thread/);
+    transport.seek(10);
+    for (let n=0;n<12 && transport.target!=null;n++) transport.pump();
+    assert.equal(editor.time,10/120);
+    assert.equal(launches,1,'Failed worker was immediately launched again');
+    console.log('PASS  Blocked loop build releases pinned cache and keeps ordinary scrubbing on the main thread');
+  } finally {
+    rig.dispose();
+    globalThis.Worker = saved;
+    console.warn = warn;
+    delete globalThis.document;
+  }
+}
 
 const bytes = name => Uint8Array.from(read(new URL('../' + name, import.meta.url))).buffer;
 const wasm = new WebAssembly.Module(bytes('dist/character.wasm'));
@@ -98,6 +148,7 @@ function capture(cache) {
     input: r.input.slice(), matrices: r.matrices.slice()};
 }
 
+await blockedBuild();
 for (const name of ['Mica with animated blend', 'Mica Cape', 'Mica with morphs']) {
   const cape = name === 'Mica Cape', morph = name === 'Mica with morphs';
   const r = await fixture(cape, morph), c = new PlaybackCache(r);

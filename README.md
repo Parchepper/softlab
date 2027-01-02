@@ -2,11 +2,22 @@
 
 Paint soft-body regions, bind clothing and compare the simulation with the original animation. Bake shape keys onto your Blender rig or export several clips in one GLB for Godot.
 
-**[Download SoftLab 2.0.0 RC1 for Blender (.zip)](./downloads/SoftLab-2.0.0-RC1.zip?raw=true)** · Pre-release · Tested in Blender 5.3
+**[Download SoftLab 2.0.0 RC2 for Blender (.zip)](./downloads/SoftLab-2.0.0-RC2.zip?raw=true)** · Pre-release · Tested in Blender 5.3
 
-[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-rc.1) · [Source](./softlab/source/) · [Beta 10](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-beta.10) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
+[Install or update](./downloads/README.md#install-or-update) · [Release notes](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-rc.2) · [Source](./softlab/source/) · [RC1](https://github.com/Parchepper/softlab/releases/tag/v2.0.0-rc.1) · [1.22.1 beta (.zip)](./downloads/SoftLab-1.22.1.zip?raw=true)
 
-## Release Candidate 1
+## Release Candidate 2
+
+RC2 protects your work when you switch actions, replace a bake or recover a project. Save a copy of your scene before upgrading.
+
+- **Safer rebakes.** SoftLab checks the whole selected batch before writing. If you edited source keys, Bézier handles or timing, resend the character. Use **Import as New Copy** to preserve edits to generated curves and NLA strips. The new comparisons for generated animation cover bakes created with RC2 onward.
+- **Playback.** Nested garments keep independent shape keys. A failed loop worker releases its cache so you can keep scrubbing.
+- **Export.** Cancelling a batch preserves earlier results. Clips destined for a new copy retain their expression timing.
+- **Recovery.** SoftLab warns about local edits after a Blender disconnect and asks before a restore discards pending changes.
+
+[RC2 test results](./downloads/README.md#rc2-verification) · [Upgrade notes](./softlab/README.md#release-candidate-2)
+
+### Release Candidate 1
 
 RC1 focuses on long animations and characters with layered clothing. Back up your scene and project before upgrading.
 

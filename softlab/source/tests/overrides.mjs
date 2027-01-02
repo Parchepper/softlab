@@ -148,3 +148,15 @@ const abort=new AbortController();
 await assert.rejects(bakeCombined(r,jobs(),{signal:abort.signal,onProgress(){abort.abort()}}),{name:'AbortError'});
 assert.deepEqual(l.save(),kept);
 console.log('PASS  Single, batch, combined, muted mesh isolation, neutral clip and cancellation');
+
+// A neutral action still writes reset tracks for the painted mesh set.
+// Repainting a different mesh changes the GLB even with every layer muted.
+const neutral = recipes()[1];
+const previous = inspectClips(r, true).clips[1].geometry.affected;
+const next = r.parts.find(part => !previous.has(part.nodeIndex));
+r.mask[next.begin] = .5;
+l.commitMask();
+assert.equal(l.simulated, 0);
+assert(inspectClips(r, true).clips[1].geometry.affected.has(next.nodeIndex));
+assert.notEqual(recipes()[1], neutral);
+console.log('PASS  Muted clips need a new bake when their reset meshes change');

@@ -115,7 +115,18 @@ export async function packProject(source, project, progress) {
 
 // This is a narrow ZIP profile. Only these two entries, in this order, with
 // no compression, links, arbitrary paths, encryption or trailing payloads.
-export async function unpackProject(file) {
+export function unpackProject(file) {
+  return readProject(file, false);
+}
+
+// Check a stored revision before rotating it into the previous slot.
+// Stream its checksums without keeping another copy of the model in memory.
+export async function intactProject(file) {
+  try { await readProject(file, true); return true; }
+  catch { return false; }
+}
+
+async function readProject(file, verifyOnly) {
   check(file && file.size >= 220 && file.size <= PROJECT_LIMIT, 'Choose a complete .softlab project within the size limit.');
   const chunk = async (offset, size) => {
     check(offset >= 0 && size >= 0 && offset + size <= file.size);
@@ -131,13 +142,20 @@ export async function unpackProject(file) {
     const size = h.getUint32(18,true);
     check(size > 0 && size <= limit && h.getUint32(22,true) === size);
     pos += data.length;
-    const content = await chunk(pos, size);
-    check((~crcStep(-1, content) >>> 0) === h.getUint32(14,true), 'Project checksum failed. The file may be incomplete or damaged.');
-    if (name === 'project.json') {
+    let content, crc = -1;
+    if (verifyOnly) {
+      for (let off = 0; off < size; off += MiB)
+        crc = crcStep(crc, await chunk(pos + off, Math.min(MiB, size - off)));
+    } else {
+      content = await chunk(pos, size);
+      crc = crcStep(crc, content);
+    }
+    check((~crc >>> 0) === h.getUint32(14,true), 'Project checksum failed. The file may be incomplete or damaged.');
+    if (content && name === 'project.json') {
       try { project = JSON.parse(decoder.decode(content)); }
       catch { throw Error('The project settings are damaged.'); }
       validateSettings(project);
-    } else source = content.buffer;
+    } else if (content) source = content.buffer;
     directory.push({ name, start, header: data.subarray(4,30) });
     pos += size;
   }

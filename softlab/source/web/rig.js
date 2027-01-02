@@ -53,10 +53,34 @@ function inspect(buffer) {
   for (let i=0; i<bytes.length; ++i) key = Math.imul(key ^ bytes[i], 16777619);
   return buffer.byteLength + '-' + (key >>> 0).toString(16);
 }
+// Three r176 expands a weights channel by traversing the entire subtree.
+// Keep all primitives of this glTF node, stopping at child glTF nodes.
+// A garment parented to the body may have unrelated expression channels.
+function localMorphTracks(parser) {
+  const create = parser._createAnimationTracks.bind(parser);
+  parser._createAnimationTracks = (node, input, output, sampler, target) => {
+    if (target.path !== 'weights') return create(node, input, output, sampler, target);
+    const scoped = Object.create(node);
+    scoped.traverse = visit => {
+      const walk = object => {
+        visit(object);
+        for (const child of object.children)
+          if (parser.associations.get(child)?.nodes == null) walk(child);
+      };
+      walk(node);
+    };
+    return create(scoped, input, output, sampler, target);
+  };
+  return { name: 'SoftLabLocalMorphTracks' };
+}
+
 // Check every stored track once before the editor swaps the current rig.
 // Late invalid samples may otherwise first appear minutes into a bake.
-function checkAnimations(clips) {
-  const clocks = new Set(), samples = new Set();
+function checkAnimations(clips, parts) {
+  const clocks = new Set(), samples = new Set(), shapes = new Map();
+  for (const {mesh} of parts)
+    if (mesh.morphTargetInfluences)
+      shapes.set((mesh.name || mesh.uuid) + '.morphTargetInfluences', mesh.morphTargetInfluences.length);
   for (const [index, clip] of clips.entries()) {
     for (const track of clip.tracks) {
       const { times, values } = track;
@@ -74,6 +98,8 @@ function checkAnimations(clips) {
       }
       const cubic = track.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline;
       const width = values.length / (times.length * (cubic ? 3 : 1));
+      if (shapes.has(track.name) && width !== shapes.get(track.name))
+        issue('a shape key count mismatch');
       if (!Number.isInteger(width) || width < 1 ||
           (track.name.endsWith('.quaternion') && width !== 4) ||
           (/\.(position|scale)$/.test(track.name) && width !== 3)) issue('an incomplete track');
@@ -267,6 +293,7 @@ function allocate(e, model, verification) {
   };
 }
 function fill(model, s, doc) {
+  const checkedMorphs = new Set();
   for (const { data, begin } of model.textures.values()) s.tex.set(data, begin);
   const color = new Color(),
     uv = new Vector2();
@@ -371,6 +398,16 @@ function fill(model, s, doc) {
       p.morphs = g.morphAttributes.position.map((src, q) => {
         if (targets?.[q] && targets[q].POSITION == null) return { omitted: true, array: new Float32Array(0) };
         if (src.count !== v || src.itemSize !== 3) fail('A shape key does not match the vertex count in ' + p.name);
+        // A zero-weight expression may not be activated until late in a
+        // different clip. Reject broken deltas before they enter the solver.
+        if (src.array instanceof Float32Array && !checkedMorphs.has(src)) {
+          const stride = src.isInterleavedBufferAttribute ? src.data.stride : 3;
+          const start = src.isInterleavedBufferAttribute ? src.offset : 0;
+          for (let i = start, end = start + v * stride; i < end; i += stride)
+            if (!Number.isFinite(src.array[i] + src.array[i+1] + src.array[i+2]))
+              fail('Shape key ' + (q + 1) + ' has non-finite positions in ' + p.name + '.');
+          checkedMorphs.add(src);
+        }
         return src;
       });
     }
@@ -389,7 +426,7 @@ export class Rig {
     manager.onError = () => {
       missingTexture = true;
     };
-    const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
+    const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).register(localMorphTracks);
     // Verification needs skin, transforms, morphs and topology. Prevent
     // the loader from decoding images or allocating preview textures.
     if (verification) loader.register(parser => {
@@ -399,8 +436,8 @@ export class Rig {
     const gltf = await loader.parseAsync(buffer, '');
     let model;
     try {
-      checkAnimations(gltf.animations);
       model = collect(gltf.scene, verification);
+      checkAnimations(gltf.animations, model.parts);
     } finally {
       releaseImages(gltf.scenes);
     }
